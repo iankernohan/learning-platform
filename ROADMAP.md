@@ -100,23 +100,10 @@ credentials.
 
 ### FSRS
 
-Evaluate the maintained .NET packages before adding a runtime dependency:
-
-- [`Fsrs.Sharp` 2.0.0](https://www.nuget.org/packages/Fsrs.Sharp/2.0.0):
-  MIT, targets `net8.0`, describes FSRS-6 and review-for-review verification
-  against `py-fsrs` 6.3.2; its repository had a September 2026 commit at review.
-- [`FSRS.Core` 1.0.7](https://www.nuget.org/packages/FSRS.Core/1.0.7):
-  MIT, targets `net8.0`, and brings a
-  `Microsoft.Extensions.DependencyInjection.Abstractions` 9.0.5 dependency;
-  its repository's latest commit was February 2026 at review.
-
-`Fsrs.Sharp` is the current lead candidate because of the reported parity
-coverage and more recent repository activity, and its .NET 8 target is
-compatible with the proposed .NET 10 application. Before adopting it, verify
-API suitability, persisted-state round trips, cancellation/serialization needs,
-and deterministic golden-vector behavior in an adapter test. Keep library types
-behind `ISchedulingEngine`; do not implement FSRS equations in this repository.
-This is a recommendation to validate, not an irrevocable dependency decision.
+The evaluation and test-only compatibility result are recorded in
+[`spec/fsrs-library-evaluation.md`](spec/fsrs-library-evaluation.md). Recommend
+`Fsrs.Sharp` 2.0.0 for the future `ISchedulingEngine` adapter; the runtime
+dependency remains deferred until that adapter is implemented.
 
 ### A2UI
 
