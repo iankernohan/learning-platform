@@ -42,10 +42,10 @@ separate from this manual agent handoff.
 
 ## Environment setup
 
-The current foundations require no credentials, database, or AI service. The
-optional [.env.example](.env.example) lists the supported ASP.NET Core
-environment setting without secrets. Copy it to `.env` if useful; `.env` is
-gitignored and is not loaded automatically by either project. Set any needed
+The current foundations require no credentials, database, or AI service to
+build, test, or start the API. The optional [.env.example](.env.example) lists
+environment variable names without secrets. Copy it to `.env` if useful; `.env`
+is gitignored and is not loaded automatically by either project. Set any needed
 variables in your shell or local tooling instead. Never commit credentials or
 real learning material.
 
@@ -79,7 +79,47 @@ from the repository root and `npm run dev` from `web/`.
 
 ## Migration safety
 
-There are no database migrations to apply in the current foundation. When
-migrations are introduced, review them before applying them and use only a
-local or disposable development database. Ask for approval before destructive
-data changes. Production migration and deployment are not part of this milestone.
+EF Core uses the PostgreSQL provider and an Infrastructure-owned
+`LearningDbContext`. No domain records or migrations exist yet: create the
+first **non-empty** migration when the first records are defined, not an empty
+baseline. Commit generated migrations and the model snapshot under
+`src/PersonalLearning.Infrastructure/Persistence/Migrations`.
+
+From the repository root, restore the pinned EF tool and set
+`ConnectionStrings__PersonalLearning` in your shell to an Npgsql connection
+string for a local or disposable development PostgreSQL database. The API uses
+the same variable when the context is resolved. Do not commit the value.
+Discovery and migration generation only need a syntactically valid connection
+string; applying migrations requires a reachable database and suitable
+permissions.
+
+```sh
+dotnet restore
+dotnet tool restore
+dotnet ef dbcontext list --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure
+dotnet ef dbcontext info --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure
+```
+
+Once domain records have been added to the context, generate a descriptive
+migration, inspect all generated files and the SQL, and commit the files:
+
+```sh
+dotnet ef migrations add InitialLearningRecords --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure --output-dir Persistence/Migrations
+dotnet ef migrations script --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure --output /tmp/learning-migrations.sql
+```
+
+The script contains SQL from the initial migration through the latest; for an
+existing database, specify appropriate `FROM` and `TO` migration names (see
+`dotnet ef migrations script --help`) and review the exact pending SQL. Check
+the database target, backup and rollback plan, and any potential data loss
+before applying. Ask for approval before destructive data changes. Only after
+review, apply to the local/development database:
+
+```sh
+dotnet ef database update --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure
+```
+
+Do not edit applied migrations or assume that a down migration safely restores
+data. Plan and review a corrective migration or restoration from backup when
+rollback is necessary. Production migration application requires explicit
+human approval; this foundation does not apply or deploy migrations.
