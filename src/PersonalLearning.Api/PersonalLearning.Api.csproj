@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\PersonalLearning.Application\PersonalLearning.Application.csproj" />
+    <ProjectReference Include="..\PersonalLearning.Infrastructure\PersonalLearning.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
