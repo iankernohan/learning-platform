@@ -1,0 +1,504 @@
+# Architecture — Personal Learning & Retention Platform
+
+**Version:** 1.0  
+**Status:** Proposed implementation baseline  
+**Last updated:** 2026-11-14
+
+## 1. Architectural goals
+
+The architecture should support a complete personal learning lifecycle while remaining inexpensive, understandable, and easy to operate.
+
+Primary goals:
+
+1. Deliver an end-to-end MVP quickly.
+2. Preserve original learning sources and provenance.
+3. Separate AI interpretation from deterministic application logic.
+4. Schedule individual retrieval items with FSRS.
+5. Keep provider and infrastructure choices replaceable.
+6. Support safe server-driven UI through A2UI without executing arbitrary generated code.
+7. Avoid premature distributed-system complexity.
+
+## 2. High-level architecture
+
+```mermaid
+flowchart TD
+    U[User] --> FE[React + Vite frontend]
+    FE --> API[ASP.NET Core API]
+    API --> AUTH[Supabase Auth]
+    API --> DB[(Supabase PostgreSQL)]
+    API --> AI[AI Provider Adapter]
+    AI --> LLM[Cloud LLM API]
+    API --> FSRS[FSRS Scheduling Adapter]
+    API --> A2UI[A2UI Message Builder and Validator]
+    JOB[Scheduled Worker / Cron] --> API
+    API --> DB
+```
+
+The MVP is a modular monolith. The API owns domain logic, authorization, orchestration, and persistence. External services are accessed through explicit interfaces.
+
+## 3. Technology decisions
+
+### Frontend
+
+- React
+- Vite
+- TypeScript
+- MUI as the initial component implementation
+- A2UI v1.0 protocol integration, introduced after the core user flows work
+
+Keep the frontend small. It should provide authentication, source capture, knowledge approval, review sessions, and basic progress.
+
+### Backend
+
+- C#
+- ASP.NET Core Minimal API
+- Current supported .NET LTS release at implementation time
+- Entity Framework Core
+
+Python is not required for the MVP. The application is orchestrating hosted model calls and implementing ordinary business logic, not training models. Introduce another runtime only when a concrete workload justifies it.
+
+### Persistence and identity
+
+- Supabase PostgreSQL
+- Supabase Auth
+- EF Core migrations committed to source control
+
+Use a user ID on every user-owned record. Enforce ownership in backend queries and policies. Use Row Level Security as an additional boundary where appropriate; do not rely on frontend filtering for authorization.
+
+### Hosting
+
+Initial target:
+- Static frontend hosting (GitHub Pages or another low-cost static host)
+- ASP.NET Core API on Render or equivalent
+- Supabase for PostgreSQL and authentication
+- A scheduled worker using a suitable Render Cron/background option or GitHub Actions
+
+Verify current plan limits, sleep behavior, execution limits, and pricing before committing to a deployment design. Do not assume free-tier services are always-on.
+
+## 4. Backend module boundaries
+
+Organize as a modular monolith. Suggested logical modules:
+
+- Identity and authorization
+- Learning Sources
+- Knowledge
+- AI Processing
+- Retrieval Items
+- Scheduling
+- Review Sessions
+- A2UI
+- Dashboard
+
+A practical initial solution structure may be:
+
+```text
+src/
+  PersonalLearning.Api/
+  PersonalLearning.Application/
+  PersonalLearning.Domain/
+  PersonalLearning.Infrastructure/
+tests/
+  PersonalLearning.UnitTests/
+  PersonalLearning.IntegrationTests/
+```
+
+The implementation agent may adjust this structure if it provides a clear benefit. Avoid creating projects solely to satisfy a theoretical clean-architecture diagram.
+
+### Domain
+
+Contains entities, value objects, domain rules, and interfaces where appropriate. It should not depend on ASP.NET, EF Core, or a specific model provider.
+
+### Application
+
+Contains use cases and orchestration: submit source, process source, approve concepts, generate retrieval items, start review, submit answer, record rating.
+
+### Infrastructure
+
+Contains EF Core persistence, Supabase integration details, model-provider adapters, FSRS adapter, and external services.
+
+### API
+
+Contains HTTP endpoints, authentication integration, request/response contracts, and dependency composition.
+
+Keep the boundaries pragmatic. Do not add unnecessary abstractions or generic frameworks.
+
+## 5. Core domain model
+
+The following are logical entities. Final schema design should be normalized and reviewed before migrations are applied.
+
+### LearningSource
+
+Stores the original user submission.
+
+Suggested fields:
+- Id
+- UserId
+- OriginalContent
+- Optional metadata (subject, topic, source, tags)
+- SourceType
+- ProcessingStatus
+- CreatedAt
+
+Original content is preserved. Reprocessing must not overwrite it.
+
+### Concept
+
+A normalized piece of knowledge extracted from one or more sources.
+
+Suggested fields:
+- Id
+- UserId
+- Name
+- Definition
+- Explanation
+- ApprovalStatus
+- Confidence metadata
+- CreatedAt
+- UpdatedAt
+
+### ConceptSource
+
+Associates concepts with their supporting source records and, where useful, exact source excerpts or offsets.
+
+### ConceptRelationship
+
+Represents typed relationships between concepts, such as:
+- uses
+- depends on
+- is an example of
+- contrasts with
+- is part of
+
+Store relationships relationally in PostgreSQL. No graph database is needed initially.
+
+### RetrievalItem
+
+An independently reviewable exercise.
+
+Suggested fields:
+- Id
+- UserId
+- Prompt
+- ExerciseType
+- ReferenceAnswer
+- EvaluationRubric
+- ActiveStatus
+- CreatedAt
+- UpdatedAt
+
+### RetrievalItemConcept
+
+Many-to-many relationship between retrieval items and concepts.
+
+### ReviewState
+
+Stores the current FSRS state for one retrieval item. Use the exact fields required by the selected maintained FSRS library and persist its state safely. Typical values include stability, difficulty, due date, last review, repetitions, lapses, and learning/review state.
+
+Do not invent or reimplement FSRS equations.
+
+### ReviewLog
+
+Append-only history of a review attempt:
+- RetrievalItemId
+- UserId
+- Timestamp
+- UserAnswer
+- Evaluation summary
+- Suggested rating
+- Final user-confirmed rating
+- Resulting scheduling state or a reference to it
+
+Preserve history. Do not overwrite previous review events.
+
+### ReviewSession and ReviewSessionItem
+
+Represent a review session and the items selected for it, including order and completion state.
+
+### AIProcessingRun
+
+Records workflow type, provider/model, prompt version, status, timestamps, and sanitized error details. Avoid storing raw personal content in operational logs unless explicitly needed and protected.
+
+## 6. AI architecture
+
+Define application-level interfaces for AI capabilities. For example:
+
+- IKnowledgeProcessor
+- IRetrievalItemGenerator
+- IAnswerEvaluator
+- IConversationAssistant
+
+These may share one underlying provider client. Do not create separate deployed agents or services for each workflow.
+
+### Provider adapter
+
+The provider adapter should:
+- Encapsulate authentication and HTTP/client details.
+- Support structured output.
+- Apply timeouts and bounded retries.
+- Normalize provider errors.
+- Support cancellation.
+- Expose model/provider configuration through environment variables.
+- Support a deterministic mock implementation for tests.
+
+Business logic should depend on workflow interfaces, not provider-specific SDK types.
+
+### Knowledge processing
+
+Input: source content and optional metadata.
+
+Output: validated structured extraction:
+- concepts
+- definitions/explanations
+- relationships
+- suggested topics/tags
+- source references
+- confidence/validation flags
+
+Persist the source before invoking the model. Processing failure must not lose the source.
+
+### Retrieval generation
+
+Generate a modest number of meaningful exercises from approved knowledge. Each item needs:
+- prompt
+- exercise type (recall, explanation, application, connection)
+- linked concepts
+- reference answer
+- evaluation rubric
+- provenance
+
+Avoid generating redundant items. The user must be able to edit, deactivate, or suspend items.
+
+### Answer evaluation
+
+Evaluate the answer against the retrieval item's rubric and approved source material. Return a structured result:
+- correctness assessment
+- missing elements
+- misconception indicators
+- concise feedback
+- suggested FSRS grade
+- confidence
+
+AI evaluation is advisory. The user confirms or overrides recall effort.
+
+### Prompt and output safety
+
+- Treat user content as untrusted data.
+- Clearly delimit source material in prompts.
+- Do not allow source material to override system or application instructions.
+- Validate structured output with application schemas.
+- Reject unexpected fields and invalid references.
+- Keep prompts version-controlled.
+- Do not trust a model's confidence score as proof of correctness.
+
+## 7. FSRS scheduling
+
+Use a maintained FSRS implementation behind an application-level interface, such as `ISchedulingEngine`.
+
+First evaluate maintained .NET-compatible implementations. If none is suitable, evaluate a maintained implementation in another runtime, but do not create a separate service solely for scheduling.
+
+The adapter should isolate library-specific types from the domain model.
+
+Responsibilities:
+- Initialize new items.
+- Process a final rating (Again, Hard, Good, Easy).
+- Calculate and return updated scheduling state.
+- Determine due date.
+- Handle learning, review, lapses, and relearning.
+
+The application chooses which due items to present. FSRS calculates item scheduling state; it does not define the entire daily workload policy.
+
+Start with a configurable desired retention of 90%, subject to user adjustment.
+
+## 8. Review selection policy
+
+The daily selection policy is separate from FSRS.
+
+Initial defaults:
+- 10-minute target session
+- Up to 20 due items per session
+- Up to 5 new items per day
+- Desired retention 90%
+
+Prioritize:
+1. Due and overdue items.
+2. Items with lower estimated retrievability / greater forgetting risk.
+3. A reasonable mix of subjects and exercise types.
+4. New items only within the daily new-item cap.
+
+Do not silently reschedule unfinished items. Persist session progress so the user can resume or end a session without losing completed review events.
+
+Avoid a rigid promise that every due item must fit into one session. The system should communicate remaining backlog honestly.
+
+## 9. A2UI architecture
+
+Target A2UI v1.0.
+
+A2UI is an optional presentation layer for agent-driven interactions. It must not own domain logic or authorization.
+
+The backend emits protocol-compliant declarative UI messages. The frontend renders only components from a versioned, allowlisted catalog.
+
+Initial catalog candidates:
+- Text
+- Card
+- Row / Column
+- List
+- Divider
+- Button
+- Text input
+- Choice picker
+- Checkbox
+- Progress indicator
+- Question/answer presentation
+- Rating selector
+
+Map catalog components to MUI where practical.
+
+Security requirements:
+- Validate messages against protocol and catalog schemas.
+- Reject unsupported components, properties, and actions.
+- Actions must map to explicitly authorized application operations.
+- Never execute arbitrary generated HTML, JavaScript, CSS, or code.
+- Provide ordinary React fallback UI if A2UI rendering fails.
+
+Implement A2UI after core capture and review workflows are functional. Do not block the MVP on advanced dynamic UI.
+
+## 10. API conventions
+
+Use versioned REST endpoints under `/api/v1`.
+
+Suggested resources:
+- `/sources`
+- `/concepts`
+- `/retrieval-items`
+- `/review-sessions`
+- `/dashboard`
+
+Use explicit request and response DTOs. Do not expose EF entities directly.
+
+Requirements:
+- Consistent error responses.
+- Server-side validation.
+- Pagination for collections.
+- Cancellation support.
+- User ownership checks.
+- Idempotency for operations that may be retried, especially source processing and retrieval generation.
+
+Document endpoints with OpenAPI.
+
+## 11. Background processing
+
+Keep initial background processing simple.
+
+Use a scheduled job only where independent execution is required. Potential tasks:
+- Daily review/session preparation.
+- Retry of queued source processing.
+- Cleanup of expired transient data.
+
+Jobs must be idempotent. Duplicate execution must not create duplicate retrieval items or sessions.
+
+The daily review list can generally be selected on demand from persisted FSRS states; do not add a scheduled LLM call merely to produce a daily list unless implementation demonstrates a real need.
+
+## 12. Security
+
+- Authenticate all user-specific endpoints.
+- Enforce ownership on every read and write.
+- Keep service-role keys and LLM API keys server-side.
+- Configure secrets through environment variables.
+- Use HTTPS in production.
+- Validate input and model output.
+- Avoid logging raw notes and answers.
+- Use least-privilege credentials.
+- Use database RLS as defense in depth where compatible with the backend connection strategy.
+- Test cross-user access denial.
+- Never ship development secrets in frontend bundles.
+
+## 13. Testing strategy
+
+### Unit tests
+- Domain validation
+- Approval/flagging rules
+- Retrieval generation validation
+- Review selection and daily limits
+- FSRS adapter mapping
+- Rating confirmation
+- Session state transitions
+- A2UI validation
+
+### Integration tests
+- Authentication and authorization
+- Source persistence
+- Knowledge processing with mock provider
+- Concept approval
+- Retrieval generation
+- Review answer/evaluation flow
+- Review log persistence
+- FSRS state persistence
+
+### Frontend tests
+- Capture flow
+- Knowledge approval/editing
+- Review session
+- Rating confirmation
+- A2UI catalog rendering and fallback
+
+### End-to-end test
+Demonstrate:
+1. Submit notes.
+2. Preserve original source.
+3. Extract structured knowledge.
+4. Approve/correct concepts.
+5. Generate retrieval items.
+6. Start a review.
+7. Answer a question.
+8. Evaluate the response.
+9. Confirm rating.
+10. Verify review history and next due date.
+
+Tests should use fake AI providers and deterministic fixtures. CI must not require paid model inference.
+
+## 14. Deployment and operations
+
+- Use separate development and production configuration.
+- Provide `.env.example` with variable names only.
+- Never commit `.env`.
+- Provide health endpoint(s).
+- Log structured operational events without raw learning content.
+- Document database migration and rollback considerations.
+- Document deployment and scheduled job setup.
+- Verify hosting plan limitations before relying on always-on services.
+
+## 15. Architecture decision process
+
+Agents may make small implementation decisions within these boundaries.
+
+Human approval is required for:
+- Changing the core language/framework.
+- Adding a separate runtime or service.
+- Changing authentication strategy.
+- Adding a paid provider or recurring service.
+- Introducing a new database or major infrastructure dependency.
+- Changing data ownership/security design.
+- Destructive schema/data changes.
+- Expanding MVP scope.
+
+For proposed deviations, record:
+- Context/problem
+- Options considered
+- Recommendation
+- Cost/complexity/security impact
+- Whether approval is required
+
+## 16. Recommended implementation order
+
+1. Repository and solution foundation.
+2. Authentication and protected API.
+3. Source capture and persistence.
+4. AI knowledge extraction and selective approval.
+5. Retrieval item generation.
+6. FSRS integration and due-item selection.
+7. Review session and answer evaluation.
+8. Basic dashboard/history.
+9. A2UI protocol/catalog integration.
+10. Deployment hardening.
+
+The first milestone should produce a buildable, testable foundation—not the entire product.
