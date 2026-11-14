@@ -91,10 +91,10 @@ npm test -- --run
 npm run build
 ```
 
-Use the installed .NET 10 SDK. The installed Node 26 is a Current release, not
-the preferred reproducible CI baseline; use a supported Node LTS (currently
-Node 24) for CI and document the expected local versions. CI must not depend on
-paid AI inference or production credentials.
+Use the installed .NET 10 SDK and Node.js 26 LTS for CI and local development.
+The installed Node.js 26.12.1 predates the LTS release; use 26.13.0 or later
+within the LTS line. CI must not depend on paid AI inference or production
+credentials.
 
 ## Foundation technical recommendations
 
