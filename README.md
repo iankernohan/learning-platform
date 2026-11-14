@@ -2,6 +2,35 @@
 
 See [ROADMAP.md](ROADMAP.md) for the MVP delivery sequence and foundation plan.
 
+## Manual development cycle
+
+The human owner starts each agent session explicitly:
+
+1. Select **Orchestrator** and prompt: "Inspect the roadmap, milestones, open
+   issues and PRs, dependencies, and repository state. Select the single
+   highest-priority issue ready for implementation, clarify its scope,
+   acceptance criteria, dependencies, and testing requirements, and apply
+   `factory:ready` only after verifying readiness. Report blockers if none is
+   ready. Do not assign or start another agent."
+2. Select **Developer** and prompt: "Implement issue #N only. Follow its
+   acceptance criteria and repository instructions, run the relevant checks,
+   and open a PR with evidence. Do not approve or merge."
+3. After the Developer finishes, select **Reviewer** and prompt: "Independently
+   review PR #P against issue #N, the specifications, diff, and test evidence.
+   Report findings and recommend approval, changes, or a human decision. Do not
+   approve or merge, modify code, or start another agent."
+4. If changes are requested, decide whether to start another **Developer**
+   session: "Address the review findings on PR #P for issue #N only; update the
+   PR and report verification." Then start **Reviewer** again to review the
+   updated diff.
+5. The human owner decides whether to approve and merge. After merging, invoke
+   **Orchestrator** again to select the next issue.
+
+These are instructions, not GitHub-enforced access controls. Use appropriate
+repository permissions and branch protection to enforce approval and merge
+restrictions. The readiness label is not a lock. Existing CI checks remain
+separate from this manual agent handoff.
+
 ## Prerequisites
 
 - .NET 10 SDK (10.0.100 or later in the 10.0 line; `global.json` selects the latest installed feature band).

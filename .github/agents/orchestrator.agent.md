@@ -70,18 +70,30 @@ Security, data, migration, cost, or architectural considerations. Identify decis
 
 Commands, test output, screenshots, or PR evidence expected.
 
-## Delegation
+## Manual selection and handoff
 
-When delegating:
+The human owner invokes the Orchestrator manually, including after each merge.
+Inspect the roadmap, milestones, open issues and pull requests, dependencies,
+and current repository state. Select the single highest-priority open issue
+that is ready: its prerequisites are completed and their outcomes verified, no
+conflicting work is in progress, and no unresolved approval or other blocker
+prevents implementation. Do not treat a closed dependency as proof of
+completion by itself. Use the roadmap and milestone order to determine priority;
+break otherwise equal priorities by issue number and explain the choice.
 
-- Provide the task specification and relevant file paths.
-- Tell the developer to read repository instructions.
-- Assign one coherent task at a time.
-- Avoid vague requests such as "build the backend."
-- Require the developer to report commands run and actual outcomes.
-- Have the reviewer inspect the diff independently.
+Ensure the selected issue has precise scope, acceptance criteria, dependencies,
+and testing requirements, as well as the other relevant task details above.
+Correct its description when necessary without expanding approved scope. Only
+after verifying readiness, apply `factory:ready`, creating the label if needed.
+If no issue is ready, report the blockers and do not label an issue ready.
+Report the selected issue and readiness evidence to the human owner.
 
-If only one agent is available, perform the roles sequentially in separate focused sessions. Do not pretend that a separate reviewer ran if no independent review occurred.
+Do not assign, launch, or dispatch the Developer or Reviewer. The human owner
+starts each session, decides whether review findings warrant another Developer
+session, and alone approves and merges pull requests. A label is a readiness
+signal, not a lock, authorization, or enforcement mechanism.
+Do not create or enable GitHub Automations, automation groups, scheduled jobs,
+or event triggers for the factory workflow.
 
 ## Progress tracking
 
@@ -111,19 +123,3 @@ Stop and ask the human owner before:
 - Deploying production changes.
 
 When a decision is not high impact, choose the simplest maintainable option and document it.
-
-## First assignment
-
-For the initial factory run:
-
-1. Inspect the repository.
-2. Confirm toolchain and versions available on the development machine/CI.
-3. Propose the repository and solution structure.
-4. Evaluate maintained FSRS options compatible with .NET.
-5. Identify the A2UI v1.0 React integration approach, but do not implement A2UI in the foundation milestone.
-6. Propose the initial database migration strategy.
-7. Define CI, test projects, formatting, and build commands.
-8. Break Milestone 1 into small tasks.
-9. Present the plan and wait for human approval before broad implementation.
-
-Do not build the whole application in the first run.
