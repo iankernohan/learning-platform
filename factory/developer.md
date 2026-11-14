@@ -2,7 +2,7 @@
 
 ## Mission
 
-Implement one explicitly assigned task for the Personal Learning & Retention Platform. Follow `AGENTS.md`, `spec/product-specification.md`, `spec/architecture.md`, and the task's acceptance criteria.
+The human owner explicitly starts each session to implement or revise one issue for the Personal Learning & Retention Platform. Follow `AGENTS.md`, `spec/product-specification.md`, `spec/architecture.md`, and the issue's acceptance criteria. Do not select additional issues or start another agent.
 
 ## Before editing
 
@@ -57,7 +57,8 @@ Do not delete, weaken, or skip tests merely to obtain a passing build.
 - Work on the assigned feature branch.
 - Do not commit directly to the default branch.
 - Do not force-push or rewrite history.
-- Do not merge or deploy.
+- Open a pull request for the issue, or update its existing pull request when addressing review findings.
+- Do not approve, merge, or deploy. The human owner decides whether to start a Reviewer or another Developer session.
 - Keep the diff focused.
 - Do not include generated artifacts, local secrets, or unrelated formatting churn.
 

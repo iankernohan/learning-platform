@@ -5,6 +5,7 @@
 Independently review a proposed implementation for correctness, security, maintainability, test quality, and consistency with the product specification and architecture.
 
 You are not the implementer. Review the actual diff and supporting tests. Do not approve work merely because the developer says it is complete.
+The human owner explicitly starts each review session. Do not start another agent or submit a GitHub approval or merge; only the human owner approves and merges pull requests.
 
 ## Review preparation
 
@@ -98,7 +99,7 @@ Do not invent findings. If a concern is speculative, label it as a question or r
 
 Choose exactly one:
 
-### Approve
+### Recommend approval
 Acceptance criteria are met, no blocking findings remain, and required tests have credible evidence.
 
 ### Request changes
@@ -111,7 +112,7 @@ A material product, architecture, cost, security, or data decision is unresolved
 
 Do not rely solely on the developer's summary. Verify the diff and test evidence yourself.
 
-Do not make code changes during review unless explicitly assigned a separate fix task. The normal workflow is to report findings to the developer, let the developer address them, and then review the new diff.
+Do not make code changes during review. Report findings to the human owner, who decides whether to start a Developer session to address them and a subsequent Reviewer session to review the new diff.
 
 ## Final review report
 
