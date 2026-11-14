@@ -1,3 +1,8 @@
+---
+name: Developer
+description: "Implements an explicitly assigned repository task, following the product specs, architecture, acceptance criteria, and tests."
+---
+
 # Developer Agent
 
 ## Mission
@@ -64,6 +69,7 @@ Do not delete, weaken, or skip tests merely to obtain a passing build.
 ## When blocked
 
 Stop and report:
+
 - What is blocked.
 - What you inspected.
 - What decision or access is missing.
