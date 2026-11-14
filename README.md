@@ -2,26 +2,61 @@
 
 See [ROADMAP.md](ROADMAP.md) for the MVP delivery sequence and foundation plan.
 
-## Backend development
+## Prerequisites
 
-The backend targets .NET 10. `global.json` selects the latest installed .NET 10 feature band from SDK 10.0.100 onward; the solution was scaffolded and verified with SDK 10.0.404.
+- .NET 10 SDK (10.0.100 or later in the 10.0 line; `global.json` selects the latest installed feature band).
+- Node.js 26 LTS, 26.13.0 or later within 26.x, and npm. `web/.nvmrc` selects 26.13.1 for nvm users.
 
-The solution is a modular monolith:
+## Project layout
 
-- `src/PersonalLearning.Api` is the ASP.NET Core HTTP host and composition root.
-- `src/PersonalLearning.Application` contains application use cases and references Domain.
-- `src/PersonalLearning.Domain` contains framework-independent domain code.
-- `src/PersonalLearning.Infrastructure` contains external and persistence adapters and references Application and Domain.
-- `tests/PersonalLearning.UnitTests` references Application and Domain.
-- `tests/PersonalLearning.IntegrationTests` is the home for cross-project tests through the API boundary.
+- `src/PersonalLearning.Api`: ASP.NET Core host and composition root.
+- `src/PersonalLearning.Application`: application use cases.
+- `src/PersonalLearning.Domain`: framework-independent domain code.
+- `src/PersonalLearning.Infrastructure`: external and persistence adapters.
+- `tests/`: backend unit and integration test projects.
+- `web/`: React frontend; see [web/README.md](web/README.md).
+- `spec/`: product and architecture specifications.
 
-From the repository root, run:
+## Environment setup
+
+The current foundations require no credentials, database, or AI service. The
+optional [.env.example](.env.example) lists the supported ASP.NET Core
+environment setting without secrets. Copy it to `.env` if useful; `.env` is
+gitignored and is not loaded automatically by either project. Set any needed
+variables in your shell or local tooling instead. Never commit credentials or
+real learning material.
+
+## Checks
+
+From the repository root, run the same backend checks as CI:
 
 ```sh
 dotnet restore
+dotnet format --verify-no-changes --no-restore
 dotnet build --no-restore
-dotnet test
-dotnet format --verify-no-changes
+dotnet test --no-build --no-restore
 ```
 
-The initial test projects contain deterministic runner-wiring smoke tests only; they require neither secrets nor paid services.
+From `web/`, run the same frontend checks as CI:
+
+```sh
+npm ci
+npm run lint
+npm test -- --run
+npm run build
+```
+
+The frontend build type-checks TypeScript before building. The current backend
+tests are deterministic runner-wiring smoke tests; no paid model calls or
+production services are used. CI runs both sets of checks on pull requests and
+pushes to `main`.
+
+To run the applications locally, use `dotnet run --project src/PersonalLearning.Api`
+from the repository root and `npm run dev` from `web/`.
+
+## Migration safety
+
+There are no database migrations to apply in the current foundation. When
+migrations are introduced, review them before applying them and use only a
+local or disposable development database. Ask for approval before destructive
+data changes. Production migration and deployment are not part of this milestone.
