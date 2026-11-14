@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\PersonalLearning.Domain\PersonalLearning.Domain.csproj" />
+  </ItemGroup>
+</Project>
