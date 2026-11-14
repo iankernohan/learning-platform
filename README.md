@@ -6,23 +6,17 @@ See [ROADMAP.md](ROADMAP.md) for the MVP delivery sequence and foundation plan.
 
 The human owner starts each agent session explicitly:
 
-1. Select **Orchestrator** and prompt: "Inspect the roadmap, milestones, open
-   issues and PRs, dependencies, and repository state. Select the single
-   highest-priority issue ready for implementation, clarify its scope,
-   acceptance criteria, dependencies, and testing requirements, and apply
-   `factory:ready` only after verifying readiness. Report blockers if none is
-   ready. Do not assign or start another agent."
-2. Select **Developer** and prompt: "Implement issue #N only. Follow its
-   acceptance criteria and repository instructions, run the relevant checks,
-   and open a PR with evidence. Do not approve or merge."
-3. After the Developer finishes, select **Reviewer** and prompt: "Independently
-   review PR #P against issue #N, the specifications, diff, and test evidence.
-   Report findings and recommend approval, changes, or a human decision. Do not
-   approve or merge, modify code, or start another agent."
+1. Select **Orchestrator** and prompt: "Plan the next work." It evaluates the
+   implementation and backlog, creates or updates issues as needed, and marks
+   at most one verified ready issue with `factory:ready`.
+2. Assign Copilot to that issue and select **Developer**. The assigned issue
+   supplies the task; no additional prompt is needed.
+3. After the Developer opens a PR, select **Reviewer** and provide its URL.
+   The Reviewer publishes findings and an explicit result on the PR.
 4. If changes are requested, decide whether to start another **Developer**
    session: "Address the review findings on PR #P for issue #N only; update the
    PR and report verification." Then start **Reviewer** again to review the
-   updated diff.
+   updated diff by supplying its URL.
 5. The human owner decides whether to approve and merge. After merging, invoke
    **Orchestrator** again to select the next issue.
 
