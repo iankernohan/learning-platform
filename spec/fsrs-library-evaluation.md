@@ -1,6 +1,6 @@
 # FSRS library evaluation
 
-**Reviewed:** 2026-11-14  
+**Reviewed:** 2026-11-14
 **Decision:** Recommend `Fsrs.Sharp` 2.0.0 as the candidate behind the future `ISchedulingEngine` adapter. This is not a production integration; the package reference and compatibility check are test-only.
 
 ## Requirements
