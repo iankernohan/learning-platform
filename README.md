@@ -139,6 +139,23 @@ unchanged approved-concept-and-relationship snapshot, including application
 evidence; changed evidence produces a new generation snapshot. Persisted items
 remain linked to their source and concept evidence.
 
+## FSRS scheduling
+
+The application depends on `ISchedulingEngine` and its owned `SchedulingState`
+and `SchedulingRating` types. The Infrastructure adapter uses `Fsrs.Sharp`
+2.0.0, explicitly maps Again/Hard/Good/Easy, and supplies review timestamps to
+the library. The adapter is deterministic (fuzzing is disabled); its default
+desired retention is 90%, configurable with `Scheduling__DesiredRetention`.
+FSRS card types are not part of the domain or API contracts.
+
+Each retrieval item has one row in `retrieval_item_scheduling_states`. The
+application-owned state representation persists the card ID, state, learning
+step, stability, difficulty, due time, and last-review time. Retrieval
+generation initializes that state in the same transaction as the item. The
+additive `AddRetrievalItemSchedulingState` migration backfills all existing
+retrieval items as `New`, using each item's ID and creation time without
+rewriting its source or provenance.
+
 ## Checks
 
 From the repository root, run the same backend checks as CI:
@@ -209,8 +226,11 @@ constraint for generation retries. The additive
 `AddRetrievalItemRelationshipProvenance` migration stores selected relationship
 IDs and their source evidence for Connection exercises. The additive
 `AddKnowledgeConceptApplicationEvidence` migration adds the nullable, bounded
-application-evidence excerpt to concepts. The migrations and model snapshot are
-committed under `src/PersonalLearning.Infrastructure/Persistence/Migrations`.
+application-evidence excerpt to concepts. The additive
+`AddRetrievalItemSchedulingState` migration creates per-item FSRS state and
+backfills existing retrieval items as `New`; it does not alter source or
+provenance data. The migrations and model snapshot are committed under
+`src/PersonalLearning.Infrastructure/Persistence/Migrations`.
 
 From the repository root, restore the pinned EF tool and set
 `ConnectionStrings__PersonalLearning` in your shell to an Npgsql connection

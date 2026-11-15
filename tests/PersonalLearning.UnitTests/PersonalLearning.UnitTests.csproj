@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\PersonalLearning.Application\PersonalLearning.Application.csproj" />
     <ProjectReference Include="..\..\src\PersonalLearning.Domain\PersonalLearning.Domain.csproj" />
+    <ProjectReference Include="..\..\src\PersonalLearning.Infrastructure\PersonalLearning.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

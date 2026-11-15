@@ -1,0 +1,22 @@
+using PersonalLearning.Application.Identity;
+
+namespace PersonalLearning.Application.Scheduling;
+
+public sealed class RetrievalItemSchedulingService(
+    ICurrentUser currentUser,
+    ISchedulingEngine schedulingEngine,
+    ISchedulingStateRepository schedulingStateRepository)
+{
+    public async Task<SchedulingState?> ReviewAsync(
+        Guid retrievalItemId,
+        SchedulingRating rating,
+        DateTimeOffset reviewedAt,
+        CancellationToken cancellationToken)
+    {
+        return await schedulingStateRepository.ReviewAndUpdateAsync(
+            retrievalItemId,
+            currentUser.Subject,
+            state => schedulingEngine.Review(state, rating, reviewedAt),
+            cancellationToken);
+    }
+}
