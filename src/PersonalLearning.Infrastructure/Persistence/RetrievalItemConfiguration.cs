@@ -18,10 +18,15 @@ public sealed class RetrievalItemConfiguration : IEntityTypeConfiguration<Retrie
         builder.Property(item => item.IsActive).IsRequired();
         builder.Property(item => item.KnowledgeFingerprint).HasMaxLength(64).IsRequired();
         builder.Property(item => item.GenerationOrdinal).IsRequired();
+        builder.Property(item => item.RelationshipEvidence).HasMaxLength(1_000);
         builder.HasOne<PersonalLearning.Domain.LearningSources.LearningSource>()
             .WithMany()
             .HasForeignKey(item => item.SourceId)
             .OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<PersonalLearning.Domain.Knowledge.KnowledgeRelationship>()
+            .WithMany()
+            .HasForeignKey(item => item.RelationshipId)
+            .OnDelete(DeleteBehavior.Restrict);
         builder.HasMany(item => item.ConceptLinks)
             .WithOne()
             .HasForeignKey(link => link.RetrievalItemId)

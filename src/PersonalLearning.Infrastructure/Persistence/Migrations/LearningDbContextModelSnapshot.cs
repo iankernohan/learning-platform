@@ -295,6 +295,13 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
 
+                    b.Property<string>("RelationshipEvidence")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid?>("RelationshipId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("SourceId")
                         .HasColumnType("uuid");
 
@@ -306,6 +313,8 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RelationshipId");
 
                     b.HasIndex("SourceId");
 
@@ -388,6 +397,11 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("PersonalLearning.Domain.RetrievalItems.RetrievalItem", b =>
                 {
+                    b.HasOne("PersonalLearning.Domain.Knowledge.KnowledgeRelationship", null)
+                        .WithMany()
+                        .HasForeignKey("RelationshipId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PersonalLearning.Domain.LearningSources.LearningSource", null)
                         .WithMany()
                         .HasForeignKey("SourceId")

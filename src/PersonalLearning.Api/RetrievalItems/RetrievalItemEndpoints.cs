@@ -86,6 +86,9 @@ public static class RetrievalItemEndpoints
                 .OrderBy(link => link.ConceptId)
                 .Select(link => new RetrievalItemConceptResponse(link.ConceptId, link.Evidence))
                 .ToArray(),
+            item.RelationshipId is Guid relationshipId && item.RelationshipEvidence is string evidence
+                ? new RetrievalItemRelationshipResponse(relationshipId, evidence)
+                : null,
             item.IsActive,
             item.CreatedAt,
             item.UpdatedAt);

@@ -113,10 +113,13 @@ text. The application builds prompts and answers from the currently accepted
 definitions, explanations, and relationship types. Application items require an
 approved explanation that appears verbatim in the original source, and
 Connection items require an accepted relationship between their linked concepts.
-Original source excerpts remain attached as item provenance. `NeedsReview` and
-rejected concepts and relationships are never passed to the generator. Invalid
-selections or source evidence are rejected with 422, and generation with no
-accepted concepts returns 422.
+Original source excerpts remain attached as item provenance; Connection items
+also retain the accepted relationship ID and its source evidence. Generation
+locks the source's concept and relationship rows through persistence so a
+concurrent correction or review cannot change the approved snapshot mid-write.
+`NeedsReview` and rejected concepts and relationships are never passed to the
+generator. Invalid selections or source evidence are rejected with 422, and
+generation with no accepted concepts returns 422.
 
 The runtime generator is unavailable by default and returns 503; no source
 content is sent to an external provider. Generation is idempotent for an
@@ -189,8 +192,10 @@ EF Core uses the PostgreSQL provider and an Infrastructure-owned
 concepts, typed relationships, and append-only review events without changing
 original source content. The additive `AddRetrievalItems` migration adds
 source-linked retrieval items, concept/provenance links, and a uniqueness
-constraint for generation retries. The migrations and model snapshot are committed under
-`src/PersonalLearning.Infrastructure/Persistence/Migrations`.
+constraint for generation retries. The additive
+`AddRetrievalItemRelationshipProvenance` migration stores selected relationship
+IDs and their source evidence for Connection exercises. The migrations and model
+snapshot are committed under `src/PersonalLearning.Infrastructure/Persistence/Migrations`.
 
 From the repository root, restore the pinned EF tool and set
 `ConnectionStrings__PersonalLearning` in your shell to an Npgsql connection

@@ -88,21 +88,29 @@ public sealed class RetrievalItemRepository(LearningDbContext dbContext) : IRetr
                 return existing;
             }
 
-            var acceptedConcepts = await dbContext.KnowledgeConcepts
-                .Where(concept =>
-                    concept.SourceId == sourceId &&
-                    concept.UserId == userId &&
-                    concept.ReviewStatus == KnowledgeReviewStatus.Accepted)
-                .OrderBy(concept => concept.Id)
+            var sourceConcepts = await dbContext.KnowledgeConcepts
+                .FromSqlInterpolated($"""
+                    SELECT * FROM knowledge_concepts
+                    WHERE "SourceId" = {sourceId} AND "UserId" = {userId}
+                    ORDER BY "Id"
+                    FOR UPDATE
+                    """)
                 .ToArrayAsync(cancellationToken);
+            var acceptedConcepts = sourceConcepts
+                .Where(concept => concept.ReviewStatus == KnowledgeReviewStatus.Accepted)
+                .ToArray();
             var acceptedConceptIds = acceptedConcepts.Select(concept => concept.Id).ToHashSet();
-            var acceptedRelationships = await dbContext.KnowledgeRelationships
-                .Where(relationship =>
-                    relationship.SourceId == sourceId &&
-                    relationship.UserId == userId &&
-                    relationship.ReviewStatus == KnowledgeReviewStatus.Accepted)
-                .OrderBy(relationship => relationship.Id)
+            var sourceRelationships = await dbContext.KnowledgeRelationships
+                .FromSqlInterpolated($"""
+                    SELECT * FROM knowledge_relationships
+                    WHERE "SourceId" = {sourceId} AND "UserId" = {userId}
+                    ORDER BY "Id"
+                    FOR UPDATE
+                    """)
                 .ToArrayAsync(cancellationToken);
+            var acceptedRelationships = sourceRelationships
+                .Where(relationship => relationship.ReviewStatus == KnowledgeReviewStatus.Accepted)
+                .ToArray();
             acceptedRelationships = acceptedRelationships
                 .Where(relationship =>
                     acceptedConceptIds.Contains(relationship.FromConceptId) &&
@@ -117,6 +125,12 @@ public sealed class RetrievalItemRepository(LearningDbContext dbContext) : IRetr
                     item.UserId != userId ||
                     item.SourceId != sourceId ||
                     item.KnowledgeFingerprint != knowledgeFingerprint ||
+                    (item.RelationshipId is Guid relationshipId &&
+                     !acceptedRelationships.Any(relationship =>
+                         relationship.Id == relationshipId &&
+                         relationship.Evidence == item.RelationshipEvidence &&
+                         item.ConceptLinks.Select(link => link.ConceptId).ToHashSet().SetEquals(
+                             [relationship.FromConceptId, relationship.ToConceptId]))) ||
                     item.ConceptLinks.Any(link =>
                         !acceptedConcepts.Any(concept =>
                             concept.Id == link.ConceptId &&

@@ -22,7 +22,9 @@ public sealed class RetrievalItem
         string knowledgeFingerprint,
         int generationOrdinal,
         IReadOnlyCollection<RetrievalItemConcept> conceptLinks,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        Guid? relationshipId = null,
+        string? relationshipEvidence = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
@@ -30,7 +32,16 @@ public sealed class RetrievalItem
         ArgumentException.ThrowIfNullOrWhiteSpace(evaluationRubric);
         ArgumentException.ThrowIfNullOrWhiteSpace(knowledgeFingerprint);
         ArgumentNullException.ThrowIfNull(conceptLinks);
-        if (sourceId == Guid.Empty || !Enum.IsDefined(exerciseType) || generationOrdinal < 0 || conceptLinks.Count == 0)
+        if (sourceId == Guid.Empty ||
+            !Enum.IsDefined(exerciseType) ||
+            generationOrdinal < 0 ||
+            conceptLinks.Count == 0 ||
+            (exerciseType == RetrievalExerciseType.Connection) != (relationshipId is not null) ||
+            (relationshipId is not null &&
+             (relationshipId == Guid.Empty ||
+              string.IsNullOrWhiteSpace(relationshipEvidence) ||
+              relationshipEvidence.Length > 1_000)) ||
+            (relationshipId is null && relationshipEvidence is not null))
         {
             throw new ArgumentException("The retrieval item references are invalid.");
         }
@@ -45,6 +56,8 @@ public sealed class RetrievalItem
         KnowledgeFingerprint = knowledgeFingerprint;
         GenerationOrdinal = generationOrdinal;
         ConceptLinks = conceptLinks.ToList();
+        RelationshipId = relationshipId;
+        RelationshipEvidence = relationshipEvidence;
         IsActive = true;
         CreatedAt = createdAt;
         UpdatedAt = createdAt;
@@ -71,6 +84,10 @@ public sealed class RetrievalItem
     public int GenerationOrdinal { get; private set; }
 
     public ICollection<RetrievalItemConcept> ConceptLinks { get; private set; }
+
+    public Guid? RelationshipId { get; private set; }
+
+    public string? RelationshipEvidence { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 

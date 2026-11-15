@@ -62,6 +62,10 @@ public sealed class RetrievalItemGenerationValidatorTests
             Connections[0].Id));
 
         new RetrievalItemGenerationValidator().Validate(contract, SourceText, Concepts, Connections);
+
+        var rubric = RetrievalItemGenerationValidator.CreateEvaluationRubric(RetrievalExerciseType.Connection);
+        Assert.Contains("selected approved relationship", rubric, StringComparison.Ordinal);
+        Assert.Contains("Do not award credit for denying the relationship", rubric, StringComparison.Ordinal);
     }
 
     [Fact]

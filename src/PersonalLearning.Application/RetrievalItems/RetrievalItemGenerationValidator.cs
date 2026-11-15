@@ -142,7 +142,7 @@ public sealed class RetrievalItemGenerationValidator
             RetrievalExerciseType.Explanation => "Award credit when the answer accurately explains the approved concept.",
             RetrievalExerciseType.Application => "Award credit when the application is consistent with the approved concept.",
             RetrievalExerciseType.Connection =>
-                "Award credit only for a connection supported by all linked approved concepts; noting no supported connection is valid.",
+                "Award credit only for identifying the selected approved relationship between the linked concepts. Do not award credit for denying the relationship or stating an unsupported alternative.",
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 

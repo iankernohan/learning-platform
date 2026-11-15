@@ -333,8 +333,93 @@ public sealed class KnowledgeApiTests
         var item = Assert.Single(firstItems.RootElement.EnumerateArray());
         Assert.Equal("Connection", item.GetProperty("exerciseType").GetString());
         Assert.Equal("Neural network uses Backpropagation.", item.GetProperty("referenceAnswer").GetString());
+        Assert.Contains(
+            "Do not award credit for denying the relationship",
+            item.GetProperty("evaluationRubric").GetString(),
+            StringComparison.Ordinal);
         Assert.Equal(2, item.GetProperty("concepts").GetArrayLength());
+        Assert.Equal(relationshipId, item.GetProperty("relationship").GetProperty("relationshipId").GetGuid());
+        Assert.Equal(
+            "Backpropagation adjusts weights.",
+            item.GetProperty("relationship").GetProperty("evidence").GetString());
+        Assert.Equal(
+            relationshipId,
+            retryItems.RootElement[0].GetProperty("relationship").GetProperty("relationshipId").GetGuid());
         Assert.Equal(item.GetProperty("id").GetGuid(), retryItems.RootElement[0].GetProperty("id").GetGuid());
+
+        using var persistedResponse = await owner.GetAsync(
+            $"/api/v1/retrieval-items/{item.GetProperty("id").GetGuid()}");
+        using var persistedItem = JsonDocument.Parse(await persistedResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, persistedResponse.StatusCode);
+        Assert.Equal(
+            relationshipId,
+            persistedItem.RootElement.GetProperty("relationship").GetProperty("relationshipId").GetGuid());
+        Assert.Equal(
+            "Backpropagation adjusts weights.",
+            persistedItem.RootElement.GetProperty("relationship").GetProperty("evidence").GetString());
+    }
+
+    [PostgresFact]
+    public async Task GenerationLocksKnowledgeRowsUntilItsSnapshotIsCommitted()
+    {
+        await using var factory = new KnowledgeApiFactory();
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+
+        using var createResponse = await owner.PostAsync("/api/v1/sources", JsonContent("originalText", OriginalText));
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sourceId = created.RootElement.GetProperty("id").GetGuid();
+        using var processResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        using var knowledge = JsonDocument.Parse(await processResponse.Content.ReadAsStringAsync());
+        var concepts = knowledge.RootElement.GetProperty("concepts").EnumerateArray().ToArray();
+        var acceptedConceptId = concepts.Single(concept => concept.GetProperty("name").GetString() == "Neural network")
+            .GetProperty("id").GetGuid();
+        var otherConceptId = concepts.Single(concept => concept.GetProperty("name").GetString() == "Backpropagation")
+            .GetProperty("id").GetGuid();
+        var relationshipId = knowledge.RootElement.GetProperty("relationships")[0].GetProperty("id").GetGuid();
+        using var acceptConceptResponse = await owner.PostAsync(
+            $"/api/v1/knowledge/concepts/{otherConceptId}/accept",
+            null);
+        using var acceptRelationshipResponse = await owner.PostAsync(
+            $"/api/v1/knowledge/relationships/{relationshipId}/accept",
+            null);
+        factory.RetrievalGenerator.GenerateConnection = true;
+
+        await using var lockConnection = new NpgsqlConnection(factory.TestConnectionString);
+        await lockConnection.OpenAsync();
+        await using var lockTransaction = await lockConnection.BeginTransactionAsync();
+        await using (var lockCommand = lockConnection.CreateCommand())
+        {
+            lockCommand.Transaction = lockTransaction;
+            lockCommand.CommandText = "LOCK TABLE retrieval_items IN SHARE MODE";
+            await lockCommand.ExecuteNonQueryAsync();
+        }
+
+        var generationTask = owner.PostAsync($"/api/v1/sources/{sourceId}/retrieval-items", null);
+        await factory.WaitForBlockedQueryAsync("retrieval_items");
+        var conceptCorrectionTask = owner.PatchAsync(
+            $"/api/v1/knowledge/concepts/{acceptedConceptId}",
+            JsonContent("name", "Neural network corrected", "definition", "Corrected definition."));
+        var relationshipCorrectionTask = owner.PatchAsync(
+            $"/api/v1/knowledge/relationships/{relationshipId}",
+            JsonContent("type", "DependsOn"));
+        await factory.WaitForBlockedQueryAsync("knowledge_concepts");
+        await factory.WaitForBlockedQueryAsync("knowledge_relationships");
+
+        await lockTransaction.CommitAsync();
+        using var generationResponse = await generationTask;
+        using var conceptCorrectionResponse = await conceptCorrectionTask;
+        using var relationshipCorrectionResponse = await relationshipCorrectionTask;
+        using var generatedItems = JsonDocument.Parse(await generationResponse.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.NoContent, acceptConceptResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, acceptRelationshipResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, generationResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, conceptCorrectionResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, relationshipCorrectionResponse.StatusCode);
+        var generatedItem = Assert.Single(generatedItems.RootElement.EnumerateArray());
+        Assert.Equal("Neural network uses Backpropagation.", generatedItem.GetProperty("referenceAnswer").GetString());
+        Assert.Equal(relationshipId, generatedItem.GetProperty("relationship").GetProperty("relationshipId").GetGuid());
     }
 
     [PostgresFact]
@@ -395,6 +480,9 @@ public sealed class KnowledgeApiTests
 
         public FakeRetrievalItemGenerator RetrievalGenerator => _retrievalGenerator;
 
+        public string TestConnectionString => _testConnectionString
+            ?? throw new InvalidOperationException("The PostgreSQL test schema has not been created.");
+
         public async Task<HttpClient> CreateDatabaseClientAsync()
         {
             _schema = $"knowledge_tests_{Guid.NewGuid():N}";
@@ -416,6 +504,33 @@ public sealed class KnowledgeApiTests
             var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
             await dbContext.Database.MigrateAsync();
             return client;
+        }
+
+        public async Task WaitForBlockedQueryAsync(string queryFragment)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await using var connection = new NpgsqlConnection(TestConnectionString);
+            await connection.OpenAsync(timeout.Token);
+            while (true)
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM pg_stat_activity
+                        WHERE datname = current_database()
+                          AND wait_event_type = 'Lock'
+                          AND POSITION(@queryFragment IN query) > 0
+                    )
+                    """;
+                command.Parameters.AddWithValue("queryFragment", queryFragment);
+                if ((bool)(await command.ExecuteScalarAsync(timeout.Token))!)
+                {
+                    return;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(20), timeout.Token);
+            }
         }
 
         public string CreateToken(string subject)

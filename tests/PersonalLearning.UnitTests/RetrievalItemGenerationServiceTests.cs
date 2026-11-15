@@ -96,6 +96,12 @@ public sealed class RetrievalItemGenerationServiceTests
         var item = Assert.Single(result);
         Assert.Equal(RetrievalExerciseType.Connection, item.ExerciseType);
         Assert.Equal("Neural network uses Backpropagation.", item.ReferenceAnswer);
+        Assert.Equal(acceptedRelationship.Id, item.RelationshipId);
+        Assert.Equal(acceptedRelationship.Evidence, item.RelationshipEvidence);
+        Assert.Contains(
+            "Do not award credit for denying the relationship",
+            item.EvaluationRubric,
+            StringComparison.Ordinal);
         Assert.Equal([acceptedRelationship.Id], generator.Requests.Single().Connections.Select(connection => connection.Id));
     }
 

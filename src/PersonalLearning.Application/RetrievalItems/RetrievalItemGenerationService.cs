@@ -119,7 +119,9 @@ public sealed class RetrievalItemGenerationService(
                     selectedConcepts
                         .Select(concept => new RetrievalItemConcept(concept.Id, concept.Evidence))
                         .ToArray(),
-                    now);
+                    now,
+                    selectedConnection?.Id,
+                    selectedConnection?.Evidence);
             })
             .ToArray();
 
