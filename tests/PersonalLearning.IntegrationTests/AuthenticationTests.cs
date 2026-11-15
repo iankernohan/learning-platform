@@ -4,8 +4,11 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 
 namespace PersonalLearning.IntegrationTests;
@@ -97,6 +100,25 @@ public sealed class AuthenticationTests : IClassFixture<AuthenticationTests.ApiF
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Fact]
+    public async Task CurrentUserAcceptsAsymmetricTokenFromIssuerDiscovery()
+    {
+        using var factory = new AsymmetricApiFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken());
+
+        var response = await client.GetAsync("/api/v1/me");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(body);
+        Assert.Equal("asymmetric-user", document.RootElement.GetProperty("subject").GetString());
+        Assert.Contains("/auth/v1/.well-known/openid-configuration", factory.MetadataRequests);
+        Assert.Contains("/auth/v1/.well-known/jwks.json", factory.MetadataRequests);
+    }
+
     private async Task AssertUnauthorized(string token)
     {
         using var client = _factory.CreateClient();
@@ -142,6 +164,104 @@ public sealed class AuthenticationTests : IClassFixture<AuthenticationTests.ApiF
             builder.UseSetting("Authentication:Audience", Audience);
             builder.UseSetting("Authentication:SigningKey", Convert.ToBase64String(SigningKey));
             builder.UseSetting("ConnectionStrings:PersonalLearning", "Host=localhost;Database=learning_test;Username=test");
+        }
+    }
+
+    private sealed class AsymmetricApiFactory : WebApplicationFactory<Program>
+    {
+        private const string KeyId = "local-asymmetric-test-key";
+        private readonly RSA _rsa = RSA.Create(2048);
+        private readonly List<string> _metadataRequests = [];
+
+        public IReadOnlyCollection<string> MetadataRequests => _metadataRequests;
+
+        public string CreateToken()
+        {
+            var credentials = new SigningCredentials(
+                new RsaSecurityKey(_rsa) { KeyId = KeyId },
+                SecurityAlgorithms.RsaSha256);
+            var now = DateTime.UtcNow;
+            var token = new JwtSecurityToken(
+                Issuer,
+                Audience,
+                [new Claim("sub", "asymmetric-user")],
+                now.AddMinutes(-1),
+                now.AddMinutes(5),
+                credentials);
+
+            return new JwtSecurityTokenHandler().WriteToken(token);
+        }
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseSetting("Authentication:Issuer", Issuer);
+            builder.UseSetting("Authentication:Audience", Audience);
+            builder.UseSetting("ConnectionStrings:PersonalLearning", "Host=localhost;Database=learning_test;Username=test");
+            builder.ConfigureTestServices(services =>
+            {
+                services.Configure<JwtBearerOptions>(
+                    JwtBearerDefaults.AuthenticationScheme,
+                    options => options.Backchannel = new HttpClient(
+                        new DiscoveryResponseHandler(_rsa.ExportParameters(false), _metadataRequests)));
+            });
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                _rsa.Dispose();
+            }
+        }
+
+        private sealed class DiscoveryResponseHandler(
+            RSAParameters publicKey,
+            List<string> metadataRequests) : HttpMessageHandler
+        {
+            private const string JwksUri = $"{Issuer}/.well-known/jwks.json";
+
+            protected override Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request,
+                CancellationToken cancellationToken)
+            {
+                var path = request.RequestUri?.AbsolutePath ?? "";
+                lock (metadataRequests)
+                {
+                    metadataRequests.Add(path);
+                }
+
+                var responseContent = path switch
+                {
+                    "/auth/v1/.well-known/openid-configuration" => JsonSerializer.Serialize(new
+                    {
+                        issuer = Issuer,
+                        jwks_uri = JwksUri
+                    }),
+                    "/auth/v1/.well-known/jwks.json" => JsonSerializer.Serialize(new
+                    {
+                        keys = new[]
+                        {
+                            new
+                            {
+                                kty = "RSA",
+                                use = "sig",
+                                kid = KeyId,
+                                alg = SecurityAlgorithms.RsaSha256,
+                                n = Base64UrlEncoder.Encode(publicKey.Modulus!),
+                                e = Base64UrlEncoder.Encode(publicKey.Exponent!)
+                            }
+                        }
+                    }),
+                    _ => null
+                };
+
+                return Task.FromResult(new HttpResponseMessage(
+                    responseContent is null ? HttpStatusCode.NotFound : HttpStatusCode.OK)
+                {
+                    Content = new StringContent(responseContent ?? "")
+                });
+            }
         }
     }
 }

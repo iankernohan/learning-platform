@@ -53,11 +53,19 @@ or local tooling instead. Never commit credentials or real learning material.
 The API requires `Authentication__Issuer` and `Authentication__Audience` at
 startup. Set them to the Supabase project's Auth issuer URL
 (`https://<project-ref>.supabase.co/auth/v1`) and its access-token audience
-(normally `authenticated`). Production-style validation discovers signing keys
-from the configured HTTPS issuer; no Supabase service-role key or signing
-secret is required. `/api/v1` endpoints require an authenticated bearer token.
-`GET /health` is intentionally public, and `GET /api/v1/me` returns only the
-validated token subject.
+(normally `authenticated`). Production validation discovers public signing keys
+from the configured HTTPS issuer's JWKS endpoint; it does not fetch or accept
+the project's shared signing secret. Configure Supabase Auth to issue tokens
+with an asymmetric signing key before using this API, and verify that access
+tokens use that key's algorithm and `kid` is published in the issuer's JWKS.
+Legacy HS256/shared-secret tokens are not supported by this production
+configuration and will be rejected. Do not copy a Supabase shared secret into
+`Authentication__SigningKey`: that optional setting is only for a controlled,
+offline local authority. Changing a project's signing algorithm can affect
+other clients, so coordinate and obtain owner approval before changing it.
+`/api/v1` endpoints require an authenticated bearer token. `GET /health` is
+intentionally public, and `GET /api/v1/me` returns only the validated token
+subject.
 
 For an offline local authority using HMAC tokens, optionally set
 `Authentication__SigningKey` to a base64-encoded key of at least 32 bytes. Keep
