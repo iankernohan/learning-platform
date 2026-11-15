@@ -109,6 +109,7 @@ public sealed class LearningSourcesApiTests
         Assert.Equal(JsonValueKind.Null, created.RootElement.GetProperty("tags").ValueKind);
         Assert.Equal(HttpStatusCode.BadRequest, invalidResponse.StatusCode);
         Assert.True(invalidBody.RootElement.TryGetProperty("errors", out _));
+        Assert.True(invalidBody.RootElement.GetProperty("errors").TryGetProperty("originalText", out _));
     }
 
     [PostgresFact]

@@ -16,15 +16,15 @@ public static class LearningSourcesEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        CreateLearningSourceRequest request,
+        CreateLearningSourceRequest? request,
         LearningSourceService service,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.OriginalText))
+        if (request is null || string.IsNullOrWhiteSpace(request.OriginalText))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]>
             {
-                [nameof(request.OriginalText)] = ["Original text must not be empty."]
+                ["originalText"] = ["Original text must not be empty."]
             });
         }
 
