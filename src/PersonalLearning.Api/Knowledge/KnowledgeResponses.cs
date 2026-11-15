@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace PersonalLearning.Api.Knowledge;
 
 public sealed record KnowledgeGraphResponse(
@@ -12,6 +14,7 @@ public sealed record KnowledgeConceptResponse(
     string Definition,
     string? Explanation,
     string Evidence,
+    string? ApplicationEvidence,
     double Confidence,
     string[] ReviewFlags,
     string ReviewStatus,
@@ -43,7 +46,29 @@ public sealed record KnowledgeReviewEventResponse(
     string UserId,
     DateTimeOffset CreatedAt);
 
-public sealed record CorrectKnowledgeConceptRequest(string? Name, string? Definition, string? Explanation);
+public sealed class CorrectKnowledgeConceptRequest
+{
+    private string? _applicationEvidence;
+
+    public string? Name { get; init; }
+
+    public string? Definition { get; init; }
+
+    public string? Explanation { get; init; }
+
+    public string? ApplicationEvidence
+    {
+        get => _applicationEvidence;
+        init
+        {
+            _applicationEvidence = value;
+            HasApplicationEvidence = true;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasApplicationEvidence { get; private set; }
+}
 
 public sealed record CorrectKnowledgeRelationshipRequest(string? Type);
 

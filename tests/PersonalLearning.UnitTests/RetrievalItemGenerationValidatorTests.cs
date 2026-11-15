@@ -72,16 +72,31 @@ public sealed class RetrievalItemGenerationValidatorTests
     }
 
     [Fact]
-    public void ValidateRejectsApplicationWhenNoApplicationSpecificKnowledgeExists()
+    public void ValidateBuildsApplicationContentFromApprovedEvidence()
     {
+        const string applicationEvidence = "Neural networks classify examples with learned patterns.";
         var concept = Concepts[0] with
         {
-            Explanation = "Neural networks learn patterns."
+            ApplicationEvidence = applicationEvidence
         };
         var contract = Contract(new GeneratedRetrievalItem("Application", [concept.Id]));
 
-        Assert.Throws<RetrievalItemGenerationValidationException>(
-            () => new RetrievalItemGenerationValidator().Validate(contract, SourceText, [concept]));
+        new RetrievalItemGenerationValidator().Validate(
+            contract,
+            $"{SourceText} {applicationEvidence}",
+            [concept]);
+
+        Assert.Equal(
+            $"Apply {concept.Name} to this source-grounded example: \"{applicationEvidence}\".",
+            RetrievalItemGenerationValidator.CreatePrompt(RetrievalExerciseType.Application, [concept]));
+        Assert.Equal(
+            $"{concept.Name}: {applicationEvidence}",
+            RetrievalItemGenerationValidator.CreateReferenceAnswer(RetrievalExerciseType.Application, [concept]));
+        var rubric = RetrievalItemGenerationValidator.CreateEvaluationRubric(
+            RetrievalExerciseType.Application,
+            [concept]);
+        Assert.Contains(applicationEvidence, rubric, StringComparison.Ordinal);
+        Assert.Contains("unsupported details", rubric, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -200,6 +215,21 @@ public sealed class RetrievalItemGenerationValidatorTests
             valid,
             "different source",
             Concepts
+        ];
+        yield return
+        [
+            Contract(new GeneratedRetrievalItem("Application", [Concepts[0].Id])),
+            SourceText,
+            new[] { Concepts[0] with { ApplicationEvidence = "not in source" } }
+        ];
+        yield return
+        [
+            Contract(new GeneratedRetrievalItem("Application", [Concepts[0].Id])),
+            SourceText,
+            new[] { Concepts[0] with
+            {
+                ApplicationEvidence = new string('x', KnowledgeConcept.MaxApplicationEvidenceLength + 1)
+            } }
         ];
         yield return
         [

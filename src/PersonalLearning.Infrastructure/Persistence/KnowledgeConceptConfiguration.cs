@@ -15,6 +15,8 @@ public sealed class KnowledgeConceptConfiguration : IEntityTypeConfiguration<Kno
         builder.Property(concept => concept.Definition).HasMaxLength(4_000).IsRequired();
         builder.Property(concept => concept.Explanation).HasMaxLength(4_000);
         builder.Property(concept => concept.Evidence).HasMaxLength(1_000).IsRequired();
+        builder.Property(concept => concept.ApplicationEvidence)
+            .HasMaxLength(KnowledgeConcept.MaxApplicationEvidenceLength);
         builder.Property(concept => concept.Confidence).IsRequired();
         builder.Property(concept => concept.ReviewStatus).HasConversion<string>().IsRequired();
         builder.Property(concept => concept.ReviewFlags)

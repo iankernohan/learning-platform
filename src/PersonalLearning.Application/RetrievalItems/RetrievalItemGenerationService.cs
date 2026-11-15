@@ -74,7 +74,8 @@ public sealed class RetrievalItemGenerationService(
                 concept.Name,
                 concept.Definition,
                 concept.Explanation,
-                concept.Evidence))
+                concept.Evidence,
+                concept.ApplicationEvidence))
             .ToArray();
         var approvedConnections = acceptedRelationships
             .Select(relationship => new ApprovedRetrievalConnection(
@@ -109,7 +110,7 @@ public sealed class RetrievalItemGenerationService(
                     RetrievalItemGenerationValidator.CreatePrompt(type, selectedConcepts, selectedConnection),
                     type,
                     RetrievalItemGenerationValidator.CreateReferenceAnswer(type, selectedConcepts, selectedConnection),
-                    RetrievalItemGenerationValidator.CreateEvaluationRubric(type),
+                    RetrievalItemGenerationValidator.CreateEvaluationRubric(type, selectedConcepts),
                     fingerprint,
                     index,
                     selectedConcepts

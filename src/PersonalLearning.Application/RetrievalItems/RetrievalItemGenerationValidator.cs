@@ -30,7 +30,10 @@ public sealed class RetrievalItemGenerationValidator
                 !IsText(concept.Definition, 4_000) ||
                 (concept.Explanation is not null && !IsText(concept.Explanation, 4_000)) ||
                 !IsText(concept.Evidence, 1_000) ||
-                !originalContent.Contains(concept.Evidence, StringComparison.Ordinal)))
+                !originalContent.Contains(concept.Evidence, StringComparison.Ordinal) ||
+                (concept.ApplicationEvidence is not null &&
+                 (!IsText(concept.ApplicationEvidence, KnowledgeConcept.MaxApplicationEvidenceLength) ||
+                  !originalContent.Contains(concept.ApplicationEvidence, StringComparison.Ordinal)))))
         {
             throw new RetrievalItemGenerationValidationException();
         }
@@ -94,9 +97,8 @@ public sealed class RetrievalItemGenerationValidator
         {
             RetrievalExerciseType.Recall => $"What is {names}?",
             RetrievalExerciseType.Explanation => $"Explain {names} in your own words.",
-            RetrievalExerciseType.Application => throw new ArgumentException(
-                "Application exercises require approved application-specific evidence.",
-                nameof(type)),
+            RetrievalExerciseType.Application when concepts.Count == 1 =>
+                $"Apply {concepts[0].Name} to this source-grounded example: \"{GetApplicationEvidence(concepts)}\".",
             RetrievalExerciseType.Connection when connection is not null =>
                 $"What approved relationship does " +
                 $"{concepts.Single(concept => concept.Id == connection.FromConceptId).Name} have with " +
@@ -122,9 +124,8 @@ public sealed class RetrievalItemGenerationValidator
                 concepts.Select(concept => string.IsNullOrWhiteSpace(concept.Explanation)
                     ? $"{concept.Name}: {concept.Definition}"
                     : $"{concept.Name}: {concept.Definition}{Environment.NewLine}{concept.Explanation}")),
-            RetrievalExerciseType.Application => throw new ArgumentException(
-                "Application exercises require approved application-specific evidence.",
-                nameof(type)),
+            RetrievalExerciseType.Application when concepts.Count == 1 =>
+                $"{concepts[0].Name}: {GetApplicationEvidence(concepts)}",
             RetrievalExerciseType.Connection when connection is not null =>
                 $"{concepts.Single(concept => concept.Id == connection.FromConceptId).Name} " +
                 $"{GetRelationshipPhrase(connection.Type)} " +
@@ -132,14 +133,19 @@ public sealed class RetrievalItemGenerationValidator
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 
-    public static string CreateEvaluationRubric(RetrievalExerciseType type) =>
+    public static string CreateEvaluationRubric(
+        RetrievalExerciseType type,
+        IReadOnlyList<ApprovedRetrievalConcept>? concepts = null) =>
         type switch
         {
             RetrievalExerciseType.Recall => "Award credit when the answer accurately states the approved definition.",
             RetrievalExerciseType.Explanation => "Award credit when the answer accurately explains the approved concept.",
+            RetrievalExerciseType.Application when concepts?.Count == 1 =>
+                $"Award credit when the answer applies {concepts[0].Name} consistently with the approved application evidence: " +
+                $"{GetApplicationEvidence(concepts)}. Do not award credit for unsupported details.",
             RetrievalExerciseType.Application => throw new ArgumentException(
                 "Application exercises require approved application-specific evidence.",
-                nameof(type)),
+                nameof(concepts)),
             RetrievalExerciseType.Connection =>
                 "Award credit only for identifying the selected approved relationship between the linked concepts. Do not award credit for denying the relationship or stating an unsupported alternative.",
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -150,7 +156,9 @@ public sealed class RetrievalItemGenerationValidator
         IReadOnlyList<ApprovedRetrievalConcept> concepts,
         ApprovedRetrievalConnection? connection)
     {
-        if (type == RetrievalExerciseType.Application)
+        if (type == RetrievalExerciseType.Application &&
+            (concepts.Count != 1 ||
+             !IsText(concepts[0].ApplicationEvidence, KnowledgeConcept.MaxApplicationEvidenceLength)))
         {
             return false;
         }
@@ -162,8 +170,21 @@ public sealed class RetrievalItemGenerationValidator
 
         var prompt = CreatePrompt(type, concepts, connection);
         var answer = CreateReferenceAnswer(type, concepts, connection);
-        var rubric = CreateEvaluationRubric(type);
+        var rubric = CreateEvaluationRubric(type, concepts);
         return IsText(prompt, 2_000) && IsText(answer, 4_000) && IsText(rubric, 4_000);
+    }
+
+    private static string GetApplicationEvidence(IReadOnlyList<ApprovedRetrievalConcept> concepts)
+    {
+        if (concepts.Count != 1 ||
+            !IsText(concepts[0].ApplicationEvidence, KnowledgeConcept.MaxApplicationEvidenceLength))
+        {
+            throw new ArgumentException(
+                "Application exercises require approved application-specific evidence.",
+                nameof(concepts));
+        }
+
+        return concepts[0].ApplicationEvidence!;
     }
 
     private static bool HasSameEndpoints(

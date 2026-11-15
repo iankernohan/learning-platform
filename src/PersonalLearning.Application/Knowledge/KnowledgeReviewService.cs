@@ -27,6 +27,8 @@ public sealed class KnowledgeReviewService(
         string name,
         string definition,
         string? explanation,
+        string? applicationEvidence,
+        bool applicationEvidenceProvided,
         CancellationToken cancellationToken)
     {
         var concept = await knowledgeRepository.FindConceptByIdAndUserAsync(
@@ -38,9 +40,47 @@ public sealed class KnowledgeReviewService(
             return false;
         }
 
-        var oldValue = JsonSerializer.Serialize(new { concept.Name, concept.Definition, concept.Explanation });
-        var newValue = JsonSerializer.Serialize(new { name, definition, explanation });
-        concept.Correct(name, definition, explanation, DateTimeOffset.UtcNow);
+        var correctedApplicationEvidence = applicationEvidenceProvided
+            ? applicationEvidence
+            : concept.ApplicationEvidence;
+        if (applicationEvidenceProvided && applicationEvidence is not null)
+        {
+            if (string.IsNullOrWhiteSpace(applicationEvidence) ||
+                applicationEvidence.Length > KnowledgeConcept.MaxApplicationEvidenceLength)
+            {
+                throw new KnowledgeApplicationEvidenceValidationException();
+            }
+
+            var source = await sourceRepository.FindByIdAndUserAsync(
+                concept.SourceId,
+                currentUser.Subject,
+                cancellationToken);
+            if (source is null)
+            {
+                return false;
+            }
+
+            if (!source.OriginalContent.Contains(applicationEvidence, StringComparison.Ordinal))
+            {
+                throw new KnowledgeApplicationEvidenceValidationException();
+            }
+        }
+
+        var oldValue = JsonSerializer.Serialize(new
+        {
+            concept.Name,
+            concept.Definition,
+            concept.Explanation,
+            concept.ApplicationEvidence
+        });
+        var newValue = JsonSerializer.Serialize(new
+        {
+            name,
+            definition,
+            explanation,
+            ApplicationEvidence = correctedApplicationEvidence
+        });
+        concept.Correct(name, definition, explanation, DateTimeOffset.UtcNow, correctedApplicationEvidence);
         var reviewEvent = CreateEvent(
             concept.UserId,
             concept.SourceId,
@@ -165,5 +205,13 @@ public sealed class KnowledgeReviewService(
             KnowledgeReviewAction.Clarify => throw new ArgumentException("A clarification note is required.", nameof(note)),
             _ => throw new ArgumentException("The review action is not supported.", nameof(action))
         };
+    }
+}
+
+public sealed class KnowledgeApplicationEvidenceValidationException : Exception
+{
+    public KnowledgeApplicationEvidenceValidationException()
+        : base("Application evidence must be a non-empty excerpt of the concept's original source.")
+    {
     }
 }
