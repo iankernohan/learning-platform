@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Domain.LearningSources;
+using PersonalLearning.Domain.RetrievalItems;
 
 namespace PersonalLearning.Infrastructure.Persistence;
 
@@ -14,11 +15,17 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
 
     public DbSet<KnowledgeReviewEvent> KnowledgeReviewEvents => Set<KnowledgeReviewEvent>();
 
+    public DbSet<RetrievalItem> RetrievalItems => Set<RetrievalItem>();
+
+    public DbSet<RetrievalItemConcept> RetrievalItemConcepts => Set<RetrievalItemConcept>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new LearningSourceConfiguration());
         modelBuilder.ApplyConfiguration(new KnowledgeConceptConfiguration());
         modelBuilder.ApplyConfiguration(new KnowledgeRelationshipConfiguration());
         modelBuilder.ApplyConfiguration(new KnowledgeReviewEventConfiguration());
+        modelBuilder.ApplyConfiguration(new RetrievalItemConfiguration());
+        modelBuilder.ApplyConfiguration(new RetrievalItemConceptConfiguration());
     }
 }
