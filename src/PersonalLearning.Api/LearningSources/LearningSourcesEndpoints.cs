@@ -1,0 +1,88 @@
+using PersonalLearning.Application.LearningSources;
+using PersonalLearning.Domain.LearningSources;
+
+namespace PersonalLearning.Api.LearningSources;
+
+public static class LearningSourcesEndpoints
+{
+    public static RouteGroupBuilder MapLearningSources(this RouteGroupBuilder api)
+    {
+        var sources = api.MapGroup("/sources");
+
+        sources.MapPost("", CreateAsync);
+        sources.MapGet("", ListAsync);
+
+        return api;
+    }
+
+    private static async Task<IResult> CreateAsync(
+        CreateLearningSourceRequest? request,
+        LearningSourceService service,
+        CancellationToken cancellationToken)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.OriginalText))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["originalText"] = ["Original text must not be empty."]
+            });
+        }
+
+        var source = await service.CreateAsync(
+            request.OriginalText,
+            request.Subject,
+            request.Topic,
+            request.Source,
+            request.Tags,
+            cancellationToken);
+
+        return TypedResults.Created(
+            "/api/v1/sources",
+            ToResponse(source));
+    }
+
+    private static async Task<IResult> ListAsync(
+        int? offset,
+        int? limit,
+        LearningSourceService service,
+        CancellationToken cancellationToken)
+    {
+        var pageOffset = offset ?? 0;
+        var pageLimit = limit ?? 20;
+        var errors = new Dictionary<string, string[]>();
+
+        if (pageOffset < 0)
+        {
+            errors[nameof(offset)] = ["Offset must not be negative."];
+        }
+
+        if (pageLimit is < 1 or > 100)
+        {
+            errors[nameof(limit)] = ["Limit must be between 1 and 100."];
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        var page = await service.ListAsync(pageOffset, pageLimit, cancellationToken);
+        return TypedResults.Ok(new LearningSourceCollectionResponse(
+            page.Items.Select(ToResponse).ToArray(),
+            page.Offset,
+            page.Limit,
+            page.TotalCount));
+    }
+
+    private static LearningSourceResponse ToResponse(LearningSource source)
+    {
+        return new LearningSourceResponse(
+            source.Id,
+            source.OriginalContent,
+            source.Subject,
+            source.Topic,
+            source.Source,
+            source.Tags,
+            source.CreatedAt);
+    }
+}

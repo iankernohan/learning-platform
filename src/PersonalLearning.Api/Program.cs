@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using PersonalLearning.Api.Identity;
+using PersonalLearning.Api.LearningSources;
 using PersonalLearning.Application.Identity;
+using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -92,6 +94,8 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddLearningPersistence(builder.Configuration.GetConnectionString("PersonalLearning"));
+builder.Services.AddScoped<ILearningSourceRepository, LearningSourceRepository>();
+builder.Services.AddScoped<LearningSourceService>();
 
 var app = builder.Build();
 
@@ -104,6 +108,7 @@ app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" }))
 var api = app.MapGroup("/api/v1");
 api.MapGet("/me", (ICurrentUser currentUser) =>
     TypedResults.Ok(new CurrentUserResponse(currentUser.Subject)));
+api.MapLearningSources();
 
 app.Run();
 

@@ -95,8 +95,11 @@ npm run build
 
 The frontend build type-checks TypeScript before building. Backend integration
 tests are deterministic and do not use paid model calls, live Supabase, or
-production services. CI runs both sets of checks on pull requests and pushes to
-`main`.
+production services. The PostgreSQL-backed source tests use a unique schema in
+the configured database and remove it when finished. They are skipped when
+`ConnectionStrings__PersonalLearning` is unset; CI starts a disposable
+PostgreSQL service and runs them. CI runs both frontend and backend checks on
+pull requests and pushes to `main`.
 
 To run only the API authentication integration tests:
 
@@ -104,15 +107,36 @@ To run only the API authentication integration tests:
 dotnet test tests/PersonalLearning.IntegrationTests
 ```
 
+To run the PostgreSQL-backed source integration tests locally, start a
+disposable database that is bound only to localhost:
+
+```sh
+docker run --rm --name learning-platform-postgres-test \
+  -e POSTGRES_DB=learning_platform_tests \
+  -e POSTGRES_USER=postgres \
+  -e POSTGRES_HOST_AUTH_METHOD=trust \
+  -p 127.0.0.1:55432:5432 \
+  -d postgres:16
+until docker exec learning-platform-postgres-test pg_isready -U postgres -d learning_platform_tests; do sleep 1; done
+export ConnectionStrings__PersonalLearning='Host=127.0.0.1;Port=55432;Database=learning_platform_tests;Username=postgres'
+dotnet test tests/PersonalLearning.IntegrationTests
+docker stop learning-platform-postgres-test
+```
+
+The source-test fixture creates and drops a unique schema for each test. The
+database uses trust authentication only inside this disposable local container;
+do not use that configuration for a shared or production database.
+
 To run the applications locally, use `dotnet run --project src/PersonalLearning.Api`
 from the repository root and `npm run dev` from `web/`.
 
 ## Migration safety
 
 EF Core uses the PostgreSQL provider and an Infrastructure-owned
-`LearningDbContext`. No domain records or migrations exist yet: create the
-first **non-empty** migration when the first records are defined, not an empty
-baseline. Commit generated migrations and the model snapshot under
+`LearningDbContext`. The first non-empty migration, `InitialLearningSources`,
+creates the `learning_sources` table and its user-scoped pagination index. It
+stores original content, optional subject, topic, source, tags, ownership, and
+creation time. The migration and model snapshot are committed under
 `src/PersonalLearning.Infrastructure/Persistence/Migrations`.
 
 From the repository root, restore the pinned EF tool and set
@@ -130,20 +154,21 @@ dotnet ef dbcontext list --project src/PersonalLearning.Infrastructure --startup
 dotnet ef dbcontext info --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure
 ```
 
-Once domain records have been added to the context, generate a descriptive
-migration, inspect all generated files and the SQL, and commit the files:
+To inspect the migration and its SQL, generate a script for a
+local/disposable database target and review all generated files before applying
+it:
 
 ```sh
-dotnet ef migrations add InitialLearningRecords --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure --output-dir Persistence/Migrations
-dotnet ef migrations script --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure --output /tmp/learning-migrations.sql
+dotnet ef migrations list --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure
+dotnet ef migrations script 0 InitialLearningSources --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure --output /tmp/learning-migrations.sql
 ```
 
-The script contains SQL from the initial migration through the latest; for an
-existing database, specify appropriate `FROM` and `TO` migration names (see
-`dotnet ef migrations script --help`) and review the exact pending SQL. Check
+The script contains only the initial migration. For an existing development
+database, specify the appropriate `FROM` and `TO` migration names (see
+`dotnet ef migrations script --help`) and review the exact pending SQL. Verify
 the database target, backup and rollback plan, and any potential data loss
 before applying. Ask for approval before destructive data changes. Only after
-review, apply to the local/development database:
+review, apply it to the explicitly configured local/development database:
 
 ```sh
 dotnet ef database update --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure
