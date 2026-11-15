@@ -256,6 +256,96 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.ToTable("learning_sources", (string)null);
                 });
 
+            modelBuilder.Entity("PersonalLearning.Domain.RetrievalItems.RetrievalItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EvaluationRubric")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("ExerciseType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("GenerationOrdinal")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("KnowledgeFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("ReferenceAnswer")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("RelationshipEvidence")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid?>("RelationshipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RelationshipId");
+
+                    b.HasIndex("SourceId");
+
+                    b.HasIndex("UserId", "SourceId");
+
+                    b.HasIndex("UserId", "SourceId", "KnowledgeFingerprint", "GenerationOrdinal")
+                        .IsUnique();
+
+                    b.ToTable("retrieval_items", (string)null);
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.RetrievalItems.RetrievalItemConcept", b =>
+                {
+                    b.Property<Guid>("RetrievalItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConceptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.HasKey("RetrievalItemId", "ConceptId");
+
+                    b.HasIndex("ConceptId");
+
+                    b.ToTable("retrieval_item_concepts", (string)null);
+                });
+
             modelBuilder.Entity("PersonalLearning.Domain.Knowledge.KnowledgeConcept", b =>
                 {
                     b.HasOne("PersonalLearning.Domain.LearningSources.LearningSource", null)
@@ -303,6 +393,40 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                         .HasForeignKey("SourceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.RetrievalItems.RetrievalItem", b =>
+                {
+                    b.HasOne("PersonalLearning.Domain.Knowledge.KnowledgeRelationship", null)
+                        .WithMany()
+                        .HasForeignKey("RelationshipId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PersonalLearning.Domain.LearningSources.LearningSource", null)
+                        .WithMany()
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.RetrievalItems.RetrievalItemConcept", b =>
+                {
+                    b.HasOne("PersonalLearning.Domain.Knowledge.KnowledgeConcept", null)
+                        .WithMany()
+                        .HasForeignKey("ConceptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PersonalLearning.Domain.RetrievalItems.RetrievalItem", null)
+                        .WithMany("ConceptLinks")
+                        .HasForeignKey("RetrievalItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.RetrievalItems.RetrievalItem", b =>
+                {
+                    b.Navigation("ConceptLinks");
                 });
 #pragma warning restore 612, 618
         }

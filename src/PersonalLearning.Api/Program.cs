@@ -4,9 +4,11 @@ using Microsoft.IdentityModel.Tokens;
 using PersonalLearning.Api.Identity;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Api.LearningSources;
+using PersonalLearning.Api.RetrievalItems;
 using PersonalLearning.Application.Identity;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
+using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -104,6 +106,10 @@ builder.Services.AddScoped<KnowledgeAutoAcceptancePolicy>();
 builder.Services.AddScoped<KnowledgeProcessingService>();
 builder.Services.AddScoped<KnowledgeReviewService>();
 builder.Services.AddSingleton<IKnowledgeProcessor, UnavailableKnowledgeProcessor>();
+builder.Services.AddScoped<IRetrievalItemRepository, RetrievalItemRepository>();
+builder.Services.AddScoped<RetrievalItemGenerationValidator>();
+builder.Services.AddScoped<RetrievalItemGenerationService>();
+builder.Services.AddSingleton<IRetrievalItemGenerator, UnavailableRetrievalItemGenerator>();
 
 var app = builder.Build();
 
@@ -118,6 +124,7 @@ api.MapGet("/me", (ICurrentUser currentUser) =>
     TypedResults.Ok(new CurrentUserResponse(currentUser.Subject)));
 api.MapLearningSources();
 api.MapKnowledge();
+api.MapRetrievalItems();
 
 app.Run();
 

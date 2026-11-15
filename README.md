@@ -98,6 +98,37 @@ history `userId` identifies the owning account, not the approver for system
 events. No hosted provider is enabled, and automated tests inject a deterministic
 fake processor.
 
+## Retrieval item generation
+
+`POST /api/v1/sources/{sourceId}/retrieval-items` generates retrieval items from
+the source's accepted concepts. `GET /api/v1/sources/{sourceId}/retrieval-items`
+returns its persisted items, and
+`GET /api/v1/retrieval-items/{itemId}` returns one owner-scoped item. All routes
+require authentication; inaccessible and unknown sources/items return 404.
+
+The generator contract is version `1.3`. The generator selects an exercise type
+and approved concept IDs only, and must select an accepted relationship for a
+Connection item; it cannot supply free-form prompt, answer, rubric, or provenance
+text. The application builds prompts and answers from the currently accepted
+definitions, explanations, and relationship types. Application items require an
+application-specific approved evidence, and Connection items require an accepted
+relationship between their linked concepts. The current approved-knowledge model
+does not represent application-specific evidence, so Application selections are
+rejected rather than inferred from a generic explanation; they can be enabled
+when this evidence is explicitly represented and approved.
+Original source excerpts remain attached as item provenance; Connection items
+also retain the accepted relationship ID and its source evidence. Generation
+locks the source's concept and relationship rows through persistence so a
+concurrent correction or review cannot change the approved snapshot mid-write.
+`NeedsReview` and rejected concepts and relationships are never passed to the
+generator. Invalid selections or source evidence are rejected with 422, and
+generation with no accepted concepts returns 422.
+
+The runtime generator is unavailable by default and returns 503; no source
+content is sent to an external provider. Generation is idempotent for an
+unchanged approved-concept-and-relationship snapshot, and persisted items remain
+linked to their source and concept evidence.
+
 ## Checks
 
 From the repository root, run the same backend checks as CI:
@@ -162,8 +193,12 @@ EF Core uses the PostgreSQL provider and an Infrastructure-owned
 `learning_sources` table and its user-scoped pagination index. The additive
 `AddKnowledgeProcessing` migration adds processing metadata and tables for
 concepts, typed relationships, and append-only review events without changing
-original source content. The migrations and model snapshot are committed under
-`src/PersonalLearning.Infrastructure/Persistence/Migrations`.
+original source content. The additive `AddRetrievalItems` migration adds
+source-linked retrieval items, concept/provenance links, and a uniqueness
+constraint for generation retries. The additive
+`AddRetrievalItemRelationshipProvenance` migration stores selected relationship
+IDs and their source evidence for Connection exercises. The migrations and model
+snapshot are committed under `src/PersonalLearning.Infrastructure/Persistence/Migrations`.
 
 From the repository root, restore the pinned EF tool and set
 `ConnectionStrings__PersonalLearning` in your shell to an Npgsql connection
