@@ -19,6 +19,7 @@ using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Infrastructure.Persistence;
+using PersonalLearning.Infrastructure.Scheduling;
 
 namespace PersonalLearning.IntegrationTests;
 
@@ -296,34 +297,52 @@ public sealed class KnowledgeApiTests
             firstItem.GetProperty("concepts")[0].GetProperty("evidence").GetString());
 
         SchedulingState reviewedState;
+        SchedulingState initialState;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
-            var stateRepository = scope.ServiceProvider.GetRequiredService<ISchedulingStateRepository>();
-            var schedulingEngine = scope.ServiceProvider.GetRequiredService<ISchedulingEngine>();
-            var initialState = await stateRepository.FindByItemAndUserAsync(itemId, "owner", CancellationToken.None);
+            var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var persistedState = await dbContext.RetrievalItemSchedulingStates
+                .AsNoTracking()
+                .SingleAsync(state => state.RetrievalItemId == itemId);
+            initialState = persistedState.ToSchedulingState();
             Assert.NotNull(initialState);
             Assert.Equal(itemId, initialState.CardId);
             Assert.Equal(SchedulingCardState.New, initialState.State);
             Assert.Null(initialState.LastReview);
-
-            var reviewTime = DateTimeOffset.UtcNow.AddSeconds(1);
-            reviewTime = new DateTimeOffset(reviewTime.Ticks - (reviewTime.Ticks % 10), TimeSpan.Zero);
-            reviewedState = schedulingEngine.Review(initialState, SchedulingRating.Good, reviewTime);
-            var savedState = await stateRepository.UpdateByItemAndUserAsync(
-                itemId,
-                "owner",
-                reviewedState,
-                CancellationToken.None);
-            Assert.Equal(reviewedState, savedState);
         }
+
+        var reviewTime = DateTimeOffset.UtcNow.AddSeconds(1);
+        reviewTime = new DateTimeOffset(reviewTime.Ticks - (reviewTime.Ticks % 10), TimeSpan.Zero);
+        var engine = new FsrsSchedulingEngine();
+        await Task.WhenAll(
+            ApplyRatingAsync(factory, itemId, "owner", engine, SchedulingRating.Good, reviewTime),
+            ApplyRatingAsync(factory, itemId, "owner", engine, SchedulingRating.Again, reviewTime));
 
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var stateRepository = scope.ServiceProvider.GetRequiredService<ISchedulingStateRepository>();
-            var reloadedState = await stateRepository.FindByItemAndUserAsync(itemId, "owner", CancellationToken.None);
-            Assert.Equal(reviewedState, reloadedState);
-            Assert.Null(await stateRepository.FindByItemAndUserAsync(itemId, "other-user", CancellationToken.None));
+            var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var persistedState = await dbContext.RetrievalItemSchedulingStates
+                .AsNoTracking()
+                .SingleAsync(state => state.RetrievalItemId == itemId);
+            reviewedState = persistedState.ToSchedulingState();
+            Assert.NotNull(reviewedState.LastReview);
+            Assert.Null(await stateRepository.ReviewAndUpdateAsync(
+                itemId,
+                "other-user",
+                state => state,
+                CancellationToken.None));
         }
+
+        var goodThenAgain = engine.Review(
+            engine.Review(initialState, SchedulingRating.Good, reviewTime),
+            SchedulingRating.Again,
+            reviewTime);
+        var againThenGood = engine.Review(
+            engine.Review(initialState, SchedulingRating.Again, reviewTime),
+            SchedulingRating.Good,
+            reviewTime);
+        Assert.Contains(reviewedState, new[] { goodThenAgain, againThenGood });
 
         using var sourceItemsResponse = await owner.GetAsync($"/api/v1/sources/{sourceId}/retrieval-items");
         using var sourceItems = JsonDocument.Parse(await sourceItemsResponse.Content.ReadAsStringAsync());
@@ -350,6 +369,23 @@ public sealed class KnowledgeApiTests
         Assert.Equal(HttpStatusCode.NotFound, crossUserItem.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, missingSourceItems.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, missingItem.StatusCode);
+    }
+
+    private static async Task<SchedulingState?> ApplyRatingAsync(
+        KnowledgeApiFactory factory,
+        Guid itemId,
+        string userId,
+        ISchedulingEngine engine,
+        SchedulingRating rating,
+        DateTimeOffset reviewedAt)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ISchedulingStateRepository>();
+        return await repository.ReviewAndUpdateAsync(
+            itemId,
+            userId,
+            state => engine.Review(state, rating, reviewedAt),
+            CancellationToken.None);
     }
 
     [PostgresFact]

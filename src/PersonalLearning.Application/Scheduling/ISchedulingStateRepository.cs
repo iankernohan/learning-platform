@@ -2,14 +2,9 @@ namespace PersonalLearning.Application.Scheduling;
 
 public interface ISchedulingStateRepository
 {
-    Task<SchedulingState?> FindByItemAndUserAsync(
+    Task<SchedulingState?> ReviewAndUpdateAsync(
         Guid retrievalItemId,
         string userId,
-        CancellationToken cancellationToken);
-
-    Task<SchedulingState?> UpdateByItemAndUserAsync(
-        Guid retrievalItemId,
-        string userId,
-        SchedulingState state,
+        Func<SchedulingState, SchedulingState> review,
         CancellationToken cancellationToken);
 }

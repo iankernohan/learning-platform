@@ -66,8 +66,10 @@ public sealed class SchedulingPersistenceTests
             await dbContext.Database.MigrateAsync();
             dbContext.ChangeTracker.Clear();
 
-            var state = await new RetrievalItemSchedulingStateRepository(dbContext)
-                .FindByItemAndUserAsync(item.Id, "owner", CancellationToken.None);
+            var persistedState = await dbContext.RetrievalItemSchedulingStates
+                .AsNoTracking()
+                .SingleAsync(state => state.RetrievalItemId == item.Id);
+            var state = persistedState.ToSchedulingState();
             var restoredItem = await dbContext.RetrievalItems
                 .Include(retrievalItem => retrievalItem.ConceptLinks)
                 .SingleAsync(retrievalItem => retrievalItem.Id == item.Id);

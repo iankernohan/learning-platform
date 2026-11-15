@@ -13,20 +13,10 @@ public sealed class RetrievalItemSchedulingService(
         DateTimeOffset reviewedAt,
         CancellationToken cancellationToken)
     {
-        var state = await schedulingStateRepository.FindByItemAndUserAsync(
+        return await schedulingStateRepository.ReviewAndUpdateAsync(
             retrievalItemId,
             currentUser.Subject,
-            cancellationToken);
-        if (state is null)
-        {
-            return null;
-        }
-
-        var updatedState = schedulingEngine.Review(state, rating, reviewedAt);
-        return await schedulingStateRepository.UpdateByItemAndUserAsync(
-            retrievalItemId,
-            currentUser.Subject,
-            updatedState,
+            state => schedulingEngine.Review(state, rating, reviewedAt),
             cancellationToken);
     }
 }

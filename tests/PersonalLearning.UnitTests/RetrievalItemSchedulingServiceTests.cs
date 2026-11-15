@@ -9,18 +9,20 @@ public sealed class RetrievalItemSchedulingServiceTests
     {
         var itemId = Guid.NewGuid();
         var reviewedAt = DateTimeOffset.Parse("2026-01-02T00:00:00+00:00");
+        var initialState = new SchedulingState(
+            itemId,
+            SchedulingCardState.New,
+            null,
+            null,
+            null,
+            reviewedAt.AddDays(-1),
+            null);
+        var engine = new FsrsSchedulingEngine();
         var repository = new FakeSchedulingStateRepository(
-            new SchedulingState(
-                itemId,
-                SchedulingCardState.New,
-                null,
-                null,
-                null,
-                reviewedAt.AddDays(-1),
-                null));
+            initialState);
         var service = new RetrievalItemSchedulingService(
             new FakeCurrentUser("owner"),
-            new FsrsSchedulingEngine(),
+            engine,
             repository);
 
         var result = await service.ReviewAsync(itemId, SchedulingRating.Good, reviewedAt, CancellationToken.None);
@@ -30,6 +32,7 @@ public sealed class RetrievalItemSchedulingServiceTests
         Assert.Equal(result, repository.UpdatedState);
         Assert.Equal(reviewedAt, result.LastReview);
         Assert.Equal(SchedulingCardState.Learning, result.State);
+        Assert.Equal(engine.Review(initialState, SchedulingRating.Good, reviewedAt), result);
     }
 
     private sealed class FakeCurrentUser(string subject) : ICurrentUser
@@ -43,24 +46,21 @@ public sealed class RetrievalItemSchedulingServiceTests
 
         public SchedulingState? UpdatedState { get; private set; }
 
-        public Task<SchedulingState?> FindByItemAndUserAsync(
+        public Task<SchedulingState?> ReviewAndUpdateAsync(
             Guid retrievalItemId,
             string userId,
+            Func<SchedulingState, SchedulingState> review,
             CancellationToken cancellationToken)
         {
             UserId = userId;
-            return Task.FromResult<SchedulingState?>(retrievalItemId == state.CardId ? state : null);
-        }
+            if (retrievalItemId != state.CardId)
+            {
+                return Task.FromResult<SchedulingState?>(null);
+            }
 
-        public Task<SchedulingState?> UpdateByItemAndUserAsync(
-            Guid retrievalItemId,
-            string userId,
-            SchedulingState updatedState,
-            CancellationToken cancellationToken)
-        {
-            UserId = userId;
+            var updatedState = review(state);
             UpdatedState = updatedState;
-            return Task.FromResult<SchedulingState?>(retrievalItemId == updatedState.CardId ? updatedState : null);
+            return Task.FromResult<SchedulingState?>(updatedState);
         }
     }
 }
