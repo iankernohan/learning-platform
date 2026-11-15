@@ -73,6 +73,21 @@ that value outside source control. Integration tests generate their own signing
 key and configure an isolated test issuer in memory, so they do not contact
 Supabase or require production credentials.
 
+## Knowledge processing
+
+`POST /api/v1/sources/{sourceId}/process` processes an owned source, and
+`GET /api/v1/sources/{sourceId}/knowledge` returns its source-linked concepts,
+relationships, and review history. Concepts and relationships can be corrected
+with `PATCH /api/v1/knowledge/concepts/{id}` and
+`PATCH /api/v1/knowledge/relationships/{id}`; each has `/accept`, `/reject`,
+and `/clarify` operations. All operations require authentication and enforce
+ownership on the server.
+
+The API currently registers an unavailable processor by default. No hosted
+provider has been approved, so processing does not send source material outside
+the application; provider integration must wait for an explicit owner decision
+on data handling and cost. Automated tests inject a deterministic fake processor.
+
 ## Checks
 
 From the repository root, run the same backend checks as CI:
@@ -123,7 +138,7 @@ dotnet test tests/PersonalLearning.IntegrationTests
 docker stop learning-platform-postgres-test
 ```
 
-The source-test fixture creates and drops a unique schema for each test. The
+The source and knowledge-test fixtures create and drop a unique schema for each test. The
 database uses trust authentication only inside this disposable local container;
 do not use that configuration for a shared or production database.
 
@@ -133,10 +148,11 @@ from the repository root and `npm run dev` from `web/`.
 ## Migration safety
 
 EF Core uses the PostgreSQL provider and an Infrastructure-owned
-`LearningDbContext`. The first non-empty migration, `InitialLearningSources`,
-creates the `learning_sources` table and its user-scoped pagination index. It
-stores original content, optional subject, topic, source, tags, ownership, and
-creation time. The migration and model snapshot are committed under
+`LearningDbContext`. The `InitialLearningSources` migration creates the
+`learning_sources` table and its user-scoped pagination index. The additive
+`AddKnowledgeProcessing` migration adds processing metadata and tables for
+concepts, typed relationships, and append-only review events without changing
+original source content. The migrations and model snapshot are committed under
 `src/PersonalLearning.Infrastructure/Persistence/Migrations`.
 
 From the repository root, restore the pinned EF tool and set

@@ -1,0 +1,217 @@
+using PersonalLearning.Api.Knowledge;
+using PersonalLearning.Application.Knowledge;
+using PersonalLearning.Domain.Knowledge;
+
+namespace PersonalLearning.Api.Knowledge;
+
+public static class KnowledgeEndpoints
+{
+    public static RouteGroupBuilder MapKnowledge(this RouteGroupBuilder api)
+    {
+        var sources = api.MapGroup("/sources");
+        sources.MapPost("/{sourceId:guid}/process", ProcessAsync);
+        sources.MapGet("/{sourceId:guid}/knowledge", GetSourceKnowledgeAsync);
+
+        var concepts = api.MapGroup("/knowledge/concepts");
+        concepts.MapPatch("/{conceptId:guid}", CorrectConceptAsync);
+        concepts.MapPost("/{conceptId:guid}/accept", (Guid conceptId, KnowledgeReviewService service, CancellationToken token) =>
+            ReviewConceptAsync(conceptId, KnowledgeReviewAction.Accept, null, service, token));
+        concepts.MapPost("/{conceptId:guid}/reject", (Guid conceptId, KnowledgeReviewService service, CancellationToken token) =>
+            ReviewConceptAsync(conceptId, KnowledgeReviewAction.Reject, null, service, token));
+        concepts.MapPost("/{conceptId:guid}/clarify", async (
+            Guid conceptId,
+            ClarifyKnowledgeRequest? request,
+            KnowledgeReviewService service,
+            CancellationToken token) =>
+        {
+            if (string.IsNullOrWhiteSpace(request?.Note) || request.Note.Length > 2_000)
+            {
+                return ValidationProblem("note", "A clarification note of at most 2,000 characters is required.");
+            }
+
+            return await ReviewConceptAsync(
+                conceptId,
+                KnowledgeReviewAction.Clarify,
+                request.Note,
+                service,
+                token);
+        });
+
+        var relationships = api.MapGroup("/knowledge/relationships");
+        relationships.MapPatch("/{relationshipId:guid}", CorrectRelationshipAsync);
+        relationships.MapPost("/{relationshipId:guid}/accept", (Guid relationshipId, KnowledgeReviewService service, CancellationToken token) =>
+            ReviewRelationshipAsync(relationshipId, KnowledgeReviewAction.Accept, null, service, token));
+        relationships.MapPost("/{relationshipId:guid}/reject", (Guid relationshipId, KnowledgeReviewService service, CancellationToken token) =>
+            ReviewRelationshipAsync(relationshipId, KnowledgeReviewAction.Reject, null, service, token));
+        relationships.MapPost("/{relationshipId:guid}/clarify", async (
+            Guid relationshipId,
+            ClarifyKnowledgeRequest? request,
+            KnowledgeReviewService service,
+            CancellationToken token) =>
+        {
+            if (string.IsNullOrWhiteSpace(request?.Note) || request.Note.Length > 2_000)
+            {
+                return ValidationProblem("note", "A clarification note of at most 2,000 characters is required.");
+            }
+
+            return await ReviewRelationshipAsync(
+                relationshipId,
+                KnowledgeReviewAction.Clarify,
+                request.Note,
+                service,
+                token);
+        });
+
+        return api;
+    }
+
+    private static async Task<IResult> ProcessAsync(
+        Guid sourceId,
+        KnowledgeProcessingService service,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var graph = await service.ProcessAsync(sourceId, cancellationToken);
+            return graph is null
+                ? TypedResults.NotFound()
+                : TypedResults.Ok(ToResponse(graph));
+        }
+        catch (KnowledgeExtractionValidationException)
+        {
+            return TypedResults.Problem(
+                "The processor returned invalid or unsupported knowledge.",
+                statusCode: StatusCodes.Status422UnprocessableEntity);
+        }
+        catch (KnowledgeProcessorUnavailableException)
+        {
+            return TypedResults.Problem(
+                "Knowledge processing is not configured.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (KnowledgeProcessingInProgressException)
+        {
+            return TypedResults.Problem(
+                "Knowledge processing is already in progress.",
+                statusCode: StatusCodes.Status409Conflict);
+        }
+        catch (KnowledgeProcessingFailedException)
+        {
+            return TypedResults.Problem(
+                "Knowledge processing failed.",
+                statusCode: StatusCodes.Status502BadGateway);
+        }
+    }
+
+    private static async Task<IResult> GetSourceKnowledgeAsync(
+        Guid sourceId,
+        KnowledgeReviewService service,
+        CancellationToken cancellationToken)
+    {
+        var graph = await service.GetBySourceAsync(sourceId, cancellationToken);
+        return graph is null ? TypedResults.NotFound() : TypedResults.Ok(ToResponse(graph));
+    }
+
+    private static async Task<IResult> CorrectConceptAsync(
+        Guid conceptId,
+        CorrectKnowledgeConceptRequest? request,
+        KnowledgeReviewService service,
+        CancellationToken cancellationToken)
+    {
+        if (request is null ||
+            string.IsNullOrWhiteSpace(request.Name) ||
+            request.Name.Length > 200 ||
+            string.IsNullOrWhiteSpace(request.Definition) ||
+            request.Definition.Length > 4_000 ||
+            request.Explanation?.Length > 4_000)
+        {
+            return ValidationProblem("concept", "Concept fields are invalid.");
+        }
+
+        var updated = await service.CorrectConceptAsync(
+            conceptId,
+            request.Name,
+            request.Definition,
+            request.Explanation,
+            cancellationToken);
+        return updated ? TypedResults.NoContent() : TypedResults.NotFound();
+    }
+
+    private static async Task<IResult> CorrectRelationshipAsync(
+        Guid relationshipId,
+        CorrectKnowledgeRelationshipRequest? request,
+        KnowledgeReviewService service,
+        CancellationToken cancellationToken)
+    {
+        if (!Enum.TryParse<KnowledgeRelationshipType>(request?.Type, true, out var type) ||
+            !Enum.IsDefined(type))
+        {
+            return ValidationProblem("type", "The relationship type is not supported.");
+        }
+
+        var updated = await service.CorrectRelationshipAsync(relationshipId, type, cancellationToken);
+        return updated ? TypedResults.NoContent() : TypedResults.NotFound();
+    }
+
+    private static async Task<IResult> ReviewConceptAsync(
+        Guid conceptId,
+        KnowledgeReviewAction action,
+        string? note,
+        KnowledgeReviewService service,
+        CancellationToken cancellationToken)
+    {
+        var updated = await service.ReviewConceptAsync(conceptId, action, note, cancellationToken);
+        return updated ? TypedResults.NoContent() : TypedResults.NotFound();
+    }
+
+    private static async Task<IResult> ReviewRelationshipAsync(
+        Guid relationshipId,
+        KnowledgeReviewAction action,
+        string? note,
+        KnowledgeReviewService service,
+        CancellationToken cancellationToken)
+    {
+        var updated = await service.ReviewRelationshipAsync(relationshipId, action, note, cancellationToken);
+        return updated ? TypedResults.NoContent() : TypedResults.NotFound();
+    }
+
+    private static IResult ValidationProblem(string field, string message) =>
+        TypedResults.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
+
+    private static KnowledgeGraphResponse ToResponse(KnowledgeGraph graph) =>
+        new(
+            graph.Concepts.Select(concept => new KnowledgeConceptResponse(
+                concept.Id,
+                concept.SourceId,
+                concept.Name,
+                concept.Definition,
+                concept.Explanation,
+                concept.Evidence,
+                concept.Confidence,
+                concept.ReviewFlags.Select(flag => flag.ToString()).ToArray(),
+                concept.ReviewStatus.ToString(),
+                concept.CreatedAt,
+                concept.UpdatedAt)).ToArray(),
+            graph.Relationships.Select(relationship => new KnowledgeRelationshipResponse(
+                relationship.Id,
+                relationship.SourceId,
+                relationship.FromConceptId,
+                relationship.ToConceptId,
+                relationship.Type.ToString(),
+                relationship.Evidence,
+                relationship.Confidence,
+                relationship.ReviewFlags.Select(flag => flag.ToString()).ToArray(),
+                relationship.ReviewStatus.ToString(),
+                relationship.CreatedAt,
+                relationship.UpdatedAt)).ToArray(),
+            graph.ReviewHistory.Select(reviewEvent => new KnowledgeReviewEventResponse(
+                reviewEvent.Id,
+                reviewEvent.ConceptId,
+                reviewEvent.RelationshipId,
+                reviewEvent.Action.ToString(),
+                reviewEvent.OldValue,
+                reviewEvent.NewValue,
+                reviewEvent.Note,
+                reviewEvent.UserId,
+                reviewEvent.CreatedAt)).ToArray());
+}

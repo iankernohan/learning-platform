@@ -44,4 +44,35 @@ public sealed class LearningSource
     public string[]? Tags { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
+
+    public KnowledgeProcessingStatus ProcessingStatus { get; private set; }
+
+    public int ProcessingAttemptCount { get; private set; }
+
+    public DateTimeOffset? LastProcessingAttemptAt { get; private set; }
+
+    public string? ProcessingErrorCode { get; private set; }
+
+    public void StartProcessing(DateTimeOffset now)
+    {
+        ProcessingStatus = KnowledgeProcessingStatus.Processing;
+        ProcessingAttemptCount++;
+        LastProcessingAttemptAt = now;
+        ProcessingErrorCode = null;
+    }
+
+    public void CompleteProcessing(DateTimeOffset now)
+    {
+        ProcessingStatus = KnowledgeProcessingStatus.Completed;
+        LastProcessingAttemptAt = now;
+        ProcessingErrorCode = null;
+    }
+
+    public void FailProcessing(string errorCode, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(errorCode);
+        ProcessingStatus = KnowledgeProcessingStatus.Failed;
+        LastProcessingAttemptAt = now;
+        ProcessingErrorCode = errorCode;
+    }
 }

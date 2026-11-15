@@ -83,6 +83,10 @@ public static class LearningSourcesEndpoints
             source.Topic,
             source.Source,
             source.Tags,
-            source.CreatedAt);
+            source.CreatedAt,
+            source.ProcessingStatus.ToString(),
+            source.ProcessingAttemptCount,
+            source.LastProcessingAttemptAt,
+            source.ProcessingErrorCode);
     }
 }
