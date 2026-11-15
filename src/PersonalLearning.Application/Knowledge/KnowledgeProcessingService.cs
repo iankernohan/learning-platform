@@ -10,7 +10,8 @@ public sealed class KnowledgeProcessingService(
     ILearningSourceRepository sourceRepository,
     IKnowledgeRepository knowledgeRepository,
     IKnowledgeProcessor processor,
-    KnowledgeExtractionValidator validator)
+    KnowledgeExtractionValidator validator,
+    KnowledgeAutoAcceptancePolicy autoAcceptancePolicy)
 {
     private static readonly TimeSpan ProcessingLeaseDuration = TimeSpan.FromMinutes(5);
 
@@ -52,6 +53,7 @@ public sealed class KnowledgeProcessingService(
 
         KnowledgeConcept[] concepts;
         KnowledgeRelationship[] relationships;
+        KnowledgeReviewEvent[] reviewHistory;
         try
         {
             var extraction = await processor.ExtractAsync(
@@ -60,20 +62,43 @@ public sealed class KnowledgeProcessingService(
             validator.Validate(extraction, source.OriginalContent);
 
             var now = DateTimeOffset.UtcNow;
+            var reviewEvents = new List<KnowledgeReviewEvent>();
             var conceptsByExtractionId = extraction.Concepts.ToDictionary(
                 concept => concept.Id,
-                concept => new KnowledgeConcept(
-                    currentUser.Subject,
-                    source.Id,
-                    concept.Name,
-                    concept.Definition,
-                    concept.Explanation,
-                    concept.Evidence,
-                    concept.Confidence,
-                    concept.ReviewFlags.ToArray(),
-                    now),
+                concept =>
+                {
+                    var knowledgeConcept = new KnowledgeConcept(
+                        currentUser.Subject,
+                        source.Id,
+                        concept.Name,
+                        concept.Definition,
+                        concept.Explanation,
+                        concept.Evidence,
+                        concept.Confidence,
+                        concept.ReviewFlags.ToArray(),
+                        now);
+
+                    if (autoAcceptancePolicy.IsEligible(concept, source.OriginalContent))
+                    {
+                        knowledgeConcept.SetReviewStatus(KnowledgeReviewStatus.Accepted, now);
+                        reviewEvents.Add(new KnowledgeReviewEvent(
+                            knowledgeConcept.UserId,
+                            knowledgeConcept.SourceId,
+                            knowledgeConcept.Id,
+                            null,
+                            KnowledgeReviewAction.AutoAccept,
+                            KnowledgeReviewActor.System,
+                            KnowledgeReviewStatus.NeedsReview.ToString(),
+                            KnowledgeReviewStatus.Accepted.ToString(),
+                            null,
+                            now));
+                    }
+
+                    return knowledgeConcept;
+                },
                 StringComparer.Ordinal);
             concepts = conceptsByExtractionId.Values.ToArray();
+            reviewHistory = reviewEvents.ToArray();
             relationships = extraction.Relationships
                 .Select(relationship => new KnowledgeRelationship(
                     currentUser.Subject,
@@ -120,6 +145,7 @@ public sealed class KnowledgeProcessingService(
                 attemptId,
                 concepts,
                 relationships,
+                reviewHistory,
                 cancellationToken);
         }
         catch (KnowledgeProcessingLeaseLostException)
@@ -140,7 +166,7 @@ public sealed class KnowledgeProcessingService(
         return new KnowledgeGraph(
             concepts.OrderBy(concept => concept.CreatedAt).ThenBy(concept => concept.Id).ToArray(),
             relationships.OrderBy(relationship => relationship.CreatedAt).ThenBy(relationship => relationship.Id).ToArray(),
-            []);
+            reviewHistory);
     }
 
     private Task FailAsync(Guid sourceId, Guid attemptId, string errorCode)

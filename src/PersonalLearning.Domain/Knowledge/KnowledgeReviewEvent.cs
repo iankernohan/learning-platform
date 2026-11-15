@@ -15,6 +15,7 @@ public sealed class KnowledgeReviewEvent
         Guid? conceptId,
         Guid? relationshipId,
         KnowledgeReviewAction action,
+        KnowledgeReviewActor actor,
         string oldValue,
         string newValue,
         string? note,
@@ -31,6 +32,13 @@ public sealed class KnowledgeReviewEvent
             throw new ArgumentOutOfRangeException(nameof(action));
         }
 
+        if (!Enum.IsDefined(actor) ||
+            (action == KnowledgeReviewAction.AutoAccept && conceptId is null) ||
+            (action == KnowledgeReviewAction.AutoAccept) != (actor == KnowledgeReviewActor.System))
+        {
+            throw new ArgumentOutOfRangeException(nameof(actor));
+        }
+
         ArgumentNullException.ThrowIfNull(oldValue);
         ArgumentNullException.ThrowIfNull(newValue);
         if (action == KnowledgeReviewAction.Clarify)
@@ -44,6 +52,7 @@ public sealed class KnowledgeReviewEvent
         ConceptId = conceptId;
         RelationshipId = relationshipId;
         Action = action;
+        Actor = actor;
         OldValue = oldValue;
         NewValue = newValue;
         Note = note;
@@ -61,6 +70,8 @@ public sealed class KnowledgeReviewEvent
     public Guid? RelationshipId { get; private set; }
 
     public KnowledgeReviewAction Action { get; private set; }
+
+    public KnowledgeReviewActor Actor { get; private set; }
 
     public string OldValue { get; private set; }
 

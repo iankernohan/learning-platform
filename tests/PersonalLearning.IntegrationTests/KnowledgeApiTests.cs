@@ -22,7 +22,8 @@ namespace PersonalLearning.IntegrationTests;
 [Collection(IntegrationTestCollections.Name)]
 public sealed class KnowledgeApiTests
 {
-    private const string OriginalText = "Neural networks learn patterns. Backpropagation adjusts weights.";
+    private const string OriginalText =
+        "Neural networks learn patterns. A neural network is a model that learns patterns. Backpropagation adjusts weights.";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     [PostgresFact]
@@ -56,14 +57,26 @@ public sealed class KnowledgeApiTests
         Assert.All(
             concepts,
             concept => Assert.Equal(sourceId, concept.GetProperty("sourceId").GetGuid()));
-        Assert.Equal("NeedsReview", network.GetProperty("reviewStatus").GetString());
+        Assert.Equal("Accepted", network.GetProperty("reviewStatus").GetString());
         Assert.Equal("NeedsReview", backprop.GetProperty("reviewStatus").GetString());
+        var initialReviewHistory = firstGraph.RootElement.GetProperty("reviewHistory");
+        Assert.Equal(1, initialReviewHistory.GetArrayLength());
+        var autoAcceptEvent = initialReviewHistory[0];
+        Assert.Equal("AutoAccept", autoAcceptEvent.GetProperty("action").GetString());
+        Assert.Equal("System", autoAcceptEvent.GetProperty("actor").GetString());
+        Assert.Equal("owner", autoAcceptEvent.GetProperty("userId").GetString());
+        Assert.Equal("NeedsReview", autoAcceptEvent.GetProperty("oldValue").GetString());
+        Assert.Equal("Accepted", autoAcceptEvent.GetProperty("newValue").GetString());
+        Assert.Equal(
+            autoAcceptEvent.GetProperty("id").GetGuid(),
+            retryGraph.RootElement.GetProperty("reviewHistory")[0].GetProperty("id").GetGuid());
 
         var conceptId = backprop.GetProperty("id").GetGuid();
         var relationship = firstGraph.RootElement.GetProperty("relationships")[0];
         var relationshipId = relationship.GetProperty("id").GetGuid();
         Assert.Equal(sourceId, relationship.GetProperty("sourceId").GetGuid());
         Assert.Equal("Backpropagation adjusts weights.", relationship.GetProperty("evidence").GetString());
+        Assert.Equal("NeedsReview", relationship.GetProperty("reviewStatus").GetString());
         using var correctionResponse = await owner.PatchAsync(
             $"/api/v1/knowledge/concepts/{conceptId}",
             JsonContent("name", "Backpropagation (corrected)", "definition", "Corrected definition."));
@@ -95,10 +108,16 @@ public sealed class KnowledgeApiTests
             .GetProperty("reviewStatus").GetString());
         Assert.Equal("Rejected", FindById(knowledge.RootElement.GetProperty("relationships"), relationshipId)
             .GetProperty("reviewStatus").GetString());
-        Assert.Equal(6, knowledge.RootElement.GetProperty("reviewHistory").GetArrayLength());
+        Assert.Equal(7, knowledge.RootElement.GetProperty("reviewHistory").GetArrayLength());
         Assert.All(
             knowledge.RootElement.GetProperty("reviewHistory").EnumerateArray(),
             reviewEvent => Assert.Equal("owner", reviewEvent.GetProperty("userId").GetString()));
+        Assert.Equal(
+            "System",
+            knowledge.RootElement.GetProperty("reviewHistory")[0].GetProperty("actor").GetString());
+        Assert.All(
+            knowledge.RootElement.GetProperty("reviewHistory").EnumerateArray().Skip(1),
+            reviewEvent => Assert.Equal("User", reviewEvent.GetProperty("actor").GetString()));
 
         using var sourcesResponse = await owner.GetAsync("/api/v1/sources");
         using var sources = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync());
@@ -373,7 +392,7 @@ public sealed class KnowledgeApiTests
                 "backprop",
                 KnowledgeRelationshipType.Uses,
                 "Backpropagation adjusts weights.",
-                0.8,
+                0.99,
                 []);
             return new KnowledgeExtractionContract(
                 KnowledgeExtractionVersions.Current,
@@ -381,9 +400,9 @@ public sealed class KnowledgeApiTests
                     new ExtractedConcept(
                         "network",
                         "Neural network",
-                        "A model that learns patterns.",
+                        "A neural network is a model that learns patterns.",
                         null,
-                        "Neural networks learn patterns.",
+                        "A neural network is a model that learns patterns.",
                         0.96,
                         []),
                     new ExtractedConcept(

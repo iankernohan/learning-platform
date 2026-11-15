@@ -60,6 +60,7 @@ public sealed class KnowledgeRepository(LearningDbContext dbContext) : IKnowledg
         Guid attemptId,
         IReadOnlyList<KnowledgeConcept> concepts,
         IReadOnlyList<KnowledgeRelationship> relationships,
+        IReadOnlyList<KnowledgeReviewEvent> reviewHistory,
         CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -87,6 +88,7 @@ public sealed class KnowledgeRepository(LearningDbContext dbContext) : IKnowledg
 
             await dbContext.KnowledgeConcepts.AddRangeAsync(concepts, cancellationToken);
             await dbContext.KnowledgeRelationships.AddRangeAsync(relationships, cancellationToken);
+            await dbContext.KnowledgeReviewEvents.AddRangeAsync(reviewHistory, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

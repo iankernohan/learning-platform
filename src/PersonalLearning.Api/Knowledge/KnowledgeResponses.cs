@@ -36,6 +36,7 @@ public sealed record KnowledgeReviewEventResponse(
     Guid? ConceptId,
     Guid? RelationshipId,
     string Action,
+    string Actor,
     string OldValue,
     string NewValue,
     string? Note,

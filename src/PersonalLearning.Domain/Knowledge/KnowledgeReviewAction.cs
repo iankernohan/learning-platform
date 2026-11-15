@@ -5,5 +5,6 @@ public enum KnowledgeReviewAction
     Correct,
     Accept,
     Reject,
-    Clarify
+    Clarify,
+    AutoAccept
 }
