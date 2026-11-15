@@ -529,13 +529,19 @@ public sealed class KnowledgeApiTests
                 RetrievalItemGenerationVersions.Current,
                 [
                     new GeneratedRetrievalItem(
-                        "What does this concept describe?",
+                        $"What does this concept describe: {concept.Evidence}?",
                         "Recall",
-                        "A model that learns patterns.",
-                        "Identify the main idea.",
+                        concept.Evidence,
+                        $"Identify the main idea in {concept.Evidence}.",
                         [new GeneratedRetrievalEvidence(
                             concept.Id,
-                            invalidOutput ? "not source evidence" : concept.Evidence)])
+                            invalidOutput ? "not source evidence" : concept.Evidence)],
+                        Enum.GetValues<RetrievalItemGroundedField>()
+                            .Select(field => new GeneratedRetrievalFieldGrounding(
+                                field,
+                                concept.Id,
+                                invalidOutput ? "not source evidence" : concept.Evidence))
+                            .ToArray())
                 ]));
         }
     }

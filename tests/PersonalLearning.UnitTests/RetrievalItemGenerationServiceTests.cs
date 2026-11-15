@@ -146,11 +146,17 @@ public sealed class RetrievalItemGenerationServiceTests
                 RetrievalItemGenerationVersions.Current,
                 [
                     new GeneratedRetrievalItem(
-                        "What does the concept explain?",
+                        $"What does this explain: {concept.Evidence}?",
                         "Recall",
-                        "A grounded answer.",
-                        "Look for the key idea.",
-                        [new GeneratedRetrievalEvidence(concept.Id, concept.Evidence)])
+                        concept.Evidence,
+                        $"Award credit for explaining {concept.Evidence}.",
+                        [new GeneratedRetrievalEvidence(concept.Id, concept.Evidence)],
+                        Enum.GetValues<RetrievalItemGroundedField>()
+                            .Select(field => new GeneratedRetrievalFieldGrounding(
+                                field,
+                                concept.Id,
+                                concept.Evidence))
+                            .ToArray())
                 ]));
         }
     }

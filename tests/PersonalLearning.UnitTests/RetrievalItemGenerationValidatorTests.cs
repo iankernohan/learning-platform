@@ -73,7 +73,27 @@ public sealed class RetrievalItemGenerationValidatorTests
                 new GeneratedRetrievalEvidence(Concepts[0].Id, "Backpropagation")))
         ];
         yield return [Contract(Item("Recall", Provenance(Concepts[0])) with { Prompt = new string('p', 2_001) })];
-        yield return [Contract(Item("Recall", Provenance(Concepts[0])) with { ReferenceAnswer = "" })];
+        yield return
+        [
+            Contract(Item("Recall", Provenance(Concepts[0])) with
+            {
+                ReferenceAnswer = "The moon is made of cheese."
+            })
+        ];
+        yield return
+        [
+            Contract(Item("Recall", Provenance(Concepts[0])) with
+            {
+                EvaluationRubric = "Look for an unrelated answer."
+            })
+        ];
+        yield return
+        [
+            Contract(Item("Recall", Provenance(Concepts[0])) with
+            {
+                Grounding = []
+            })
+        ];
         yield return [Contract(Item("Connection", Provenance(Concepts[0])))];
         yield return
         [
@@ -88,8 +108,20 @@ public sealed class RetrievalItemGenerationValidatorTests
 
     private static GeneratedRetrievalItem Item(
         string type,
-        params GeneratedRetrievalEvidence[] provenance) =>
-        new("What does this concept explain?", type, "A grounded answer.", "Look for the key idea.", provenance);
+        params GeneratedRetrievalEvidence[] provenance)
+    {
+        var supportedText = string.Join(' ', provenance.Select(item => item.Evidence));
+        return new GeneratedRetrievalItem(
+            $"What does this explain: {supportedText}?",
+            type,
+            supportedText,
+            $"Award credit for explaining {supportedText}.",
+            provenance,
+            Enum.GetValues<RetrievalItemGroundedField>()
+                .SelectMany(field => provenance.Select(evidence =>
+                    new GeneratedRetrievalFieldGrounding(field, evidence.ConceptId, evidence.Evidence)))
+                .ToArray());
+    }
 
     private static GeneratedRetrievalEvidence Provenance(ApprovedRetrievalConcept concept) =>
         new(concept.Id, concept.Evidence);

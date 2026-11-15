@@ -106,11 +106,15 @@ returns its persisted items, and
 `GET /api/v1/retrieval-items/{itemId}` returns one owner-scoped item. All routes
 require authentication; inaccessible and unknown sources/items return 404.
 
-The generator contract is version `1.0`. Each generated item contains a prompt,
+The generator contract is version `1.1`. Each generated item contains a prompt,
 one of `Recall`, `Explanation`, `Application`, or `Connection`, a reference
 answer, an evaluation rubric, and one or more concept-linked provenance
 excerpts. Excerpts must exactly match the original source and support the linked
-approved concept. `NeedsReview` and rejected concepts are never passed to the
+approved concept. The contract also requires supporting evidence for each
+prompt, answer, and rubric field; each field must include a content term anchored
+in its cited approved concept. This deterministic check rejects unrelated field
+content paired with otherwise valid provenance, but does not claim to prove
+semantic entailment. `NeedsReview` and rejected concepts are never passed to the
 generator. Invalid or ungrounded output is rejected with 422, and generation
 with no accepted concepts returns 422.
 
