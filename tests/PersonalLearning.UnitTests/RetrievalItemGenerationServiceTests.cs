@@ -29,12 +29,74 @@ public sealed class RetrievalItemGenerationServiceTests
         Assert.Single(generator.Requests);
         Assert.Equal([accepted.Id], generator.Requests[0].Concepts.Select(concept => concept.Id));
         Assert.Equal("What is Neural network?", generatedItem.Prompt);
-        Assert.Equal(accepted.Evidence, generatedItem.ReferenceAnswer);
+        Assert.Contains(accepted.Definition, generatedItem.ReferenceAnswer, StringComparison.Ordinal);
+        Assert.DoesNotContain(accepted.Evidence, generatedItem.ReferenceAnswer, StringComparison.Ordinal);
         Assert.Equal(
             "Award credit when the answer accurately states the approved definition.",
             generatedItem.EvaluationRubric);
         Assert.DoesNotContain("not ", generatedItem.ReferenceAnswer, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(SourceText, source.OriginalContent);
+    }
+
+    [Fact]
+    public async Task CorrectedAndAcceptedConceptUsesCurrentMeaningAndKeepsSourceEvidenceAsProvenance()
+    {
+        var source = new LearningSource(UserId, SourceText);
+        var concept = CreateConcept(source.Id, "Neural network", "Neural networks learn patterns.", accepted: true);
+        concept.Correct("Neural network", "A corrected approved definition.", null, DateTimeOffset.UtcNow);
+        concept.SetReviewStatus(KnowledgeReviewStatus.Accepted, DateTimeOffset.UtcNow);
+        var service = CreateService(source, [concept], new FakeGenerator(), new FakeRetrievalItemRepository());
+
+        var result = await service.GenerateAsync(source.Id, CancellationToken.None);
+
+        Assert.NotNull(result);
+        var item = Assert.Single(result);
+        Assert.Contains("A corrected approved definition.", item.ReferenceAnswer, StringComparison.Ordinal);
+        Assert.DoesNotContain(concept.Evidence, item.ReferenceAnswer, StringComparison.Ordinal);
+        Assert.Equal(concept.Evidence, Assert.Single(item.ConceptLinks).Evidence);
+    }
+
+    [Fact]
+    public async Task GeneratorReceivesOnlyAcceptedRelationshipsBetweenAcceptedConcepts()
+    {
+        var source = new LearningSource(UserId, SourceText);
+        var firstConcept = CreateConcept(source.Id, "Neural network", "Neural networks learn patterns.", accepted: true);
+        var secondConcept = CreateConcept(source.Id, "Backpropagation", "Backpropagation adjusts weights.", accepted: true);
+        var acceptedRelationship = CreateRelationship(
+            source.Id,
+            firstConcept.Id,
+            secondConcept.Id,
+            KnowledgeReviewStatus.Accepted);
+        var needsReviewRelationship = CreateRelationship(
+            source.Id,
+            firstConcept.Id,
+            secondConcept.Id,
+            KnowledgeReviewStatus.NeedsReview);
+        var generator = new FakeGenerator
+        {
+            ContractFactory = request => new RetrievalItemGenerationContract(
+                RetrievalItemGenerationVersions.Current,
+                [
+                    new GeneratedRetrievalItem(
+                        "Connection",
+                        [firstConcept.Id, secondConcept.Id],
+                        request.Connections.Single().Id)
+                ])
+        };
+        var service = CreateService(
+            source,
+            [firstConcept, secondConcept],
+            generator,
+            new FakeRetrievalItemRepository(),
+            [acceptedRelationship, needsReviewRelationship]);
+
+        var result = await service.GenerateAsync(source.Id, CancellationToken.None);
+
+        Assert.NotNull(result);
+        var item = Assert.Single(result);
+        Assert.Equal(RetrievalExerciseType.Connection, item.ExerciseType);
+        Assert.Equal("Neural network uses Backpropagation.", item.ReferenceAnswer);
+        Assert.Equal([acceptedRelationship.Id], generator.Requests.Single().Connections.Select(connection => connection.Id));
     }
 
     [Fact]
@@ -45,7 +107,7 @@ public sealed class RetrievalItemGenerationServiceTests
         var generator = new FakeGenerator();
         var repository = new FakeRetrievalItemRepository();
         var service = CreateService(source, [concept], generator, repository);
-        var fingerprint = RetrievalItemKnowledgeFingerprint.Create(source.Id, UserId, [concept]);
+        var fingerprint = RetrievalItemKnowledgeFingerprint.Create(source.Id, UserId, [concept], []);
         var existingItem = CreateItem(source, concept, fingerprint);
         repository.Existing = [existingItem];
 
@@ -85,11 +147,12 @@ public sealed class RetrievalItemGenerationServiceTests
         LearningSource? source,
         IReadOnlyList<KnowledgeConcept> concepts,
         FakeGenerator generator,
-        FakeRetrievalItemRepository retrievalItems) =>
+        FakeRetrievalItemRepository retrievalItems,
+        IReadOnlyList<KnowledgeRelationship>? relationships = null) =>
         new(
             new FakeCurrentUser(UserId),
             new FakeLearningSourceRepository(source),
-            new FakeKnowledgeRepository(concepts),
+            new FakeKnowledgeRepository(concepts, relationships ?? []),
             retrievalItems,
             generator,
             new RetrievalItemGenerationValidator());
@@ -134,6 +197,26 @@ public sealed class RetrievalItemGenerationServiceTests
             [new RetrievalItemConcept(concept.Id, concept.Evidence)],
             DateTimeOffset.UtcNow);
 
+    private static KnowledgeRelationship CreateRelationship(
+        Guid sourceId,
+        Guid fromConceptId,
+        Guid toConceptId,
+        KnowledgeReviewStatus reviewStatus)
+    {
+        var relationship = new KnowledgeRelationship(
+            UserId,
+            sourceId,
+            fromConceptId,
+            toConceptId,
+            KnowledgeRelationshipType.Uses,
+            "Neural networks learn patterns.",
+            0.99,
+            [],
+            DateTimeOffset.UtcNow);
+        relationship.SetReviewStatus(reviewStatus, DateTimeOffset.UtcNow);
+        return relationship;
+    }
+
     private sealed class FakeCurrentUser(string subject) : ICurrentUser
     {
         public string Subject => subject;
@@ -143,13 +226,15 @@ public sealed class RetrievalItemGenerationServiceTests
     {
         public List<RetrievalItemGenerationRequest> Requests { get; } = [];
 
+        public Func<RetrievalItemGenerationRequest, RetrievalItemGenerationContract>? ContractFactory { get; init; }
+
         public Task<RetrievalItemGenerationContract> GenerateAsync(
             RetrievalItemGenerationRequest request,
             CancellationToken cancellationToken)
         {
             Requests.Add(request);
             var concept = request.Concepts[0];
-            return Task.FromResult(new RetrievalItemGenerationContract(
+            return Task.FromResult(ContractFactory?.Invoke(request) ?? new RetrievalItemGenerationContract(
                 RetrievalItemGenerationVersions.Current,
                 [
                     new GeneratedRetrievalItem("Recall", [concept.Id])
@@ -187,13 +272,15 @@ public sealed class RetrievalItemGenerationServiceTests
             CancellationToken cancellationToken) => throw new NotImplementedException();
     }
 
-    private sealed class FakeKnowledgeRepository(IReadOnlyList<KnowledgeConcept> concepts) : IKnowledgeRepository
+    private sealed class FakeKnowledgeRepository(
+        IReadOnlyList<KnowledgeConcept> concepts,
+        IReadOnlyList<KnowledgeRelationship> relationships) : IKnowledgeRepository
     {
         public Task<KnowledgeGraph> GetBySourceAndUserAsync(
             Guid sourceId,
             string userId,
             CancellationToken cancellationToken) =>
-            Task.FromResult(new KnowledgeGraph(concepts, [], []));
+            Task.FromResult(new KnowledgeGraph(concepts, relationships, []));
 
         public Task<KnowledgeConcept?> FindConceptByIdAndUserAsync(
             Guid conceptId,

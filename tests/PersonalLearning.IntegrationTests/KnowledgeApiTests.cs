@@ -259,7 +259,7 @@ public sealed class KnowledgeApiTests
         Assert.True(firstItem.GetProperty("isActive").GetBoolean());
         Assert.Equal("What is Neural network?", firstItem.GetProperty("prompt").GetString());
         Assert.Equal(
-            "A neural network is a model that learns patterns.",
+            "Neural network: A neural network is a model that learns patterns.",
             firstItem.GetProperty("referenceAnswer").GetString());
         Assert.Contains("approved definition", firstItem.GetProperty("evaluationRubric").GetString());
         Assert.Equal(
@@ -294,6 +294,47 @@ public sealed class KnowledgeApiTests
         Assert.Equal(HttpStatusCode.NotFound, crossUserItem.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, missingSourceItems.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, missingItem.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task ConnectionGenerationRequiresAndPersistsAcceptedRelationshipSnapshot()
+    {
+        await using var factory = new KnowledgeApiFactory();
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+
+        using var createResponse = await owner.PostAsync("/api/v1/sources", JsonContent("originalText", OriginalText));
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sourceId = created.RootElement.GetProperty("id").GetGuid();
+        using var processResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        using var knowledge = JsonDocument.Parse(await processResponse.Content.ReadAsStringAsync());
+        var concepts = knowledge.RootElement.GetProperty("concepts").EnumerateArray().ToArray();
+        var backpropId = concepts.Single(concept => concept.GetProperty("name").GetString() == "Backpropagation")
+            .GetProperty("id").GetGuid();
+        var relationshipId = knowledge.RootElement.GetProperty("relationships")[0].GetProperty("id").GetGuid();
+        using var acceptConceptResponse = await owner.PostAsync(
+            $"/api/v1/knowledge/concepts/{backpropId}/accept",
+            null);
+        using var acceptRelationshipResponse = await owner.PostAsync(
+            $"/api/v1/knowledge/relationships/{relationshipId}/accept",
+            null);
+        factory.RetrievalGenerator.GenerateConnection = true;
+
+        using var firstResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/retrieval-items", null);
+        using var firstItems = JsonDocument.Parse(await firstResponse.Content.ReadAsStringAsync());
+        using var retryResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/retrieval-items", null);
+        using var retryItems = JsonDocument.Parse(await retryResponse.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.NoContent, acceptConceptResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, acceptRelationshipResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, retryResponse.StatusCode);
+        Assert.Equal(1, factory.RetrievalGenerator.CallCount);
+        var item = Assert.Single(firstItems.RootElement.EnumerateArray());
+        Assert.Equal("Connection", item.GetProperty("exerciseType").GetString());
+        Assert.Equal("Neural network uses Backpropagation.", item.GetProperty("referenceAnswer").GetString());
+        Assert.Equal(2, item.GetProperty("concepts").GetArrayLength());
+        Assert.Equal(item.GetProperty("id").GetGuid(), retryItems.RootElement[0].GetProperty("id").GetGuid());
     }
 
     [PostgresFact]
@@ -523,12 +564,27 @@ public sealed class KnowledgeApiTests
 
         public Guid[] LastConceptIds { get; private set; } = [];
 
+        public bool GenerateConnection { get; set; }
+
         public Task<RetrievalItemGenerationContract> GenerateAsync(
             RetrievalItemGenerationRequest request,
             CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _callCount);
             LastConceptIds = request.Concepts.Select(concept => concept.Id).ToArray();
+            if (GenerateConnection && request.Connections.Count > 0)
+            {
+                var connection = request.Connections[0];
+                return Task.FromResult(new RetrievalItemGenerationContract(
+                    RetrievalItemGenerationVersions.Current,
+                    [
+                        new GeneratedRetrievalItem(
+                            "Connection",
+                            [connection.FromConceptId, connection.ToConceptId],
+                            connection.Id)
+                    ]));
+            }
+
             var concept = request.Concepts[0];
             return Task.FromResult(new RetrievalItemGenerationContract(
                 RetrievalItemGenerationVersions.Current,

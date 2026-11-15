@@ -1,4 +1,5 @@
 using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Domain.RetrievalItems;
 
 namespace PersonalLearning.UnitTests;
@@ -6,7 +7,7 @@ namespace PersonalLearning.UnitTests;
 public sealed class RetrievalItemGenerationValidatorTests
 {
     private const string SourceText =
-        "Neural networks learn patterns. Backpropagation adjusts weights.";
+        "Neural networks learn patterns. Neural networks classify examples with learned patterns. Backpropagation adjusts weights.";
 
     private static readonly ApprovedRetrievalConcept[] Concepts =
     [
@@ -14,10 +15,19 @@ public sealed class RetrievalItemGenerationValidatorTests
         new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "Backpropagation", "An algorithm for adjusting weights.", null, "Backpropagation adjusts weights.")
     ];
 
+    private static readonly ApprovedRetrievalConnection[] Connections =
+    [
+        new(
+            Guid.Parse("33333333-3333-3333-3333-333333333333"),
+            Concepts[0].Id,
+            Concepts[1].Id,
+            KnowledgeRelationshipType.Uses,
+            "Backpropagation adjusts weights.")
+    ];
+
     [Theory]
     [InlineData("Recall")]
     [InlineData("Explanation")]
-    [InlineData("Application")]
     public void ValidateAcceptsSupportedSingleConceptExerciseTypes(string exerciseType)
     {
         new RetrievalItemGenerationValidator().Validate(
@@ -27,13 +37,60 @@ public sealed class RetrievalItemGenerationValidatorTests
     }
 
     [Fact]
-    public void ValidateAcceptsConnectionGroundedInMultipleApprovedConcepts()
+    public void ValidateAcceptsApplicationWhenApprovedApplicationEvidenceIsAvailable()
+    {
+        var concept = Concepts[0] with
+        {
+            Explanation = "Neural networks classify examples with learned patterns.",
+            ApplicationEvidence = "Neural networks classify examples with learned patterns."
+        };
+        var contract = Contract(new GeneratedRetrievalItem("Application", [concept.Id]));
+
+        new RetrievalItemGenerationValidator().Validate(contract, SourceText, [concept]);
+
+        Assert.Equal(
+            concept.ApplicationEvidence,
+            RetrievalItemGenerationValidator.CreateReferenceAnswer(RetrievalExerciseType.Application, [concept]));
+    }
+
+    [Fact]
+    public void ValidateAcceptsConnectionGroundedInAnApprovedRelationship()
     {
         var contract = Contract(new GeneratedRetrievalItem(
             "Connection",
-            [Concepts[0].Id, Concepts[1].Id]));
+            [Concepts[0].Id, Concepts[1].Id],
+            Connections[0].Id));
 
-        new RetrievalItemGenerationValidator().Validate(contract, SourceText, Concepts);
+        new RetrievalItemGenerationValidator().Validate(contract, SourceText, Concepts, Connections);
+    }
+
+    [Fact]
+    public void ValidateRejectsApplicationWithoutApprovedApplicationEvidence()
+    {
+        var contract = Contract(new GeneratedRetrievalItem("Application", [Concepts[0].Id]));
+
+        Assert.Throws<RetrievalItemGenerationValidationException>(
+            () => new RetrievalItemGenerationValidator().Validate(contract, SourceText, Concepts));
+    }
+
+    [Fact]
+    public void ValidateRejectsConnectionWithoutMatchingApprovedRelationship()
+    {
+        var unrelatedConnection = Connections[0] with
+        {
+            ToConceptId = Guid.NewGuid()
+        };
+        var contract = Contract(new GeneratedRetrievalItem(
+            "Connection",
+            [Concepts[0].Id, Concepts[1].Id],
+            Connections[0].Id));
+
+        Assert.Throws<RetrievalItemGenerationValidationException>(
+            () => new RetrievalItemGenerationValidator().Validate(
+                contract,
+                SourceText,
+                Concepts,
+                [unrelatedConnection]));
     }
 
     [Theory]
@@ -52,11 +109,12 @@ public sealed class RetrievalItemGenerationValidatorTests
     {
         var type = RetrievalExerciseType.Recall;
         var prompt = RetrievalItemGenerationValidator.CreatePrompt(type, [Concepts[0]]);
-        var answer = RetrievalItemGenerationValidator.CreateReferenceAnswer([Concepts[0]]);
+        var answer = RetrievalItemGenerationValidator.CreateReferenceAnswer(type, [Concepts[0]]);
         var rubric = RetrievalItemGenerationValidator.CreateEvaluationRubric(type);
 
         Assert.Equal("What is Neural network?", prompt);
-        Assert.Equal(Concepts[0].Evidence, answer);
+        Assert.Contains(Concepts[0].Definition, answer, StringComparison.Ordinal);
+        Assert.DoesNotContain(Concepts[0].Evidence, answer, StringComparison.Ordinal);
         Assert.DoesNotContain("not ", answer, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("not ", rubric, StringComparison.OrdinalIgnoreCase);
     }
@@ -68,7 +126,7 @@ public sealed class RetrievalItemGenerationValidatorTests
 
         await Assert.ThrowsAsync<RetrievalItemGeneratorUnavailableException>(() =>
             generator.GenerateAsync(
-                new RetrievalItemGenerationRequest(Guid.NewGuid(), SourceText, Concepts),
+                new RetrievalItemGenerationRequest(Guid.NewGuid(), SourceText, Concepts, Connections),
                 CancellationToken.None));
     }
 
@@ -100,6 +158,15 @@ public sealed class RetrievalItemGenerationValidatorTests
         yield return
         [
             Contract(new GeneratedRetrievalItem("Connection", [Concepts[0].Id])),
+            SourceText,
+            Concepts
+        ];
+        yield return
+        [
+            Contract(new GeneratedRetrievalItem(
+                "Connection",
+                [Concepts[0].Id, Concepts[1].Id],
+                Connections[0].Id)),
             SourceText,
             Concepts
         ];

@@ -106,20 +106,22 @@ returns its persisted items, and
 `GET /api/v1/retrieval-items/{itemId}` returns one owner-scoped item. All routes
 require authentication; inaccessible and unknown sources/items return 404.
 
-The generator contract is version `1.2`. The generator selects an exercise type
-and approved concept IDs only; it cannot supply free-form prompt, answer, rubric,
-or provenance text. The application builds prompts from fixed templates, uses
-the selected concepts' exact source evidence as the reference answer and
-provenance, and supplies a fixed exercise-type rubric. This prevents generated
-prose from introducing unsupported or contradictory claims. `NeedsReview` and
-rejected concepts are never passed to the generator. Invalid selections or
-source evidence are rejected with 422, and generation with no accepted concepts
-returns 422.
+The generator contract is version `1.3`. The generator selects an exercise type
+and approved concept IDs only, and must select an accepted relationship for a
+Connection item; it cannot supply free-form prompt, answer, rubric, or provenance
+text. The application builds prompts and answers from the currently accepted
+definitions, explanations, and relationship types. Application items require an
+approved explanation that appears verbatim in the original source, and
+Connection items require an accepted relationship between their linked concepts.
+Original source excerpts remain attached as item provenance. `NeedsReview` and
+rejected concepts and relationships are never passed to the generator. Invalid
+selections or source evidence are rejected with 422, and generation with no
+accepted concepts returns 422.
 
 The runtime generator is unavailable by default and returns 503; no source
 content is sent to an external provider. Generation is idempotent for an
-unchanged approved-concept snapshot, and persisted items remain linked to their
-source and concept evidence.
+unchanged approved-concept-and-relationship snapshot, and persisted items remain
+linked to their source and concept evidence.
 
 ## Checks
 

@@ -95,7 +95,24 @@ public sealed class RetrievalItemRepository(LearningDbContext dbContext) : IRetr
                     concept.ReviewStatus == KnowledgeReviewStatus.Accepted)
                 .OrderBy(concept => concept.Id)
                 .ToArrayAsync(cancellationToken);
-            if (RetrievalItemKnowledgeFingerprint.Create(sourceId, userId, acceptedConcepts) != knowledgeFingerprint ||
+            var acceptedConceptIds = acceptedConcepts.Select(concept => concept.Id).ToHashSet();
+            var acceptedRelationships = await dbContext.KnowledgeRelationships
+                .Where(relationship =>
+                    relationship.SourceId == sourceId &&
+                    relationship.UserId == userId &&
+                    relationship.ReviewStatus == KnowledgeReviewStatus.Accepted)
+                .OrderBy(relationship => relationship.Id)
+                .ToArrayAsync(cancellationToken);
+            acceptedRelationships = acceptedRelationships
+                .Where(relationship =>
+                    acceptedConceptIds.Contains(relationship.FromConceptId) &&
+                    acceptedConceptIds.Contains(relationship.ToConceptId))
+                .ToArray();
+            if (RetrievalItemKnowledgeFingerprint.Create(
+                    sourceId,
+                    userId,
+                    acceptedConcepts,
+                    acceptedRelationships) != knowledgeFingerprint ||
                 items.Any(item =>
                     item.UserId != userId ||
                     item.SourceId != sourceId ||

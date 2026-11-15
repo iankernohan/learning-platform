@@ -38,12 +38,26 @@ public sealed class RetrievalItemGenerationService(
                 concept.ReviewStatus == KnowledgeReviewStatus.Accepted)
             .OrderBy(concept => concept.Id)
             .ToArray();
+        var acceptedConceptIds = acceptedConcepts.Select(concept => concept.Id).ToHashSet();
+        var acceptedRelationships = knowledge.Relationships
+            .Where(relationship =>
+                relationship.UserId == currentUser.Subject &&
+                relationship.SourceId == sourceId &&
+                relationship.ReviewStatus == KnowledgeReviewStatus.Accepted &&
+                acceptedConceptIds.Contains(relationship.FromConceptId) &&
+                acceptedConceptIds.Contains(relationship.ToConceptId))
+            .OrderBy(relationship => relationship.Id)
+            .ToArray();
         if (acceptedConcepts.Length == 0)
         {
             throw new NoApprovedRetrievalConceptsException();
         }
 
-        var fingerprint = RetrievalItemKnowledgeFingerprint.Create(sourceId, currentUser.Subject, acceptedConcepts);
+        var fingerprint = RetrievalItemKnowledgeFingerprint.Create(
+            sourceId,
+            currentUser.Subject,
+            acceptedConcepts,
+            acceptedRelationships);
         var existing = await retrievalItemRepository.FindGenerationAsync(
             sourceId,
             currentUser.Subject,
@@ -60,12 +74,28 @@ public sealed class RetrievalItemGenerationService(
                 concept.Name,
                 concept.Definition,
                 concept.Explanation,
-                concept.Evidence))
+                concept.Evidence,
+                !string.IsNullOrWhiteSpace(concept.Explanation) &&
+                source.OriginalContent.Contains(concept.Explanation, StringComparison.Ordinal)
+                    ? concept.Explanation
+                    : null))
+            .ToArray();
+        var approvedConnections = acceptedRelationships
+            .Select(relationship => new ApprovedRetrievalConnection(
+                relationship.Id,
+                relationship.FromConceptId,
+                relationship.ToConceptId,
+                relationship.Type,
+                relationship.Evidence))
             .ToArray();
         var contract = await generator.GenerateAsync(
-            new RetrievalItemGenerationRequest(source.Id, source.OriginalContent, approvedConcepts),
+            new RetrievalItemGenerationRequest(
+                source.Id,
+                source.OriginalContent,
+                approvedConcepts,
+                approvedConnections),
             cancellationToken);
-        validator.Validate(contract, source.OriginalContent, approvedConcepts);
+        validator.Validate(contract, source.OriginalContent, approvedConcepts, approvedConnections);
 
         var now = DateTimeOffset.UtcNow;
         var conceptsById = approvedConcepts.ToDictionary(concept => concept.Id);
@@ -74,12 +104,15 @@ public sealed class RetrievalItemGenerationService(
             {
                 var type = Enum.Parse<RetrievalExerciseType>(item.ExerciseType, ignoreCase: false);
                 var selectedConcepts = item.ConceptIds.Select(conceptId => conceptsById[conceptId]).ToArray();
+                var selectedConnection = item.RelationshipId is Guid relationshipId
+                    ? approvedConnections.Single(connection => connection.Id == relationshipId)
+                    : null;
                 return new RetrievalItem(
                     currentUser.Subject,
                     source.Id,
-                    RetrievalItemGenerationValidator.CreatePrompt(type, selectedConcepts),
+                    RetrievalItemGenerationValidator.CreatePrompt(type, selectedConcepts, selectedConnection),
                     type,
-                    RetrievalItemGenerationValidator.CreateReferenceAnswer(selectedConcepts),
+                    RetrievalItemGenerationValidator.CreateReferenceAnswer(type, selectedConcepts, selectedConnection),
                     RetrievalItemGenerationValidator.CreateEvaluationRubric(type),
                     fingerprint,
                     index,

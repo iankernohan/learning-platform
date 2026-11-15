@@ -6,8 +6,14 @@ namespace PersonalLearning.Application.RetrievalItems;
 
 public static class RetrievalItemKnowledgeFingerprint
 {
-    public static string Create(Guid sourceId, string userId, IEnumerable<KnowledgeConcept> concepts)
+    public static string Create(
+        Guid sourceId,
+        string userId,
+        IEnumerable<KnowledgeConcept> concepts,
+        IEnumerable<KnowledgeRelationship> relationships)
     {
+        ArgumentNullException.ThrowIfNull(concepts);
+        ArgumentNullException.ThrowIfNull(relationships);
         var snapshot = new StringBuilder()
             .Append(sourceId.ToString("N"))
             .Append('\n')
@@ -19,6 +25,14 @@ public static class RetrievalItemKnowledgeFingerprint
             snapshot.Append(concept.Id.ToString("N"))
                 .Append(':')
                 .Append(concept.UpdatedAt.UtcTicks)
+                .Append('\n');
+        }
+
+        foreach (var relationship in relationships.OrderBy(relationship => relationship.Id))
+        {
+            snapshot.Append(relationship.Id.ToString("N"))
+                .Append(':')
+                .Append(relationship.UpdatedAt.UtcTicks)
                 .Append('\n');
         }
 
