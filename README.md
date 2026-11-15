@@ -83,6 +83,14 @@ with `PATCH /api/v1/knowledge/concepts/{id}` and
 and `/clarify` operations. All operations require authentication and enforce
 ownership on the server.
 
+Concept corrections accept an optional `applicationEvidence` excerpt, limited
+to 1,000 characters and required to be a non-empty, exact substring of that
+concept's original source. It is returned with the concept by the knowledge
+read endpoint. Invalid excerpts are rejected without changing the concept or
+review history. Adding or changing the excerpt is recorded as a user correction
+with old and new values and returns the concept to `NeedsReview`; the owner must
+accept the corrected concept before retrieval generation can use the excerpt.
+
 The API currently registers an unavailable processor by default. No hosted
 provider has been approved, so processing does not send source material outside
 the application; provider integration must wait for an explicit owner decision
@@ -106,16 +114,15 @@ returns its persisted items, and
 `GET /api/v1/retrieval-items/{itemId}` returns one owner-scoped item. All routes
 require authentication; inaccessible and unknown sources/items return 404.
 
-The generator contract is version `1.3`. The generator selects an exercise type
+The generator contract is version `1.4`. The generator selects an exercise type
 and approved concept IDs only, and must select an accepted relationship for a
 Connection item; it cannot supply free-form prompt, answer, rubric, or provenance
-text. The application builds prompts and answers from the currently accepted
-definitions, explanations, and relationship types. Application items require an
-application-specific approved evidence, and Connection items require an accepted
-relationship between their linked concepts. The current approved-knowledge model
-does not represent application-specific evidence, so Application selections are
-rejected rather than inferred from a generic explanation; they can be enabled
-when this evidence is explicitly represented and approved.
+text. The application builds prompts, reference answers, and rubrics from the
+currently accepted definitions, explanations, relationships, and application
+evidence. Application evidence is sent to generation only for accepted concepts,
+and must remain a valid source excerpt. An Application selection without it is
+rejected rather than inferred from a generic explanation. Connection items require
+an accepted relationship between their linked concepts.
 Original source excerpts remain attached as item provenance; Connection items
 also retain the accepted relationship ID and its source evidence. Generation
 locks the source's concept and relationship rows through persistence so a
@@ -126,8 +133,9 @@ generation with no accepted concepts returns 422.
 
 The runtime generator is unavailable by default and returns 503; no source
 content is sent to an external provider. Generation is idempotent for an
-unchanged approved-concept-and-relationship snapshot, and persisted items remain
-linked to their source and concept evidence.
+unchanged approved-concept-and-relationship snapshot, including application
+evidence; changed evidence produces a new generation snapshot. Persisted items
+remain linked to their source and concept evidence.
 
 ## Checks
 
@@ -197,8 +205,10 @@ original source content. The additive `AddRetrievalItems` migration adds
 source-linked retrieval items, concept/provenance links, and a uniqueness
 constraint for generation retries. The additive
 `AddRetrievalItemRelationshipProvenance` migration stores selected relationship
-IDs and their source evidence for Connection exercises. The migrations and model
-snapshot are committed under `src/PersonalLearning.Infrastructure/Persistence/Migrations`.
+IDs and their source evidence for Connection exercises. The additive
+`AddKnowledgeConceptApplicationEvidence` migration adds the nullable, bounded
+application-evidence excerpt to concepts. The migrations and model snapshot are
+committed under `src/PersonalLearning.Infrastructure/Persistence/Migrations`.
 
 From the repository root, restore the pinned EF tool and set
 `ConnectionStrings__PersonalLearning` in your shell to an Npgsql connection

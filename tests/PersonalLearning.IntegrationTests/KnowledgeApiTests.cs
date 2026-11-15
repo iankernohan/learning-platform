@@ -24,7 +24,8 @@ namespace PersonalLearning.IntegrationTests;
 public sealed class KnowledgeApiTests
 {
     private const string OriginalText =
-        "Neural networks learn patterns. A neural network is a model that learns patterns. Backpropagation adjusts weights.";
+        "Neural networks learn patterns. A neural network is a model that learns patterns. Backpropagation adjusts weights. " +
+        "Neural networks classify examples with learned patterns. In supervised learning, a network adjusts weights to reduce prediction error.";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     [PostgresFact]
@@ -450,6 +451,123 @@ public sealed class KnowledgeApiTests
     }
 
     [PostgresFact]
+    public async Task ApplicationEvidenceRequiresOwnerApprovalAndChangesTheGenerationSnapshot()
+    {
+        const string firstApplicationEvidence = "Neural networks classify examples with learned patterns.";
+        const string correctedApplicationEvidence =
+            "In supervised learning, a network adjusts weights to reduce prediction error.";
+        await using var factory = new KnowledgeApiFactory();
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+
+        using var createResponse = await owner.PostAsync("/api/v1/sources", JsonContent("originalText", OriginalText));
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sourceId = created.RootElement.GetProperty("id").GetGuid();
+        using var processResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        using var initialKnowledge = JsonDocument.Parse(await processResponse.Content.ReadAsStringAsync());
+        var concept = initialKnowledge.RootElement.GetProperty("concepts").EnumerateArray()
+            .Single(candidate => candidate.GetProperty("name").GetString() == "Neural network");
+        var conceptId = concept.GetProperty("id").GetGuid();
+        var definition = concept.GetProperty("definition").GetString()!;
+
+        using var correctionResponse = await owner.PatchAsync(
+            $"/api/v1/knowledge/concepts/{conceptId}",
+            ConceptCorrectionContent("Neural network", definition, null, firstApplicationEvidence));
+        using var invalidCorrectionResponse = await owner.PatchAsync(
+            $"/api/v1/knowledge/concepts/{conceptId}",
+            ConceptCorrectionContent("Neural network", definition, null, "an excerpt that is not in the source"));
+        using var missingConceptResponse = await owner.PatchAsync(
+            $"/api/v1/knowledge/concepts/{Guid.NewGuid()}",
+            ConceptCorrectionContent("Concept", definition, null, firstApplicationEvidence));
+
+        using var otherUser = factory.CreateClient();
+        otherUser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("other-user"));
+        using var crossUserCorrection = await otherUser.PatchAsync(
+            $"/api/v1/knowledge/concepts/{conceptId}",
+            ConceptCorrectionContent("Neural network", definition, null, firstApplicationEvidence));
+        factory.RetrievalGenerator.GenerateApplication = true;
+        using var beforeAcceptanceGeneration = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items",
+            null);
+        using var itemsBeforeAcceptanceResponse = await owner.GetAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items");
+        using var itemsBeforeAcceptance = JsonDocument.Parse(
+            await itemsBeforeAcceptanceResponse.Content.ReadAsStringAsync());
+
+        using var firstKnowledgeResponse = await owner.GetAsync($"/api/v1/sources/{sourceId}/knowledge");
+        using var firstKnowledge = JsonDocument.Parse(await firstKnowledgeResponse.Content.ReadAsStringAsync());
+        var correctedConcept = FindById(firstKnowledge.RootElement.GetProperty("concepts"), conceptId);
+        var firstReviewEvent = firstKnowledge.RootElement.GetProperty("reviewHistory").EnumerateArray()
+            .Single(reviewEvent => reviewEvent.GetProperty("action").GetString() == "Correct");
+        using var oldValue = JsonDocument.Parse(firstReviewEvent.GetProperty("oldValue").GetString()!);
+        using var newValue = JsonDocument.Parse(firstReviewEvent.GetProperty("newValue").GetString()!);
+
+        Assert.Equal(HttpStatusCode.NoContent, correctionResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidCorrectionResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missingConceptResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, crossUserCorrection.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, beforeAcceptanceGeneration.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, itemsBeforeAcceptanceResponse.StatusCode);
+        Assert.Empty(itemsBeforeAcceptance.RootElement.EnumerateArray());
+        Assert.Null(oldValue.RootElement.GetProperty("ApplicationEvidence").GetString());
+        Assert.Equal(firstApplicationEvidence, newValue.RootElement.GetProperty("ApplicationEvidence").GetString());
+        Assert.Equal(firstApplicationEvidence, correctedConcept.GetProperty("applicationEvidence").GetString());
+        Assert.Equal("NeedsReview", correctedConcept.GetProperty("reviewStatus").GetString());
+        Assert.Equal("User", firstReviewEvent.GetProperty("actor").GetString());
+        Assert.Equal("owner", firstReviewEvent.GetProperty("userId").GetString());
+        Assert.Equal(2, firstKnowledge.RootElement.GetProperty("reviewHistory").GetArrayLength());
+
+        using var acceptResponse = await owner.PostAsync($"/api/v1/knowledge/concepts/{conceptId}/accept", null);
+        using var firstGenerationResponse = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items",
+            null);
+        using var firstItems = JsonDocument.Parse(await firstGenerationResponse.Content.ReadAsStringAsync());
+        using var retryResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/retrieval-items", null);
+        using var retryItems = JsonDocument.Parse(await retryResponse.Content.ReadAsStringAsync());
+        var firstItem = Assert.Single(firstItems.RootElement.EnumerateArray());
+        var firstItemId = firstItem.GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.NoContent, acceptResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, firstGenerationResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, retryResponse.StatusCode);
+        Assert.Equal(1, factory.RetrievalGenerator.CallCount);
+        Assert.Equal(firstApplicationEvidence, factory.RetrievalGenerator.LastApplicationEvidence);
+        Assert.Contains(firstApplicationEvidence, firstItem.GetProperty("prompt").GetString(), StringComparison.Ordinal);
+        Assert.Contains(firstApplicationEvidence, firstItem.GetProperty("referenceAnswer").GetString(), StringComparison.Ordinal);
+        Assert.Contains(firstApplicationEvidence, firstItem.GetProperty("evaluationRubric").GetString(), StringComparison.Ordinal);
+        Assert.Equal(firstItemId, retryItems.RootElement[0].GetProperty("id").GetGuid());
+
+        using var changedEvidenceResponse = await owner.PatchAsync(
+            $"/api/v1/knowledge/concepts/{conceptId}",
+            ConceptCorrectionContent("Neural network", definition, null, correctedApplicationEvidence));
+        using var reacceptResponse = await owner.PostAsync(
+            $"/api/v1/knowledge/concepts/{conceptId}/accept",
+            null);
+        using var changedGenerationResponse = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items",
+            null);
+        using var changedItems = JsonDocument.Parse(await changedGenerationResponse.Content.ReadAsStringAsync());
+        var changedItem = Assert.Single(changedItems.RootElement.EnumerateArray());
+
+        Assert.Equal(HttpStatusCode.NoContent, changedEvidenceResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, reacceptResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, changedGenerationResponse.StatusCode);
+        Assert.Equal(2, factory.RetrievalGenerator.CallCount);
+        Assert.Equal(correctedApplicationEvidence, factory.RetrievalGenerator.LastApplicationEvidence);
+        Assert.NotEqual(firstItemId, changedItem.GetProperty("id").GetGuid());
+        Assert.Contains(
+            correctedApplicationEvidence,
+            changedItem.GetProperty("referenceAnswer").GetString(),
+            StringComparison.Ordinal);
+
+        using var sourcesResponse = await owner.GetAsync("/api/v1/sources");
+        using var sources = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync());
+        Assert.Equal(OriginalText, sources.RootElement.GetProperty("items")[0].GetProperty("originalText").GetString());
+    }
+
+    [PostgresFact]
     public async Task InvalidRetrievalOutputIsRejectedBeforePersistence()
     {
         await using var factory = new KnowledgeApiFactory(invalidRetrievalOutput: true);
@@ -485,6 +603,18 @@ public sealed class KnowledgeApiTests
                 [name] = value,
                 [secondName] = secondValue
             }, JsonOptions);
+        return new StringContent(content, Encoding.UTF8, "application/json");
+    }
+
+    private static StringContent ConceptCorrectionContent(
+        string name,
+        string definition,
+        string? explanation,
+        string? applicationEvidence)
+    {
+        var content = JsonSerializer.Serialize(
+            new { name, definition, explanation, applicationEvidence },
+            JsonOptions);
         return new StringContent(content, Encoding.UTF8, "application/json");
     }
 
@@ -714,12 +844,15 @@ public sealed class KnowledgeApiTests
 
         public bool GenerateApplication { get; set; }
 
+        public string? LastApplicationEvidence { get; private set; }
+
         public Task<RetrievalItemGenerationContract> GenerateAsync(
             RetrievalItemGenerationRequest request,
             CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _callCount);
             LastConceptIds = request.Concepts.Select(concept => concept.Id).ToArray();
+            LastApplicationEvidence = request.Concepts[0].ApplicationEvidence;
             if (GenerateApplication)
             {
                 return Task.FromResult(new RetrievalItemGenerationContract(
