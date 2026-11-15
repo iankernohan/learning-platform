@@ -23,6 +23,7 @@ public sealed class KnowledgeReviewServiceTests
             concept.Definition,
             concept.Explanation,
             "exact application example",
+            true,
             CancellationToken.None);
 
         Assert.True(corrected);
@@ -55,6 +56,7 @@ public sealed class KnowledgeReviewServiceTests
                 "Corrected definition.",
                 null,
                 applicationEvidence,
+                true,
                 CancellationToken.None));
 
         Assert.Equal("Concept", concept.Name);
@@ -76,14 +78,65 @@ public sealed class KnowledgeReviewServiceTests
                 concept.Definition,
                 concept.Explanation,
                 new string('x', KnowledgeConcept.MaxApplicationEvidenceLength + 1),
+                true,
                 CancellationToken.None));
 
         Assert.Null(concept.ApplicationEvidence);
         Assert.Empty(repository.ReviewEvents);
     }
 
+    [Fact]
+    public async Task CorrectionWithoutApplicationEvidencePreservesExistingEvidence()
+    {
+        const string applicationEvidence = "exact application example";
+        var (service, concept, repository) = CreateService(applicationEvidence);
+        concept.SetReviewStatus(KnowledgeReviewStatus.Accepted, DateTimeOffset.UtcNow);
+
+        var corrected = await service.CorrectConceptAsync(
+            concept.Id,
+            "Corrected name",
+            concept.Definition,
+            concept.Explanation,
+            null,
+            false,
+            CancellationToken.None);
+
+        Assert.True(corrected);
+        Assert.Equal(applicationEvidence, concept.ApplicationEvidence);
+        Assert.Equal(KnowledgeReviewStatus.NeedsReview, concept.ReviewStatus);
+        var reviewEvent = Assert.Single(repository.ReviewEvents);
+        using var oldValue = JsonDocument.Parse(reviewEvent.OldValue);
+        using var newValue = JsonDocument.Parse(reviewEvent.NewValue);
+        Assert.Equal(applicationEvidence, oldValue.RootElement.GetProperty("ApplicationEvidence").GetString());
+        Assert.Equal(applicationEvidence, newValue.RootElement.GetProperty("ApplicationEvidence").GetString());
+    }
+
+    [Fact]
+    public async Task ExplicitNullApplicationEvidenceClearsExistingEvidence()
+    {
+        const string applicationEvidence = "exact application example";
+        var (service, concept, repository) = CreateService(applicationEvidence);
+
+        var corrected = await service.CorrectConceptAsync(
+            concept.Id,
+            concept.Name,
+            concept.Definition,
+            concept.Explanation,
+            null,
+            true,
+            CancellationToken.None);
+
+        Assert.True(corrected);
+        Assert.Null(concept.ApplicationEvidence);
+        var reviewEvent = Assert.Single(repository.ReviewEvents);
+        using var oldValue = JsonDocument.Parse(reviewEvent.OldValue);
+        using var newValue = JsonDocument.Parse(reviewEvent.NewValue);
+        Assert.Equal(applicationEvidence, oldValue.RootElement.GetProperty("ApplicationEvidence").GetString());
+        Assert.Null(newValue.RootElement.GetProperty("ApplicationEvidence").GetString());
+    }
+
     private static (KnowledgeReviewService Service, KnowledgeConcept Concept, FakeKnowledgeRepository Repository)
-        CreateService()
+        CreateService(string? applicationEvidence = null)
     {
         var source = new LearningSource(UserId, OriginalContent);
         var concept = new KnowledgeConcept(
@@ -95,7 +148,8 @@ public sealed class KnowledgeReviewServiceTests
             "The source contains",
             0.9,
             [],
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            applicationEvidence);
         var knowledgeRepository = new FakeKnowledgeRepository(concept);
         return (
             new KnowledgeReviewService(

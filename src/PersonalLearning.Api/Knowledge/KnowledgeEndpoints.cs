@@ -145,6 +145,7 @@ public static class KnowledgeEndpoints
                 request.Definition,
                 request.Explanation,
                 request.ApplicationEvidence,
+                request.HasApplicationEvidence,
                 cancellationToken);
             return updated ? TypedResults.NoContent() : TypedResults.NotFound();
         }

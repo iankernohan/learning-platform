@@ -90,6 +90,8 @@ read endpoint. Invalid excerpts are rejected without changing the concept or
 review history. Adding or changing the excerpt is recorded as a user correction
 with old and new values and returns the concept to `NeedsReview`; the owner must
 accept the corrected concept before retrieval generation can use the excerpt.
+Omitting `applicationEvidence` preserves its current value; explicitly sending
+`"applicationEvidence": null` clears it and records that change.
 
 The API currently registers an unavailable processor by default. No hosted
 provider has been approved, so processing does not send source material outside

@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Domain.Knowledge;
@@ -27,6 +28,29 @@ public sealed class KnowledgeApiTests
         "Neural networks learn patterns. A neural network is a model that learns patterns. Backpropagation adjusts weights. " +
         "Neural networks classify examples with learned patterns. In supervised learning, a network adjusts weights to reduce prediction error.";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    [Fact]
+    public void ConceptCorrectionRequestDistinguishesOmittedEvidenceFromExplicitNull()
+    {
+        var omitted = JsonSerializer.Deserialize<CorrectKnowledgeConceptRequest>(
+            """{"name":"Concept","definition":"A definition."}""",
+            JsonOptions);
+        var cleared = JsonSerializer.Deserialize<CorrectKnowledgeConceptRequest>(
+            """{"name":"Concept","definition":"A definition.","applicationEvidence":null}""",
+            JsonOptions);
+        var supplied = JsonSerializer.Deserialize<CorrectKnowledgeConceptRequest>(
+            """{"name":"Concept","definition":"A definition.","applicationEvidence":"an excerpt"}""",
+            JsonOptions);
+
+        Assert.NotNull(omitted);
+        Assert.False(omitted.HasApplicationEvidence);
+        Assert.NotNull(cleared);
+        Assert.True(cleared.HasApplicationEvidence);
+        Assert.Null(cleared.ApplicationEvidence);
+        Assert.NotNull(supplied);
+        Assert.True(supplied.HasApplicationEvidence);
+        Assert.Equal("an excerpt", supplied.ApplicationEvidence);
+    }
 
     [PostgresFact]
     public async Task ProcessingIsIdempotentAndOwnerCanCorrectReviewAndInspectHistory()
@@ -473,6 +497,9 @@ public sealed class KnowledgeApiTests
         using var correctionResponse = await owner.PatchAsync(
             $"/api/v1/knowledge/concepts/{conceptId}",
             ConceptCorrectionContent("Neural network", definition, null, firstApplicationEvidence));
+        using var correctionWithoutEvidenceResponse = await owner.PatchAsync(
+            $"/api/v1/knowledge/concepts/{conceptId}",
+            ConceptCorrectionWithoutEvidenceContent("Neural network revised", definition, null));
         using var invalidCorrectionResponse = await owner.PatchAsync(
             $"/api/v1/knowledge/concepts/{conceptId}",
             ConceptCorrectionContent("Neural network", definition, null, "an excerpt that is not in the source"));
@@ -500,24 +527,26 @@ public sealed class KnowledgeApiTests
         using var firstKnowledge = JsonDocument.Parse(await firstKnowledgeResponse.Content.ReadAsStringAsync());
         var correctedConcept = FindById(firstKnowledge.RootElement.GetProperty("concepts"), conceptId);
         var firstReviewEvent = firstKnowledge.RootElement.GetProperty("reviewHistory").EnumerateArray()
-            .Single(reviewEvent => reviewEvent.GetProperty("action").GetString() == "Correct");
+            .Last(reviewEvent => reviewEvent.GetProperty("action").GetString() == "Correct");
         using var oldValue = JsonDocument.Parse(firstReviewEvent.GetProperty("oldValue").GetString()!);
         using var newValue = JsonDocument.Parse(firstReviewEvent.GetProperty("newValue").GetString()!);
 
         Assert.Equal(HttpStatusCode.NoContent, correctionResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, correctionWithoutEvidenceResponse.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, invalidCorrectionResponse.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, missingConceptResponse.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, crossUserCorrection.StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, beforeAcceptanceGeneration.StatusCode);
         Assert.Equal(HttpStatusCode.OK, itemsBeforeAcceptanceResponse.StatusCode);
         Assert.Empty(itemsBeforeAcceptance.RootElement.EnumerateArray());
-        Assert.Null(oldValue.RootElement.GetProperty("ApplicationEvidence").GetString());
+        Assert.Equal(firstApplicationEvidence, oldValue.RootElement.GetProperty("ApplicationEvidence").GetString());
         Assert.Equal(firstApplicationEvidence, newValue.RootElement.GetProperty("ApplicationEvidence").GetString());
         Assert.Equal(firstApplicationEvidence, correctedConcept.GetProperty("applicationEvidence").GetString());
+        Assert.Equal("Neural network revised", correctedConcept.GetProperty("name").GetString());
         Assert.Equal("NeedsReview", correctedConcept.GetProperty("reviewStatus").GetString());
         Assert.Equal("User", firstReviewEvent.GetProperty("actor").GetString());
         Assert.Equal("owner", firstReviewEvent.GetProperty("userId").GetString());
-        Assert.Equal(2, firstKnowledge.RootElement.GetProperty("reviewHistory").GetArrayLength());
+        Assert.Equal(3, firstKnowledge.RootElement.GetProperty("reviewHistory").GetArrayLength());
 
         using var acceptResponse = await owner.PostAsync($"/api/v1/knowledge/concepts/{conceptId}/accept", null);
         using var firstGenerationResponse = await owner.PostAsync(
@@ -561,6 +590,15 @@ public sealed class KnowledgeApiTests
             correctedApplicationEvidence,
             changedItem.GetProperty("referenceAnswer").GetString(),
             StringComparison.Ordinal);
+
+        using var clearEvidenceResponse = await owner.PatchAsync(
+            $"/api/v1/knowledge/concepts/{conceptId}",
+            ConceptCorrectionContent("Neural network", definition, null, null));
+        using var clearedKnowledgeResponse = await owner.GetAsync($"/api/v1/sources/{sourceId}/knowledge");
+        using var clearedKnowledge = JsonDocument.Parse(await clearedKnowledgeResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NoContent, clearEvidenceResponse.StatusCode);
+        Assert.Null(FindById(clearedKnowledge.RootElement.GetProperty("concepts"), conceptId)
+            .GetProperty("applicationEvidence").GetString());
 
         using var sourcesResponse = await owner.GetAsync("/api/v1/sources");
         using var sources = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync());
@@ -615,6 +653,15 @@ public sealed class KnowledgeApiTests
         var content = JsonSerializer.Serialize(
             new { name, definition, explanation, applicationEvidence },
             JsonOptions);
+        return new StringContent(content, Encoding.UTF8, "application/json");
+    }
+
+    private static StringContent ConceptCorrectionWithoutEvidenceContent(
+        string name,
+        string definition,
+        string? explanation)
+    {
+        var content = JsonSerializer.Serialize(new { name, definition, explanation }, JsonOptions);
         return new StringContent(content, Encoding.UTF8, "application/json");
     }
 

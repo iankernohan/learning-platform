@@ -28,6 +28,7 @@ public sealed class KnowledgeReviewService(
         string definition,
         string? explanation,
         string? applicationEvidence,
+        bool applicationEvidenceProvided,
         CancellationToken cancellationToken)
     {
         var concept = await knowledgeRepository.FindConceptByIdAndUserAsync(
@@ -39,7 +40,10 @@ public sealed class KnowledgeReviewService(
             return false;
         }
 
-        if (applicationEvidence is not null)
+        var correctedApplicationEvidence = applicationEvidenceProvided
+            ? applicationEvidence
+            : concept.ApplicationEvidence;
+        if (applicationEvidenceProvided && applicationEvidence is not null)
         {
             if (string.IsNullOrWhiteSpace(applicationEvidence) ||
                 applicationEvidence.Length > KnowledgeConcept.MaxApplicationEvidenceLength)
@@ -74,9 +78,9 @@ public sealed class KnowledgeReviewService(
             name,
             definition,
             explanation,
-            ApplicationEvidence = applicationEvidence
+            ApplicationEvidence = correctedApplicationEvidence
         });
-        concept.Correct(name, definition, explanation, DateTimeOffset.UtcNow, applicationEvidence);
+        concept.Correct(name, definition, explanation, DateTimeOffset.UtcNow, correctedApplicationEvidence);
         var reviewEvent = CreateEvent(
             concept.UserId,
             concept.SourceId,
