@@ -1,11 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Domain.RetrievalItems;
 
 namespace PersonalLearning.Infrastructure.Persistence;
 
-public sealed class RetrievalItemRepository(LearningDbContext dbContext) : IRetrievalItemRepository
+public sealed class RetrievalItemRepository(
+    LearningDbContext dbContext,
+    ISchedulingEngine schedulingEngine) : IRetrievalItemRepository
 {
     public async Task<IReadOnlyList<RetrievalItem>> GetBySourceAndUserAsync(
         Guid sourceId,
@@ -142,6 +145,11 @@ public sealed class RetrievalItemRepository(LearningDbContext dbContext) : IRetr
             }
 
             await dbContext.RetrievalItems.AddRangeAsync(items, cancellationToken);
+            await dbContext.RetrievalItemSchedulingStates.AddRangeAsync(
+                items.Select(item => RetrievalItemSchedulingStateRecord.From(
+                    item.Id,
+                    schedulingEngine.Initialize(item.Id, item.CreatedAt))),
+                cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return items;

@@ -350,6 +350,38 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.ToTable("retrieval_item_concepts", (string)null);
                 });
 
+            modelBuilder.Entity("PersonalLearning.Infrastructure.Persistence.RetrievalItemSchedulingStateRecord", b =>
+                {
+                    b.Property<Guid>("RetrievalItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("Difficulty")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset>("Due")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LastReview")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double?>("Stability")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("Step")
+                        .HasColumnType("integer");
+
+                    b.HasKey("RetrievalItemId");
+
+                    b.ToTable("retrieval_item_scheduling_states", (string)null);
+                });
+
             modelBuilder.Entity("PersonalLearning.Domain.Knowledge.KnowledgeConcept", b =>
                 {
                     b.HasOne("PersonalLearning.Domain.LearningSources.LearningSource", null)
@@ -424,6 +456,15 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.HasOne("PersonalLearning.Domain.RetrievalItems.RetrievalItem", null)
                         .WithMany("ConceptLinks")
                         .HasForeignKey("RetrievalItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PersonalLearning.Infrastructure.Persistence.RetrievalItemSchedulingStateRecord", b =>
+                {
+                    b.HasOne("PersonalLearning.Domain.RetrievalItems.RetrievalItem", null)
+                        .WithOne()
+                        .HasForeignKey("PersonalLearning.Infrastructure.Persistence.RetrievalItemSchedulingStateRecord", "RetrievalItemId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

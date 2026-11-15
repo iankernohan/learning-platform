@@ -9,6 +9,8 @@ using PersonalLearning.Application.Identity;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.Scheduling;
+using PersonalLearning.Infrastructure.Scheduling;
 using PersonalLearning.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -98,6 +100,9 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddLearningPersistence(builder.Configuration.GetConnectionString("PersonalLearning"));
+builder.Services.AddSingleton<ISchedulingEngine>(_ => new FsrsSchedulingEngine(
+    builder.Configuration.GetValue<double?>("Scheduling:DesiredRetention")
+        ?? FsrsSchedulingEngine.DefaultDesiredRetention));
 builder.Services.AddScoped<ILearningSourceRepository, LearningSourceRepository>();
 builder.Services.AddScoped<LearningSourceService>();
 builder.Services.AddScoped<IKnowledgeRepository, KnowledgeRepository>();
@@ -107,6 +112,8 @@ builder.Services.AddScoped<KnowledgeProcessingService>();
 builder.Services.AddScoped<KnowledgeReviewService>();
 builder.Services.AddSingleton<IKnowledgeProcessor, UnavailableKnowledgeProcessor>();
 builder.Services.AddScoped<IRetrievalItemRepository, RetrievalItemRepository>();
+builder.Services.AddScoped<ISchedulingStateRepository, RetrievalItemSchedulingStateRepository>();
+builder.Services.AddScoped<RetrievalItemSchedulingService>();
 builder.Services.AddScoped<RetrievalItemGenerationValidator>();
 builder.Services.AddScoped<RetrievalItemGenerationService>();
 builder.Services.AddSingleton<IRetrievalItemGenerator, UnavailableRetrievalItemGenerator>();

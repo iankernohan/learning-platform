@@ -19,6 +19,9 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
 
     public DbSet<RetrievalItemConcept> RetrievalItemConcepts => Set<RetrievalItemConcept>();
 
+    public DbSet<RetrievalItemSchedulingStateRecord> RetrievalItemSchedulingStates =>
+        Set<RetrievalItemSchedulingStateRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new LearningSourceConfiguration());
@@ -27,5 +30,6 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
         modelBuilder.ApplyConfiguration(new KnowledgeReviewEventConfiguration());
         modelBuilder.ApplyConfiguration(new RetrievalItemConfiguration());
         modelBuilder.ApplyConfiguration(new RetrievalItemConceptConfiguration());
+        modelBuilder.ApplyConfiguration(new RetrievalItemSchedulingStateConfiguration());
     }
 }

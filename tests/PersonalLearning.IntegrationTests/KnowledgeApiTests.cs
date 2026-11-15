@@ -16,6 +16,7 @@ using Npgsql;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Infrastructure.Persistence;
 
@@ -293,6 +294,36 @@ public sealed class KnowledgeApiTests
         Assert.Equal(
             "A neural network is a model that learns patterns.",
             firstItem.GetProperty("concepts")[0].GetProperty("evidence").GetString());
+
+        SchedulingState reviewedState;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var stateRepository = scope.ServiceProvider.GetRequiredService<ISchedulingStateRepository>();
+            var schedulingEngine = scope.ServiceProvider.GetRequiredService<ISchedulingEngine>();
+            var initialState = await stateRepository.FindByItemAndUserAsync(itemId, "owner", CancellationToken.None);
+            Assert.NotNull(initialState);
+            Assert.Equal(itemId, initialState.CardId);
+            Assert.Equal(SchedulingCardState.New, initialState.State);
+            Assert.Null(initialState.LastReview);
+
+            var reviewTime = DateTimeOffset.UtcNow.AddSeconds(1);
+            reviewTime = new DateTimeOffset(reviewTime.Ticks - (reviewTime.Ticks % 10), TimeSpan.Zero);
+            reviewedState = schedulingEngine.Review(initialState, SchedulingRating.Good, reviewTime);
+            var savedState = await stateRepository.UpdateByItemAndUserAsync(
+                itemId,
+                "owner",
+                reviewedState,
+                CancellationToken.None);
+            Assert.Equal(reviewedState, savedState);
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var stateRepository = scope.ServiceProvider.GetRequiredService<ISchedulingStateRepository>();
+            var reloadedState = await stateRepository.FindByItemAndUserAsync(itemId, "owner", CancellationToken.None);
+            Assert.Equal(reviewedState, reloadedState);
+            Assert.Null(await stateRepository.FindByItemAndUserAsync(itemId, "other-user", CancellationToken.None));
+        }
 
         using var sourceItemsResponse = await owner.GetAsync($"/api/v1/sources/{sourceId}/retrieval-items");
         using var sourceItems = JsonDocument.Parse(await sourceItemsResponse.Content.ReadAsStringAsync());
