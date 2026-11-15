@@ -7,4 +7,8 @@ public sealed record LearningSourceResponse(
     string? Topic,
     string? Source,
     string[]? Tags,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string ProcessingStatus,
+    int ProcessingAttemptCount,
+    DateTimeOffset? LastProcessingAttemptAt,
+    string? ProcessingErrorCode);

@@ -1,0 +1,49 @@
+namespace PersonalLearning.Api.Knowledge;
+
+public sealed record KnowledgeGraphResponse(
+    KnowledgeConceptResponse[] Concepts,
+    KnowledgeRelationshipResponse[] Relationships,
+    KnowledgeReviewEventResponse[] ReviewHistory);
+
+public sealed record KnowledgeConceptResponse(
+    Guid Id,
+    Guid SourceId,
+    string Name,
+    string Definition,
+    string? Explanation,
+    string Evidence,
+    double Confidence,
+    string[] ReviewFlags,
+    string ReviewStatus,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record KnowledgeRelationshipResponse(
+    Guid Id,
+    Guid SourceId,
+    Guid FromConceptId,
+    Guid ToConceptId,
+    string Type,
+    string Evidence,
+    double Confidence,
+    string[] ReviewFlags,
+    string ReviewStatus,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record KnowledgeReviewEventResponse(
+    Guid Id,
+    Guid? ConceptId,
+    Guid? RelationshipId,
+    string Action,
+    string OldValue,
+    string NewValue,
+    string? Note,
+    string UserId,
+    DateTimeOffset CreatedAt);
+
+public sealed record CorrectKnowledgeConceptRequest(string? Name, string? Definition, string? Explanation);
+
+public sealed record CorrectKnowledgeRelationshipRequest(string? Type);
+
+public sealed record ClarifyKnowledgeRequest(string? Note);

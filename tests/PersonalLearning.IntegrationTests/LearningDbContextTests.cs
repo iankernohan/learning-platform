@@ -4,6 +4,7 @@ using PersonalLearning.Infrastructure.Persistence;
 
 namespace PersonalLearning.IntegrationTests;
 
+[Collection(IntegrationTestCollections.Name)]
 public class LearningDbContextTests
 {
     private const string ConnectionString = "Host=localhost;Database=learning_test;Username=test";

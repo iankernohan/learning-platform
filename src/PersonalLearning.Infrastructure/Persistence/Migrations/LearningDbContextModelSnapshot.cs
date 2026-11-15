@@ -22,6 +22,176 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("PersonalLearning.Domain.Knowledge.KnowledgeConcept", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("Confidence")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Definition")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Explanation")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ReviewFlags")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceId");
+
+                    b.HasIndex("UserId", "SourceId");
+
+                    b.ToTable("knowledge_concepts", (string)null);
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.Knowledge.KnowledgeRelationship", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("Confidence")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("FromConceptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReviewFlags")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ToConceptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FromConceptId");
+
+                    b.HasIndex("ToConceptId");
+
+                    b.HasIndex("UserId", "SourceId");
+
+                    b.HasIndex("SourceId", "FromConceptId", "ToConceptId", "Type")
+                        .IsUnique();
+
+                    b.ToTable("knowledge_relationships", (string)null);
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.Knowledge.KnowledgeReviewEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ConceptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("NewValue")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<string>("OldValue")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("RelationshipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConceptId");
+
+                    b.HasIndex("RelationshipId");
+
+                    b.HasIndex("SourceId");
+
+                    b.HasIndex("UserId", "SourceId", "CreatedAt");
+
+                    b.ToTable("knowledge_review_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_knowledge_review_events_single_item", "(\"ConceptId\" IS NULL) <> (\"RelationshipId\" IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("PersonalLearning.Domain.LearningSources.LearningSource", b =>
                 {
                     b.Property<Guid>("Id")
@@ -31,9 +201,31 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("LastProcessingAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("OriginalContent")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<int>("ProcessingAttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ProcessingAttemptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProcessingErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("ProcessingLeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProcessingStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Pending");
 
                     b.Property<string>("Source")
                         .HasColumnType("text");
@@ -56,6 +248,55 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId", "CreatedAt", "Id");
 
                     b.ToTable("learning_sources", (string)null);
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.Knowledge.KnowledgeConcept", b =>
+                {
+                    b.HasOne("PersonalLearning.Domain.LearningSources.LearningSource", null)
+                        .WithMany()
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.Knowledge.KnowledgeRelationship", b =>
+                {
+                    b.HasOne("PersonalLearning.Domain.Knowledge.KnowledgeConcept", null)
+                        .WithMany()
+                        .HasForeignKey("FromConceptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PersonalLearning.Domain.LearningSources.LearningSource", null)
+                        .WithMany()
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PersonalLearning.Domain.Knowledge.KnowledgeConcept", null)
+                        .WithMany()
+                        .HasForeignKey("ToConceptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.Knowledge.KnowledgeReviewEvent", b =>
+                {
+                    b.HasOne("PersonalLearning.Domain.Knowledge.KnowledgeConcept", null)
+                        .WithMany()
+                        .HasForeignKey("ConceptId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("PersonalLearning.Domain.Knowledge.KnowledgeRelationship", null)
+                        .WithMany()
+                        .HasForeignKey("RelationshipId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("PersonalLearning.Domain.LearningSources.LearningSource", null)
+                        .WithMany()
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

@@ -2,8 +2,10 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using PersonalLearning.Api.Identity;
+using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Api.LearningSources;
 using PersonalLearning.Application.Identity;
+using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Infrastructure.Persistence;
 
@@ -96,6 +98,11 @@ builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddLearningPersistence(builder.Configuration.GetConnectionString("PersonalLearning"));
 builder.Services.AddScoped<ILearningSourceRepository, LearningSourceRepository>();
 builder.Services.AddScoped<LearningSourceService>();
+builder.Services.AddScoped<IKnowledgeRepository, KnowledgeRepository>();
+builder.Services.AddScoped<KnowledgeExtractionValidator>();
+builder.Services.AddScoped<KnowledgeProcessingService>();
+builder.Services.AddScoped<KnowledgeReviewService>();
+builder.Services.AddSingleton<IKnowledgeProcessor, UnavailableKnowledgeProcessor>();
 
 var app = builder.Build();
 
@@ -109,6 +116,7 @@ var api = app.MapGroup("/api/v1");
 api.MapGet("/me", (ICurrentUser currentUser) =>
     TypedResults.Ok(new CurrentUserResponse(currentUser.Subject)));
 api.MapLearningSources();
+api.MapKnowledge();
 
 app.Run();
 
