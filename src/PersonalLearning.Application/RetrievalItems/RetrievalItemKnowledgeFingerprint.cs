@@ -25,7 +25,11 @@ public static class RetrievalItemKnowledgeFingerprint
             snapshot.Append(concept.Id.ToString("N"))
                 .Append(':')
                 .Append(concept.UpdatedAt.UtcTicks)
-                .Append('\n');
+            .Append(':')
+            .Append(concept.ApplicationEvidence?.Length ?? -1)
+            .Append(':')
+            .Append(concept.ApplicationEvidence)
+            .Append('\n');
         }
 
         foreach (var relationship in relationships.OrderBy(relationship => relationship.Id))

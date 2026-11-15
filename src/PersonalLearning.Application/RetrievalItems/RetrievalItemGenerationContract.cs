@@ -16,7 +16,8 @@ public sealed record ApprovedRetrievalConcept(
     string Name,
     string Definition,
     string? Explanation,
-    string Evidence);
+    string Evidence,
+    string? ApplicationEvidence = null);
 
 public sealed record ApprovedRetrievalConnection(
     Guid Id,
@@ -33,5 +34,5 @@ public sealed record RetrievalItemGenerationRequest(
 
 public static class RetrievalItemGenerationVersions
 {
-    public const string Current = "1.3";
+    public const string Current = "1.4";
 }

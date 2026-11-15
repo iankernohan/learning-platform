@@ -11,7 +11,8 @@ namespace PersonalLearning.UnitTests;
 public sealed class RetrievalItemGenerationServiceTests
 {
     private const string UserId = "owner";
-    private const string SourceText = "Neural networks learn patterns. Backpropagation adjusts weights.";
+    private const string SourceText =
+        "Neural networks learn patterns. Backpropagation adjusts weights. Neural networks classify examples with learned patterns.";
 
     [Fact]
     public async Task GeneratorReceivesOnlyAcceptedConcepts()
@@ -103,6 +104,101 @@ public sealed class RetrievalItemGenerationServiceTests
             item.EvaluationRubric,
             StringComparison.Ordinal);
         Assert.Equal([acceptedRelationship.Id], generator.Requests.Single().Connections.Select(connection => connection.Id));
+    }
+
+    [Fact]
+    public async Task ApplicationGenerationUsesOnlyAcceptedApplicationEvidence()
+    {
+        const string applicationEvidence = "Neural networks classify examples with learned patterns.";
+        var source = new LearningSource(UserId, SourceText);
+        var accepted = CreateConcept(source.Id, "Neural network", "Neural networks learn patterns.", accepted: true);
+        accepted.Correct(
+            accepted.Name,
+            accepted.Definition,
+            accepted.Explanation,
+            DateTimeOffset.UtcNow,
+            applicationEvidence);
+        accepted.SetReviewStatus(KnowledgeReviewStatus.Accepted, DateTimeOffset.UtcNow);
+        var needsReview = CreateConcept(source.Id, "Backpropagation", "Backpropagation adjusts weights.", accepted: false);
+        needsReview.Correct(
+            needsReview.Name,
+            needsReview.Definition,
+            needsReview.Explanation,
+            DateTimeOffset.UtcNow,
+            "Neural networks learn patterns.");
+        var generator = new FakeGenerator
+        {
+            ContractFactory = request => new RetrievalItemGenerationContract(
+                RetrievalItemGenerationVersions.Current,
+                [new GeneratedRetrievalItem("Application", [request.Concepts.Single().Id])])
+        };
+        var service = CreateService(
+            source,
+            [accepted, needsReview],
+            generator,
+            new FakeRetrievalItemRepository());
+
+        var result = await service.GenerateAsync(source.Id, CancellationToken.None);
+
+        var generatedItem = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<RetrievalItem>>(result));
+        var requestedConcept = Assert.Single(generator.Requests.Single().Concepts);
+        Assert.Equal(accepted.Id, requestedConcept.Id);
+        Assert.Equal(applicationEvidence, requestedConcept.ApplicationEvidence);
+        Assert.Equal(RetrievalExerciseType.Application, generatedItem.ExerciseType);
+        Assert.Contains(applicationEvidence, generatedItem.Prompt, StringComparison.Ordinal);
+        Assert.Contains(applicationEvidence, generatedItem.ReferenceAnswer, StringComparison.Ordinal);
+        Assert.Contains(applicationEvidence, generatedItem.EvaluationRubric, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ApplicationSelectionWithoutEvidenceIsRejectedBeforePersistence()
+    {
+        var source = new LearningSource(UserId, SourceText);
+        var concept = CreateConcept(source.Id, "Neural network", "Neural networks learn patterns.", accepted: true);
+        var generator = new FakeGenerator
+        {
+            ContractFactory = request => new RetrievalItemGenerationContract(
+                RetrievalItemGenerationVersions.Current,
+                [new GeneratedRetrievalItem("Application", [request.Concepts.Single().Id])])
+        };
+        var repository = new FakeRetrievalItemRepository();
+        var service = CreateService(source, [concept], generator, repository);
+
+        await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
+            service.GenerateAsync(source.Id, CancellationToken.None));
+
+        Assert.Equal(0, repository.SaveCount);
+    }
+
+    [Fact]
+    public void ApplicationEvidenceChangesApprovedKnowledgeFingerprint()
+    {
+        var source = new LearningSource(UserId, SourceText);
+        var now = DateTimeOffset.UtcNow;
+        var concept = new KnowledgeConcept(
+            UserId,
+            source.Id,
+            "Neural network",
+            "Neural networks learn patterns.",
+            null,
+            "Neural networks learn patterns.",
+            0.99,
+            [],
+            now);
+        concept.SetReviewStatus(KnowledgeReviewStatus.Accepted, now);
+        var originalFingerprint = RetrievalItemKnowledgeFingerprint.Create(source.Id, UserId, [concept], []);
+
+        concept.Correct(
+            concept.Name,
+            concept.Definition,
+            concept.Explanation,
+            now,
+            "Neural networks classify examples with learned patterns.");
+        concept.SetReviewStatus(KnowledgeReviewStatus.Accepted, now);
+
+        Assert.NotEqual(
+            originalFingerprint,
+            RetrievalItemKnowledgeFingerprint.Create(source.Id, UserId, [concept], []));
     }
 
     [Fact]
@@ -322,6 +418,8 @@ public sealed class RetrievalItemGenerationServiceTests
     {
         public IReadOnlyList<RetrievalItem>? Existing { get; set; }
 
+        public int SaveCount { get; private set; }
+
         public Task<IReadOnlyList<RetrievalItem>?> FindGenerationAsync(
             Guid sourceId,
             string userId,
@@ -333,7 +431,11 @@ public sealed class RetrievalItemGenerationServiceTests
             string userId,
             string knowledgeFingerprint,
             IReadOnlyList<RetrievalItem> items,
-            CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<RetrievalItem>?>(items);
+            CancellationToken cancellationToken)
+        {
+            SaveCount++;
+            return Task.FromResult<IReadOnlyList<RetrievalItem>?>(items);
+        }
 
         public Task<IReadOnlyList<RetrievalItem>> GetBySourceAndUserAsync(
             Guid sourceId,

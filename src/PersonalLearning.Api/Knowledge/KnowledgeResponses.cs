@@ -12,6 +12,7 @@ public sealed record KnowledgeConceptResponse(
     string Definition,
     string? Explanation,
     string Evidence,
+    string? ApplicationEvidence,
     double Confidence,
     string[] ReviewFlags,
     string ReviewStatus,
@@ -43,7 +44,11 @@ public sealed record KnowledgeReviewEventResponse(
     string UserId,
     DateTimeOffset CreatedAt);
 
-public sealed record CorrectKnowledgeConceptRequest(string? Name, string? Definition, string? Explanation);
+public sealed record CorrectKnowledgeConceptRequest(
+    string? Name,
+    string? Definition,
+    string? Explanation,
+    string? ApplicationEvidence);
 
 public sealed record CorrectKnowledgeRelationshipRequest(string? Type);
 

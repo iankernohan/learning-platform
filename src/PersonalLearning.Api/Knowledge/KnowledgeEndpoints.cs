@@ -129,18 +129,31 @@ public static class KnowledgeEndpoints
             request.Name.Length > 200 ||
             string.IsNullOrWhiteSpace(request.Definition) ||
             request.Definition.Length > 4_000 ||
-            request.Explanation?.Length > 4_000)
+            request.Explanation?.Length > 4_000 ||
+            (request.ApplicationEvidence is not null &&
+             (string.IsNullOrWhiteSpace(request.ApplicationEvidence) ||
+              request.ApplicationEvidence.Length > KnowledgeConcept.MaxApplicationEvidenceLength)))
         {
             return ValidationProblem("concept", "Concept fields are invalid.");
         }
 
-        var updated = await service.CorrectConceptAsync(
-            conceptId,
-            request.Name,
-            request.Definition,
-            request.Explanation,
-            cancellationToken);
-        return updated ? TypedResults.NoContent() : TypedResults.NotFound();
+        try
+        {
+            var updated = await service.CorrectConceptAsync(
+                conceptId,
+                request.Name,
+                request.Definition,
+                request.Explanation,
+                request.ApplicationEvidence,
+                cancellationToken);
+            return updated ? TypedResults.NoContent() : TypedResults.NotFound();
+        }
+        catch (KnowledgeApplicationEvidenceValidationException)
+        {
+            return ValidationProblem(
+                "applicationEvidence",
+                "Application evidence must be an exact excerpt of the original source.");
+        }
     }
 
     private static async Task<IResult> CorrectRelationshipAsync(
@@ -193,6 +206,7 @@ public static class KnowledgeEndpoints
                 concept.Definition,
                 concept.Explanation,
                 concept.Evidence,
+                concept.ApplicationEvidence,
                 concept.Confidence,
                 concept.ReviewFlags.Select(flag => flag.ToString()).ToArray(),
                 concept.ReviewStatus.ToString(),
