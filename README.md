@@ -42,12 +42,28 @@ separate from this manual agent handoff.
 
 ## Environment setup
 
-The current foundations require no credentials, database, or AI service to
-build, test, or start the API. The optional [.env.example](.env.example) lists
-environment variable names without secrets. Copy it to `.env` if useful; `.env`
-is gitignored and is not loaded automatically by either project. Set any needed
-variables in your shell or local tooling instead. Never commit credentials or
-real learning material.
+The solution requires no credentials, database, or AI service to build or test.
+The optional [.env.example](.env.example) lists environment variable names
+without secrets. Copy it to `.env` if useful; `.env` is gitignored and is not
+loaded automatically by either project. Set any needed variables in your shell
+or local tooling instead. Never commit credentials or real learning material.
+
+### API authentication
+
+The API requires `Authentication__Issuer` and `Authentication__Audience` at
+startup. Set them to the Supabase project's Auth issuer URL
+(`https://<project-ref>.supabase.co/auth/v1`) and its access-token audience
+(normally `authenticated`). Production-style validation discovers signing keys
+from the configured HTTPS issuer; no Supabase service-role key or signing
+secret is required. `/api/v1` endpoints require an authenticated bearer token.
+`GET /health` is intentionally public, and `GET /api/v1/me` returns only the
+validated token subject.
+
+For an offline local authority using HMAC tokens, optionally set
+`Authentication__SigningKey` to a base64-encoded key of at least 32 bytes. Keep
+that value outside source control. Integration tests generate their own signing
+key and configure an isolated test issuer in memory, so they do not contact
+Supabase or require production credentials.
 
 ## Checks
 
@@ -69,10 +85,16 @@ npm test -- --run
 npm run build
 ```
 
-The frontend build type-checks TypeScript before building. The current backend
-tests are deterministic runner-wiring smoke tests; no paid model calls or
-production services are used. CI runs both sets of checks on pull requests and
-pushes to `main`.
+The frontend build type-checks TypeScript before building. Backend integration
+tests are deterministic and do not use paid model calls, live Supabase, or
+production services. CI runs both sets of checks on pull requests and pushes to
+`main`.
+
+To run only the API authentication integration tests:
+
+```sh
+dotnet test tests/PersonalLearning.IntegrationTests
+```
 
 To run the applications locally, use `dotnet run --project src/PersonalLearning.Api`
 from the repository root and `npm run dev` from `web/`.

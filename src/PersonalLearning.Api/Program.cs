@@ -1,7 +1,112 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Tokens;
+using PersonalLearning.Api.Identity;
+using PersonalLearning.Application.Identity;
 using PersonalLearning.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var issuer = builder.Configuration["Authentication:Issuer"];
+var audience = builder.Configuration["Authentication:Audience"];
+if (string.IsNullOrWhiteSpace(issuer) ||
+    !Uri.TryCreate(issuer, UriKind.Absolute, out var issuerUri) ||
+    issuerUri.Scheme != Uri.UriSchemeHttps)
+{
+    throw new InvalidOperationException("Authentication:Issuer must be an absolute HTTPS URL.");
+}
+
+if (string.IsNullOrWhiteSpace(audience))
+{
+    throw new InvalidOperationException("Authentication:Audience must be configured.");
+}
+
+var signingKey = builder.Configuration["Authentication:SigningKey"];
+var tokenValidationParameters = new TokenValidationParameters
+{
+    ValidateIssuer = true,
+    ValidIssuer = issuer,
+    ValidateAudience = true,
+    ValidAudience = audience,
+    ValidateLifetime = true,
+    RequireExpirationTime = true,
+    RequireSignedTokens = true,
+    ValidateIssuerSigningKey = true,
+    ClockSkew = TimeSpan.Zero
+};
+
+if (!string.IsNullOrWhiteSpace(signingKey))
+{
+    byte[] signingKeyBytes;
+    try
+    {
+        signingKeyBytes = Convert.FromBase64String(signingKey);
+    }
+    catch (FormatException exception)
+    {
+        throw new InvalidOperationException("Authentication:SigningKey must be a base64-encoded key.", exception);
+    }
+
+    if (signingKeyBytes.Length < 32)
+    {
+        throw new InvalidOperationException("Authentication:SigningKey must contain at least 256 bits.");
+    }
+
+    tokenValidationParameters.IssuerSigningKey = new SymmetricSecurityKey(signingKeyBytes);
+}
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.RequireHttpsMetadata = true;
+        options.TokenValidationParameters = tokenValidationParameters;
+
+        if (string.IsNullOrWhiteSpace(signingKey))
+        {
+            options.Authority = issuer;
+        }
+
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context =>
+            {
+                var subjects = context.Principal?.FindAll("sub").ToArray() ?? [];
+                if (subjects.Length != 1 || string.IsNullOrWhiteSpace(subjects[0].Value))
+                {
+                    context.Fail("The access token must contain exactly one non-empty subject.");
+                }
+
+                return Task.CompletedTask;
+            }
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddLearningPersistence(builder.Configuration.GetConnectionString("PersonalLearning"));
+
 var app = builder.Build();
 
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" }))
+    .AllowAnonymous();
+
+var api = app.MapGroup("/api/v1");
+api.MapGet("/me", (ICurrentUser currentUser) =>
+    TypedResults.Ok(new CurrentUserResponse(currentUser.Subject)));
+
 app.Run();
+
+public partial class Program
+{
+}
