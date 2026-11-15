@@ -26,7 +26,9 @@ public interface IKnowledgeRepository
         CancellationToken cancellationToken);
 
     Task SaveExtractionAsync(
-        LearningSource source,
+        Guid sourceId,
+        string userId,
+        Guid attemptId,
         IReadOnlyList<KnowledgeConcept> concepts,
         IReadOnlyList<KnowledgeRelationship> relationships,
         CancellationToken cancellationToken);

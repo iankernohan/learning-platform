@@ -14,10 +14,18 @@ public interface ILearningSourceRepository
     Task<LearningSource?> TryStartProcessingAsync(
         Guid sourceId,
         string userId,
+        Guid attemptId,
         DateTimeOffset now,
+        TimeSpan leaseDuration,
         CancellationToken cancellationToken);
 
-    Task SaveAsync(LearningSource learningSource, CancellationToken cancellationToken);
+    Task FailProcessingAsync(
+        Guid sourceId,
+        string userId,
+        Guid attemptId,
+        string errorCode,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
 
     Task<LearningSourcePage> ListByUserAsync(
         string userId,

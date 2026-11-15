@@ -55,7 +55,7 @@ public sealed class KnowledgeApiTests
         Assert.All(
             concepts,
             concept => Assert.Equal(sourceId, concept.GetProperty("sourceId").GetGuid()));
-        Assert.Equal("Accepted", network.GetProperty("reviewStatus").GetString());
+        Assert.Equal("NeedsReview", network.GetProperty("reviewStatus").GetString());
         Assert.Equal("NeedsReview", backprop.GetProperty("reviewStatus").GetString());
 
         var conceptId = backprop.GetProperty("id").GetGuid();
@@ -67,6 +67,9 @@ public sealed class KnowledgeApiTests
             $"/api/v1/knowledge/concepts/{conceptId}",
             JsonContent("name", "Backpropagation (corrected)", "definition", "Corrected definition."));
         using var acceptResponse = await owner.PostAsync($"/api/v1/knowledge/concepts/{conceptId}/accept", null);
+        using var acceptNetworkResponse = await owner.PostAsync(
+            $"/api/v1/knowledge/concepts/{network.GetProperty("id").GetGuid()}/accept",
+            null);
         using var clarifyResponse = await owner.PostAsync(
             $"/api/v1/knowledge/relationships/{relationshipId}/clarify",
             JsonContent("note", "Please clarify this relationship."));
@@ -79,6 +82,7 @@ public sealed class KnowledgeApiTests
 
         Assert.Equal(HttpStatusCode.NoContent, correctionResponse.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, acceptResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, acceptNetworkResponse.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, clarifyResponse.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, relationshipCorrectionResponse.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, rejectResponse.StatusCode);
@@ -90,7 +94,7 @@ public sealed class KnowledgeApiTests
             .GetProperty("reviewStatus").GetString());
         Assert.Equal("Rejected", FindById(knowledge.RootElement.GetProperty("relationships"), relationshipId)
             .GetProperty("reviewStatus").GetString());
-        Assert.Equal(5, knowledge.RootElement.GetProperty("reviewHistory").GetArrayLength());
+        Assert.Equal(6, knowledge.RootElement.GetProperty("reviewHistory").GetArrayLength());
         Assert.All(
             knowledge.RootElement.GetProperty("reviewHistory").EnumerateArray(),
             reviewEvent => Assert.Equal("owner", reviewEvent.GetProperty("userId").GetString()));
@@ -119,6 +123,56 @@ public sealed class KnowledgeApiTests
         Assert.Equal(HttpStatusCode.NotFound, otherConceptCorrection.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, otherRelationshipReview.StatusCode);
         Assert.Equal(1, factory.Processor.CallCount);
+    }
+
+    [PostgresFact]
+    public async Task ExpiredLeaseCanBeReclaimedAndFencesTheStaleProcessorAttempt()
+    {
+        await using var factory = new KnowledgeApiFactory(blockFirstCall: true);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+        using var createResponse = await owner.PostAsync("/api/v1/sources", JsonContent("originalText", OriginalText));
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sourceId = created.RootElement.GetProperty("id").GetGuid();
+
+        var staleAttempt = owner.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        await factory.Processor.FirstCallStarted;
+        using var inProgressResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        Assert.Equal(HttpStatusCode.Conflict, inProgressResponse.StatusCode);
+        Assert.Equal(1, factory.Processor.CallCount);
+
+        await factory.ExpireProcessingLeaseAsync(sourceId);
+        using var reclaimedResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        factory.Processor.ReleaseFirstCall();
+        using var staleResponse = await staleAttempt;
+
+        Assert.Equal(HttpStatusCode.OK, reclaimedResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, staleResponse.StatusCode);
+        Assert.Equal(2, factory.Processor.CallCount);
+
+        using var knowledgeResponse = await owner.GetAsync($"/api/v1/sources/{sourceId}/knowledge");
+        using var knowledge = JsonDocument.Parse(await knowledgeResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, knowledgeResponse.StatusCode);
+        Assert.Equal(2, knowledge.RootElement.GetProperty("concepts").GetArrayLength());
+        Assert.Equal(1, knowledge.RootElement.GetProperty("relationships").GetArrayLength());
+
+        using var sourcesResponse = await owner.GetAsync("/api/v1/sources");
+        using var sources = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync());
+        var persistedSource = sources.RootElement.GetProperty("items")[0];
+        Assert.Equal("Completed", persistedSource.GetProperty("processingStatus").GetString());
+        Assert.Equal(2, persistedSource.GetProperty("processingAttemptCount").GetInt32());
+
+        using var legacyCreateResponse = await owner.PostAsync(
+            "/api/v1/sources",
+            JsonContent("originalText", OriginalText));
+        using var legacyCreated = JsonDocument.Parse(await legacyCreateResponse.Content.ReadAsStringAsync());
+        var legacySourceId = legacyCreated.RootElement.GetProperty("id").GetGuid();
+        await factory.MarkLegacyProcessingWithoutLeaseAsync(legacySourceId);
+        using var legacyRecoveryResponse = await owner.PostAsync(
+            $"/api/v1/sources/{legacySourceId}/process",
+            null);
+        Assert.Equal(HttpStatusCode.OK, legacyRecoveryResponse.StatusCode);
+        Assert.Equal(3, factory.Processor.CallCount);
     }
 
     [PostgresFact]
@@ -170,7 +224,9 @@ public sealed class KnowledgeApiTests
         return new StringContent(content, Encoding.UTF8, "application/json");
     }
 
-    private sealed class KnowledgeApiFactory(bool invalidOutput = false) : WebApplicationFactory<Program>, IAsyncDisposable
+    private sealed class KnowledgeApiFactory(
+        bool invalidOutput = false,
+        bool blockFirstCall = false) : WebApplicationFactory<Program>, IAsyncDisposable
     {
         private const string Issuer = "https://knowledge.example.test/auth/v1";
         private const string Audience = "authenticated";
@@ -179,7 +235,7 @@ public sealed class KnowledgeApiTests
             Environment.GetEnvironmentVariable("ConnectionStrings__PersonalLearning")!;
         private string? _testConnectionString;
         private string? _schema;
-        private readonly FakeKnowledgeProcessor _processor = new(invalidOutput);
+        private readonly FakeKnowledgeProcessor _processor = new(invalidOutput, blockFirstCall);
 
         public FakeKnowledgeProcessor Processor => _processor;
 
@@ -222,6 +278,35 @@ public sealed class KnowledgeApiTests
             return new JwtSecurityTokenHandler().WriteToken(token);
         }
 
+        public async Task ExpireProcessingLeaseAsync(Guid sourceId)
+        {
+            await using var connection = new NpgsqlConnection(_testConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE learning_sources
+                SET "ProcessingLeaseExpiresAt" = @leaseExpiry
+                WHERE "Id" = @sourceId
+                """;
+            command.Parameters.AddWithValue("leaseExpiry", DateTimeOffset.UtcNow.AddMinutes(-1));
+            command.Parameters.AddWithValue("sourceId", sourceId);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync());
+        }
+
+        public async Task MarkLegacyProcessingWithoutLeaseAsync(Guid sourceId)
+        {
+            await using var connection = new NpgsqlConnection(_testConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE learning_sources
+                SET "ProcessingStatus" = 'Processing'
+                WHERE "Id" = @sourceId
+                """;
+            command.Parameters.AddWithValue("sourceId", sourceId);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync());
+        }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseSetting("Authentication:Issuer", Issuer);
@@ -251,17 +336,37 @@ public sealed class KnowledgeApiTests
         }
     }
 
-    private sealed class FakeKnowledgeProcessor(bool invalidOutput) : IKnowledgeProcessor
+    private sealed class FakeKnowledgeProcessor(bool invalidOutput, bool blockFirstCall) : IKnowledgeProcessor
     {
         private int _callCount;
+        private readonly TaskCompletionSource _firstCallStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseFirstCall = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int CallCount => _callCount;
+
+        public Task FirstCallStarted => _firstCallStarted.Task;
+
+        public void ReleaseFirstCall() => _releaseFirstCall.TrySetResult();
 
         public Task<KnowledgeExtractionContract> ExtractAsync(
             KnowledgeExtractionRequest request,
             CancellationToken cancellationToken)
         {
-            Interlocked.Increment(ref _callCount);
+            var callCount = Interlocked.Increment(ref _callCount);
+            return ExtractCoreAsync(request, cancellationToken, callCount);
+        }
+
+        private async Task<KnowledgeExtractionContract> ExtractCoreAsync(
+            KnowledgeExtractionRequest request,
+            CancellationToken cancellationToken,
+            int callCount)
+        {
+            if (blockFirstCall && callCount == 1)
+            {
+                _firstCallStarted.TrySetResult();
+                await _releaseFirstCall.Task.WaitAsync(cancellationToken);
+            }
+
             var relationship = new ExtractedRelationship(
                 invalidOutput ? "missing" : "network",
                 "backprop",
@@ -269,7 +374,7 @@ public sealed class KnowledgeApiTests
                 "Backpropagation adjusts weights.",
                 0.8,
                 []);
-            return Task.FromResult(new KnowledgeExtractionContract(
+            return new KnowledgeExtractionContract(
                 KnowledgeExtractionVersions.Current,
                 [
                     new ExtractedConcept(
@@ -289,7 +394,7 @@ public sealed class KnowledgeApiTests
                         0.4,
                         [KnowledgeReviewFlag.Ambiguous])
                 ],
-                [relationship]));
+                [relationship]);
         }
     }
 }

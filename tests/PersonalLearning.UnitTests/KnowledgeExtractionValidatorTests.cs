@@ -43,15 +43,66 @@ public sealed class KnowledgeExtractionValidatorTests
     }
 
     [Fact]
+    public void HighConfidenceConceptWithUnrelatedVerbatimEvidenceStillRequiresReview()
+    {
+        const string sourceText = "The sky appears blue because shorter wavelengths scatter more.";
+        var concept = new KnowledgeConcept(
+            "user-1",
+            Guid.NewGuid(),
+            "The sky is green",
+            "The sky is green because plants reflect light.",
+            null,
+            "The sky appears blue",
+            0.99,
+            [],
+            DateTimeOffset.UtcNow);
+
+        new KnowledgeExtractionValidator().Validate(
+            new KnowledgeExtractionContract(
+                KnowledgeExtractionVersions.Current,
+                [
+                    new ExtractedConcept(
+                        "sky",
+                        concept.Name,
+                        concept.Definition,
+                        null,
+                        concept.Evidence,
+                        concept.Confidence,
+                        [])
+                ],
+                []),
+            sourceText);
+
+        Assert.Equal(KnowledgeReviewStatus.NeedsReview, concept.ReviewStatus);
+    }
+
+    [Fact]
+    public void HighConfidenceRelationshipWithoutFlagsStillRequiresReview()
+    {
+        var relationship = new KnowledgeRelationship(
+            "user-1",
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            KnowledgeRelationshipType.Uses,
+            "Source evidence",
+            1,
+            [],
+            DateTimeOffset.UtcNow);
+
+        Assert.Equal(KnowledgeReviewStatus.NeedsReview, relationship.ReviewStatus);
+    }
+
+    [Fact]
     public void SourceProcessingCanFailAndRetryWithoutChangingOriginalText()
     {
         const string originalText = "Preserve these exact notes.";
         var source = new LearningSource("user-1", originalText);
         var now = DateTimeOffset.UtcNow;
 
-        source.StartProcessing(now);
-        source.FailProcessing("processor_unavailable", now);
-        source.StartProcessing(now.AddMinutes(1));
+        source.StartProcessing(Guid.NewGuid(), now, now.AddMinutes(5));
+        source.FailProcessing(source.ProcessingAttemptId!.Value, "processor_unavailable", now);
+        source.StartProcessing(Guid.NewGuid(), now.AddMinutes(1), now.AddMinutes(6));
 
         Assert.Equal(originalText, source.OriginalContent);
         Assert.Equal(KnowledgeProcessingStatus.Processing, source.ProcessingStatus);

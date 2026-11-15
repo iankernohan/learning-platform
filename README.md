@@ -86,7 +86,11 @@ ownership on the server.
 The API currently registers an unavailable processor by default. No hosted
 provider has been approved, so processing does not send source material outside
 the application; provider integration must wait for an explicit owner decision
-on data handling and cost. Automated tests inject a deterministic fake processor.
+on data handling and cost. Processing claims expire after five minutes and can
+be reclaimed on a later request; attempt IDs prevent expired workers from
+persisting results after a newer claim. Extracted concepts and relationships
+always require explicit owner review regardless of processor confidence.
+Automated tests inject a deterministic fake processor.
 
 ## Checks
 

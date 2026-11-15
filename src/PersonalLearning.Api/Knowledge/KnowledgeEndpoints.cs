@@ -95,6 +95,12 @@ public static class KnowledgeEndpoints
                 "Knowledge processing is already in progress.",
                 statusCode: StatusCodes.Status409Conflict);
         }
+        catch (KnowledgeProcessingLeaseLostException)
+        {
+            return TypedResults.Problem(
+                "The knowledge processing attempt was superseded; retry the request.",
+                statusCode: StatusCodes.Status409Conflict);
+        }
         catch (KnowledgeProcessingFailedException)
         {
             return TypedResults.Problem(

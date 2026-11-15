@@ -55,7 +55,9 @@ public sealed class KnowledgeRepository(LearningDbContext dbContext) : IKnowledg
     }
 
     public async Task SaveExtractionAsync(
-        LearningSource source,
+        Guid sourceId,
+        string userId,
+        Guid attemptId,
         IReadOnlyList<KnowledgeConcept> concepts,
         IReadOnlyList<KnowledgeRelationship> relationships,
         CancellationToken cancellationToken)
@@ -63,11 +65,26 @@ public sealed class KnowledgeRepository(LearningDbContext dbContext) : IKnowledg
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            var sourceEntry = dbContext.Entry(source);
-            sourceEntry.Property(value => value.ProcessingStatus).IsModified = true;
-            sourceEntry.Property(value => value.ProcessingAttemptCount).IsModified = true;
-            sourceEntry.Property(value => value.LastProcessingAttemptAt).IsModified = true;
-            sourceEntry.Property(value => value.ProcessingErrorCode).IsModified = true;
+            var completedAt = DateTimeOffset.UtcNow;
+            var updatedCount = await dbContext.LearningSources
+                .Where(source =>
+                    source.Id == sourceId &&
+                    source.UserId == userId &&
+                    source.ProcessingStatus == KnowledgeProcessingStatus.Processing &&
+                    source.ProcessingAttemptId == attemptId)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(source => source.ProcessingStatus, KnowledgeProcessingStatus.Completed)
+                        .SetProperty(source => source.LastProcessingAttemptAt, completedAt)
+                        .SetProperty(source => source.ProcessingAttemptId, (Guid?)null)
+                        .SetProperty(source => source.ProcessingLeaseExpiresAt, (DateTimeOffset?)null)
+                        .SetProperty(source => source.ProcessingErrorCode, (string?)null),
+                    cancellationToken);
+            if (updatedCount == 0)
+            {
+                throw new KnowledgeProcessingLeaseLostException();
+            }
+
             await dbContext.KnowledgeConcepts.AddRangeAsync(concepts, cancellationToken);
             await dbContext.KnowledgeRelationships.AddRangeAsync(relationships, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);

@@ -43,9 +43,7 @@ public sealed class KnowledgeConcept
         Evidence = evidence;
         Confidence = confidence;
         ReviewFlags = reviewFlags.Distinct().ToArray();
-        ReviewStatus = ReviewFlags.Length == 0 && confidence >= 0.85
-            ? KnowledgeReviewStatus.Accepted
-            : KnowledgeReviewStatus.NeedsReview;
+        ReviewStatus = KnowledgeReviewStatus.NeedsReview;
         CreatedAt = createdAt;
         UpdatedAt = createdAt;
     }

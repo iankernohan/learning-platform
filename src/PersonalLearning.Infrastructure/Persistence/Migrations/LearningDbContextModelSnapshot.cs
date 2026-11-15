@@ -211,9 +211,15 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.Property<int>("ProcessingAttemptCount")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("ProcessingAttemptId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("ProcessingErrorCode")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("ProcessingLeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ProcessingStatus")
                         .IsRequired()

@@ -53,26 +53,51 @@ public sealed class LearningSource
 
     public string? ProcessingErrorCode { get; private set; }
 
-    public void StartProcessing(DateTimeOffset now)
+    public Guid? ProcessingAttemptId { get; private set; }
+
+    public DateTimeOffset? ProcessingLeaseExpiresAt { get; private set; }
+
+    public void StartProcessing(Guid attemptId, DateTimeOffset now, DateTimeOffset leaseExpiresAt)
     {
+        if (attemptId == Guid.Empty)
+        {
+            throw new ArgumentException("A processing attempt ID is required.", nameof(attemptId));
+        }
+
         ProcessingStatus = KnowledgeProcessingStatus.Processing;
         ProcessingAttemptCount++;
         LastProcessingAttemptAt = now;
+        ProcessingAttemptId = attemptId;
+        ProcessingLeaseExpiresAt = leaseExpiresAt;
         ProcessingErrorCode = null;
     }
 
-    public void CompleteProcessing(DateTimeOffset now)
+    public void CompleteProcessing(Guid attemptId, DateTimeOffset now)
     {
+        EnsureCurrentAttempt(attemptId);
         ProcessingStatus = KnowledgeProcessingStatus.Completed;
         LastProcessingAttemptAt = now;
+        ProcessingAttemptId = null;
+        ProcessingLeaseExpiresAt = null;
         ProcessingErrorCode = null;
     }
 
-    public void FailProcessing(string errorCode, DateTimeOffset now)
+    public void FailProcessing(Guid attemptId, string errorCode, DateTimeOffset now)
     {
+        EnsureCurrentAttempt(attemptId);
         ArgumentException.ThrowIfNullOrWhiteSpace(errorCode);
         ProcessingStatus = KnowledgeProcessingStatus.Failed;
         LastProcessingAttemptAt = now;
+        ProcessingAttemptId = null;
+        ProcessingLeaseExpiresAt = null;
         ProcessingErrorCode = errorCode;
+    }
+
+    private void EnsureCurrentAttempt(Guid attemptId)
+    {
+        if (ProcessingAttemptId != attemptId)
+        {
+            throw new InvalidOperationException("The processing attempt is no longer current.");
+        }
     }
 }

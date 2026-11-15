@@ -12,6 +12,8 @@ public sealed class KnowledgeProcessingService(
     IKnowledgeProcessor processor,
     KnowledgeExtractionValidator validator)
 {
+    private static readonly TimeSpan ProcessingLeaseDuration = TimeSpan.FromMinutes(5);
+
     public async Task<KnowledgeGraph?> GetBySourceAsync(Guid sourceId, CancellationToken cancellationToken)
     {
         var source = await sourceRepository.FindByIdAndUserAsync(
@@ -39,15 +41,13 @@ public sealed class KnowledgeProcessingService(
             return await knowledgeRepository.GetBySourceAndUserAsync(sourceId, currentUser.Subject, cancellationToken);
         }
 
-        if (source.ProcessingStatus == KnowledgeProcessingStatus.Processing)
-        {
-            throw new KnowledgeProcessingInProgressException();
-        }
-
+        var attemptId = Guid.NewGuid();
         source = await sourceRepository.TryStartProcessingAsync(
             source.Id,
             currentUser.Subject,
+            attemptId,
             DateTimeOffset.UtcNow,
+            ProcessingLeaseDuration,
             cancellationToken) ?? throw new KnowledgeProcessingInProgressException();
 
         KnowledgeConcept[] concepts;
@@ -89,12 +89,12 @@ public sealed class KnowledgeProcessingService(
         }
         catch (KnowledgeExtractionValidationException)
         {
-            await FailAsync(source, "invalid_extraction");
+            await FailAsync(source.Id, attemptId, "invalid_extraction");
             throw;
         }
         catch (KnowledgeProcessorUnavailableException)
         {
-            await FailAsync(source, "processor_unavailable");
+            await FailAsync(source.Id, attemptId, "processor_unavailable");
             throw;
         }
         catch (KnowledgeProcessingInProgressException)
@@ -103,28 +103,37 @@ public sealed class KnowledgeProcessingService(
         }
         catch (OperationCanceledException)
         {
-            await FailAsync(source, "processing_cancelled");
+            await FailAsync(source.Id, attemptId, "processing_cancelled");
             throw;
         }
         catch (Exception)
         {
-            await FailAsync(source, "processing_failed");
+            await FailAsync(source.Id, attemptId, "processing_failed");
             throw new KnowledgeProcessingFailedException();
         }
 
-        source.CompleteProcessing(DateTimeOffset.UtcNow);
         try
         {
-            await knowledgeRepository.SaveExtractionAsync(source, concepts, relationships, cancellationToken);
+            await knowledgeRepository.SaveExtractionAsync(
+                source.Id,
+                currentUser.Subject,
+                attemptId,
+                concepts,
+                relationships,
+                cancellationToken);
+        }
+        catch (KnowledgeProcessingLeaseLostException)
+        {
+            throw;
         }
         catch (OperationCanceledException)
         {
-            await FailAsync(source, "processing_cancelled");
+            await FailAsync(source.Id, attemptId, "processing_cancelled");
             throw;
         }
         catch (Exception)
         {
-            await FailAsync(source, "persistence_failed");
+            await FailAsync(source.Id, attemptId, "persistence_failed");
             throw new KnowledgeProcessingFailedException();
         }
 
@@ -134,10 +143,15 @@ public sealed class KnowledgeProcessingService(
             []);
     }
 
-    private async Task FailAsync(LearningSource source, string errorCode)
+    private Task FailAsync(Guid sourceId, Guid attemptId, string errorCode)
     {
-        source.FailProcessing(errorCode, DateTimeOffset.UtcNow);
-        await sourceRepository.SaveAsync(source, CancellationToken.None);
+        return sourceRepository.FailProcessingAsync(
+            sourceId,
+            currentUser.Subject,
+            attemptId,
+            errorCode,
+            DateTimeOffset.UtcNow,
+            CancellationToken.None);
     }
 }
 
@@ -153,6 +167,14 @@ public sealed class KnowledgeProcessingFailedException : Exception
 {
     public KnowledgeProcessingFailedException()
         : base("Knowledge processing failed.")
+    {
+    }
+}
+
+public sealed class KnowledgeProcessingLeaseLostException : Exception
+{
+    public KnowledgeProcessingLeaseLostException()
+        : base("The knowledge processing lease is no longer current.")
     {
     }
 }

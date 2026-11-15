@@ -25,7 +25,9 @@ public sealed class LearningSourceRepository(LearningDbContext dbContext) : ILea
     public async Task<LearningSource?> TryStartProcessingAsync(
         Guid sourceId,
         string userId,
+        Guid attemptId,
         DateTimeOffset now,
+        TimeSpan leaseDuration,
         CancellationToken cancellationToken)
     {
         var updatedCount = await dbContext.LearningSources
@@ -33,12 +35,16 @@ public sealed class LearningSourceRepository(LearningDbContext dbContext) : ILea
                 source.Id == sourceId &&
                 source.UserId == userId &&
                 source.ProcessingStatus != KnowledgeProcessingStatus.Completed &&
-                source.ProcessingStatus != KnowledgeProcessingStatus.Processing)
+                (source.ProcessingStatus != KnowledgeProcessingStatus.Processing ||
+                 source.ProcessingLeaseExpiresAt == null ||
+                 source.ProcessingLeaseExpiresAt <= now))
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(source => source.ProcessingStatus, KnowledgeProcessingStatus.Processing)
                     .SetProperty(source => source.ProcessingAttemptCount, source => source.ProcessingAttemptCount + 1)
                     .SetProperty(source => source.LastProcessingAttemptAt, now)
+                    .SetProperty(source => source.ProcessingAttemptId, attemptId)
+                    .SetProperty(source => source.ProcessingLeaseExpiresAt, now + leaseDuration)
                     .SetProperty(source => source.ProcessingErrorCode, (string?)null),
                 cancellationToken);
         if (updatedCount == 0)
@@ -53,16 +59,28 @@ public sealed class LearningSourceRepository(LearningDbContext dbContext) : ILea
         return source;
     }
 
-    public Task SaveAsync(LearningSource learningSource, CancellationToken cancellationToken)
+    public async Task FailProcessingAsync(
+        Guid sourceId,
+        string userId,
+        Guid attemptId,
+        string errorCode,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
-        var entry = dbContext.Entry(learningSource);
-        if (entry.State == EntityState.Detached)
-        {
-            dbContext.LearningSources.Attach(learningSource);
-        }
-
-        MarkProcessingPropertiesModified(learningSource);
-        return dbContext.SaveChangesAsync(cancellationToken);
+        await dbContext.LearningSources
+            .Where(source =>
+                source.Id == sourceId &&
+                source.UserId == userId &&
+                source.ProcessingStatus == KnowledgeProcessingStatus.Processing &&
+                source.ProcessingAttemptId == attemptId)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(source => source.ProcessingStatus, KnowledgeProcessingStatus.Failed)
+                    .SetProperty(source => source.LastProcessingAttemptAt, now)
+                    .SetProperty(source => source.ProcessingAttemptId, (Guid?)null)
+                    .SetProperty(source => source.ProcessingLeaseExpiresAt, (DateTimeOffset?)null)
+                    .SetProperty(source => source.ProcessingErrorCode, errorCode),
+                cancellationToken);
     }
 
     public async Task<LearningSourcePage> ListByUserAsync(
@@ -86,12 +104,4 @@ public sealed class LearningSourceRepository(LearningDbContext dbContext) : ILea
         return new LearningSourcePage(items, offset, limit, totalCount);
     }
 
-    private void MarkProcessingPropertiesModified(LearningSource source)
-    {
-        var entry = dbContext.Entry(source);
-        entry.Property(value => value.ProcessingStatus).IsModified = true;
-        entry.Property(value => value.ProcessingAttemptCount).IsModified = true;
-        entry.Property(value => value.LastProcessingAttemptAt).IsModified = true;
-        entry.Property(value => value.ProcessingErrorCode).IsModified = true;
-    }
 }
