@@ -5,26 +5,8 @@ public sealed record RetrievalItemGenerationContract(
     IReadOnlyList<GeneratedRetrievalItem> Items);
 
 public sealed record GeneratedRetrievalItem(
-    string Prompt,
     string ExerciseType,
-    string ReferenceAnswer,
-    string EvaluationRubric,
-    IReadOnlyList<GeneratedRetrievalEvidence> Provenance,
-    IReadOnlyList<GeneratedRetrievalFieldGrounding> Grounding);
-
-public sealed record GeneratedRetrievalEvidence(Guid ConceptId, string Evidence);
-
-public enum RetrievalItemGroundedField
-{
-    Prompt,
-    ReferenceAnswer,
-    EvaluationRubric
-}
-
-public sealed record GeneratedRetrievalFieldGrounding(
-    RetrievalItemGroundedField Field,
-    Guid ConceptId,
-    string Evidence);
+    IReadOnlyList<Guid> ConceptIds);
 
 public sealed record ApprovedRetrievalConcept(
     Guid Id,
@@ -40,5 +22,5 @@ public sealed record RetrievalItemGenerationRequest(
 
 public static class RetrievalItemGenerationVersions
 {
-    public const string Current = "1.1";
+    public const string Current = "1.2";
 }

@@ -68,20 +68,26 @@ public sealed class RetrievalItemGenerationService(
         validator.Validate(contract, source.OriginalContent, approvedConcepts);
 
         var now = DateTimeOffset.UtcNow;
+        var conceptsById = approvedConcepts.ToDictionary(concept => concept.Id);
         var items = contract.Items
-            .Select((item, index) => new RetrievalItem(
-                currentUser.Subject,
-                source.Id,
-                item.Prompt,
-                Enum.Parse<RetrievalExerciseType>(item.ExerciseType, ignoreCase: false),
-                item.ReferenceAnswer,
-                item.EvaluationRubric,
-                fingerprint,
-                index,
-                item.Provenance
-                    .Select(provenance => new RetrievalItemConcept(provenance.ConceptId, provenance.Evidence))
-                    .ToArray(),
-                now))
+            .Select((item, index) =>
+            {
+                var type = Enum.Parse<RetrievalExerciseType>(item.ExerciseType, ignoreCase: false);
+                var selectedConcepts = item.ConceptIds.Select(conceptId => conceptsById[conceptId]).ToArray();
+                return new RetrievalItem(
+                    currentUser.Subject,
+                    source.Id,
+                    RetrievalItemGenerationValidator.CreatePrompt(type, selectedConcepts),
+                    type,
+                    RetrievalItemGenerationValidator.CreateReferenceAnswer(selectedConcepts),
+                    RetrievalItemGenerationValidator.CreateEvaluationRubric(type),
+                    fingerprint,
+                    index,
+                    selectedConcepts
+                        .Select(concept => new RetrievalItemConcept(concept.Id, concept.Evidence))
+                        .ToArray(),
+                    now);
+            })
             .ToArray();
 
         return await retrievalItemRepository.SaveGenerationAsync(

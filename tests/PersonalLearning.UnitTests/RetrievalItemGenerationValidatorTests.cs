@@ -1,5 +1,4 @@
 using PersonalLearning.Application.RetrievalItems;
-using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Domain.RetrievalItems;
 
 namespace PersonalLearning.UnitTests;
@@ -22,7 +21,7 @@ public sealed class RetrievalItemGenerationValidatorTests
     public void ValidateAcceptsSupportedSingleConceptExerciseTypes(string exerciseType)
     {
         new RetrievalItemGenerationValidator().Validate(
-            Contract(Item(exerciseType, Provenance(Concepts[0]))),
+            Contract(new GeneratedRetrievalItem(exerciseType, [Concepts[0].Id])),
             SourceText,
             Concepts);
     }
@@ -30,21 +29,36 @@ public sealed class RetrievalItemGenerationValidatorTests
     [Fact]
     public void ValidateAcceptsConnectionGroundedInMultipleApprovedConcepts()
     {
-        var item = Item(
+        var contract = Contract(new GeneratedRetrievalItem(
             "Connection",
-            Provenance(Concepts[0]),
-            Provenance(Concepts[1]));
+            [Concepts[0].Id, Concepts[1].Id]));
 
-        new RetrievalItemGenerationValidator().Validate(Contract(item), SourceText, Concepts);
+        new RetrievalItemGenerationValidator().Validate(contract, SourceText, Concepts);
     }
 
     [Theory]
     [MemberData(nameof(InvalidContracts))]
-    public void ValidateRejectsInvalidContractOrUngroundedContent(
-        RetrievalItemGenerationContract contract)
+    public void ValidateRejectsInvalidContractOrUngroundedReferences(
+        RetrievalItemGenerationContract contract,
+        string sourceContent,
+        IReadOnlyCollection<ApprovedRetrievalConcept> concepts)
     {
         Assert.Throws<RetrievalItemGenerationValidationException>(
-            () => new RetrievalItemGenerationValidator().Validate(contract, SourceText, Concepts));
+            () => new RetrievalItemGenerationValidator().Validate(contract, sourceContent, concepts));
+    }
+
+    [Fact]
+    public void GeneratedAnswerAndRubricAreDerivedOnlyFromApprovedKnowledge()
+    {
+        var type = RetrievalExerciseType.Recall;
+        var prompt = RetrievalItemGenerationValidator.CreatePrompt(type, [Concepts[0]]);
+        var answer = RetrievalItemGenerationValidator.CreateReferenceAnswer([Concepts[0]]);
+        var rubric = RetrievalItemGenerationValidator.CreateEvaluationRubric(type);
+
+        Assert.Equal("What is Neural network?", prompt);
+        Assert.Equal(Concepts[0].Evidence, answer);
+        Assert.DoesNotContain("not ", answer, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("not ", rubric, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -60,69 +74,65 @@ public sealed class RetrievalItemGenerationValidatorTests
 
     public static IEnumerable<object[]> InvalidContracts()
     {
-        var valid = Contract(Item("Recall", Provenance(Concepts[0])));
-        yield return [valid with { Version = "2.0" }];
-        yield return [Contract(Item("Other", Provenance(Concepts[0])))];
-        yield return [Contract(Item("0", Provenance(Concepts[0])))];
-        yield return [Contract(Item("Recall", new GeneratedRetrievalEvidence(Guid.NewGuid(), Concepts[0].Evidence)))];
-        yield return [Contract(Item("Recall", Provenance(Concepts[0]) with { Evidence = "not in source" }))];
+        var valid = Contract(new GeneratedRetrievalItem("Recall", [Concepts[0].Id]));
+        var longEvidence = new string('x', 1_000);
+        var tooLongAnswerConcepts = Enumerable.Range(0, 5)
+            .Select(index => new ApprovedRetrievalConcept(
+                Guid.NewGuid(),
+                $"Concept {index}",
+                "A definition.",
+                null,
+                longEvidence))
+            .ToArray();
+        var longSource = string.Join(' ', tooLongAnswerConcepts.Select(concept => concept.Evidence));
+
+        yield return [valid with { Version = "2.0" }, SourceText, Concepts];
+        yield return [Contract(new GeneratedRetrievalItem("Other", [Concepts[0].Id])), SourceText, Concepts];
+        yield return [Contract(new GeneratedRetrievalItem("0", [Concepts[0].Id])), SourceText, Concepts];
+        yield return [Contract(new GeneratedRetrievalItem("Recall", [Guid.NewGuid()])), SourceText, Concepts];
+        yield return [Contract(new GeneratedRetrievalItem("Recall", [])), SourceText, Concepts];
         yield return
         [
-            Contract(Item(
-                "Recall",
-                new GeneratedRetrievalEvidence(Concepts[0].Id, "Backpropagation")))
-        ];
-        yield return [Contract(Item("Recall", Provenance(Concepts[0])) with { Prompt = new string('p', 2_001) })];
-        yield return
-        [
-            Contract(Item("Recall", Provenance(Concepts[0])) with
-            {
-                ReferenceAnswer = "The moon is made of cheese."
-            })
-        ];
-        yield return
-        [
-            Contract(Item("Recall", Provenance(Concepts[0])) with
-            {
-                EvaluationRubric = "Look for an unrelated answer."
-            })
+            Contract(new GeneratedRetrievalItem("Recall", [Concepts[0].Id, Concepts[1].Id])),
+            SourceText,
+            Concepts
         ];
         yield return
         [
-            Contract(Item("Recall", Provenance(Concepts[0])) with
-            {
-                Grounding = []
-            })
+            Contract(new GeneratedRetrievalItem("Connection", [Concepts[0].Id])),
+            SourceText,
+            Concepts
         ];
-        yield return [Contract(Item("Connection", Provenance(Concepts[0])))];
         yield return
         [
             Contract(
-                Item("Recall", Provenance(Concepts[0])),
-                Item("Recall", Provenance(Concepts[0])))
+                new GeneratedRetrievalItem("Recall", [Concepts[0].Id]),
+                new GeneratedRetrievalItem("Recall", [Concepts[0].Id])),
+            SourceText,
+            Concepts
+        ];
+        yield return
+        [
+            valid,
+            SourceText,
+            new[] { Concepts[0], Concepts[0] }
+        ];
+        yield return
+        [
+            valid,
+            "different source",
+            Concepts
+        ];
+        yield return
+        [
+            Contract(new GeneratedRetrievalItem(
+                "Connection",
+                tooLongAnswerConcepts.Select(concept => concept.Id).ToArray())),
+            longSource,
+            tooLongAnswerConcepts
         ];
     }
 
     private static RetrievalItemGenerationContract Contract(params GeneratedRetrievalItem[] items) =>
         new(RetrievalItemGenerationVersions.Current, items);
-
-    private static GeneratedRetrievalItem Item(
-        string type,
-        params GeneratedRetrievalEvidence[] provenance)
-    {
-        var supportedText = string.Join(' ', provenance.Select(item => item.Evidence));
-        return new GeneratedRetrievalItem(
-            $"What does this explain: {supportedText}?",
-            type,
-            supportedText,
-            $"Award credit for explaining {supportedText}.",
-            provenance,
-            Enum.GetValues<RetrievalItemGroundedField>()
-                .SelectMany(field => provenance.Select(evidence =>
-                    new GeneratedRetrievalFieldGrounding(field, evidence.ConceptId, evidence.Evidence)))
-                .ToArray());
-    }
-
-    private static GeneratedRetrievalEvidence Provenance(ApprovedRetrievalConcept concept) =>
-        new(concept.Id, concept.Evidence);
 }

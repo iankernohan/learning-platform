@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using PersonalLearning.Domain.RetrievalItems;
 
 namespace PersonalLearning.Application.RetrievalItems;
@@ -21,121 +20,88 @@ public sealed class RetrievalItemGenerationValidator
             throw new RetrievalItemGenerationValidationException();
         }
 
+        if (approvedConcepts.Select(concept => concept.Id).Distinct().Count() != approvedConcepts.Count ||
+            approvedConcepts.Any(concept =>
+                concept.Id == Guid.Empty ||
+                !IsText(concept.Name, 200) ||
+                !IsText(concept.Definition, 4_000) ||
+                (concept.Explanation is not null && !IsText(concept.Explanation, 4_000)) ||
+                !IsText(concept.Evidence, 1_000) ||
+                !originalContent.Contains(concept.Evidence, StringComparison.Ordinal)))
+        {
+            throw new RetrievalItemGenerationValidationException();
+        }
+
         var conceptsById = approvedConcepts.ToDictionary(concept => concept.Id);
         var itemKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in contract.Items)
         {
             if (item is null ||
-                !IsText(item.Prompt, 2_000) ||
-                !IsText(item.ReferenceAnswer, 4_000) ||
-                !IsText(item.EvaluationRubric, 4_000) ||
                 !Enum.TryParse<RetrievalExerciseType>(item.ExerciseType, ignoreCase: false, out var type) ||
                 !Enum.IsDefined(type) ||
                 Enum.GetName(type) != item.ExerciseType ||
-                item.Provenance is null ||
-                item.Provenance.Count is < 1 or > 5 ||
-                (type == RetrievalExerciseType.Connection && item.Provenance.Count < 2) ||
-                item.Provenance.Any(evidence => evidence is null) ||
-                item.Provenance.Select(evidence => evidence?.ConceptId).Distinct().Count() != item.Provenance.Count ||
-                !IsGrounded(item, conceptsById, originalContent) ||
-                !itemKeys.Add(CreateItemKey(item, type)))
+                item.ConceptIds is null ||
+                item.ConceptIds.Count is < 1 or > 5 ||
+                item.ConceptIds.Distinct().Count() != item.ConceptIds.Count ||
+                item.ConceptIds.Any(conceptId => !conceptsById.ContainsKey(conceptId)) ||
+                (type == RetrievalExerciseType.Connection && item.ConceptIds.Count < 2) ||
+                (type != RetrievalExerciseType.Connection && item.ConceptIds.Count != 1) ||
+                !itemKeys.Add(CreateItemKey(type, item.ConceptIds)))
             {
                 throw new RetrievalItemGenerationValidationException();
             }
 
-        }
-    }
-
-    private static bool IsGrounded(
-        GeneratedRetrievalItem item,
-        IReadOnlyDictionary<Guid, ApprovedRetrievalConcept> conceptsById,
-        string originalContent)
-    {
-        if (item.Grounding is null ||
-            item.Grounding.Count is < 3 or > 15 ||
-            item.Grounding.Any(grounding => grounding is null || !Enum.IsDefined(grounding.Field)) ||
-            item.Provenance.Any(provenance => !IsValidEvidence(provenance, conceptsById, originalContent)))
-        {
-            return false;
-        }
-
-        foreach (var field in Enum.GetValues<RetrievalItemGroundedField>())
-        {
-            var fieldContent = GetFieldContent(item, field);
-            var fieldGrounding = item.Grounding.Where(grounding => grounding.Field == field).ToArray();
-            if (fieldGrounding.Length == 0 ||
-                fieldGrounding.Select(grounding => grounding.ConceptId).Distinct().Count() != fieldGrounding.Length ||
-                fieldGrounding.Any(grounding =>
-                    !item.Provenance.Any(provenance => provenance.ConceptId == grounding.ConceptId) ||
-                    !conceptsById.TryGetValue(grounding.ConceptId, out var concept) ||
-                    !IsValidEvidence(
-                        new GeneratedRetrievalEvidence(grounding.ConceptId, grounding.Evidence),
-                        conceptsById,
-                        originalContent) ||
-                    !HasConceptAnchor(fieldContent, concept, grounding.Evidence)))
+            var selectedConcepts = item.ConceptIds.Select(conceptId => conceptsById[conceptId]).ToArray();
+            if (!IsValidGeneratedContent(type, selectedConcepts))
             {
-                return false;
+                throw new RetrievalItemGenerationValidationException();
             }
         }
-
-        return item.Grounding
-            .Select(grounding => grounding.Field)
-            .Distinct()
-            .Count() == Enum.GetValues<RetrievalItemGroundedField>().Length;
     }
 
-    private static bool IsValidEvidence(
-        GeneratedRetrievalEvidence? provenance,
-        IReadOnlyDictionary<Guid, ApprovedRetrievalConcept> conceptsById,
-        string originalContent) =>
-        provenance is not null &&
-        conceptsById.TryGetValue(provenance.ConceptId, out var concept) &&
-        IsText(provenance.Evidence, 1_000) &&
-        originalContent.Contains(provenance.Evidence, StringComparison.Ordinal) &&
-        (concept.Evidence.Contains(provenance.Evidence, StringComparison.Ordinal) ||
-         provenance.Evidence.Contains(concept.Evidence, StringComparison.Ordinal));
-
-    private static bool HasConceptAnchor(
-        string fieldContent,
-        ApprovedRetrievalConcept concept,
-        string evidence)
+    public static string CreatePrompt(RetrievalExerciseType type, IReadOnlyList<ApprovedRetrievalConcept> concepts)
     {
-        var fieldTokens = GetTokens(fieldContent);
-        var supportingTokens = GetTokens($"{concept.Name} {concept.Definition} {concept.Explanation} {evidence}");
-        return supportingTokens.Any(fieldTokens.Contains);
+        var names = string.Join(", ", concepts.Select(concept => concept.Name));
+        return type switch
+        {
+            RetrievalExerciseType.Recall => $"What is {names}?",
+            RetrievalExerciseType.Explanation => $"Explain {names} in your own words.",
+            RetrievalExerciseType.Application => $"What application of {names} is described by the approved knowledge?",
+            RetrievalExerciseType.Connection =>
+                $"Can {names} be connected based on the approved knowledge? If not, explain what is missing.",
+            _ => throw new ArgumentOutOfRangeException(nameof(type))
+        };
     }
 
-    private static HashSet<string> GetTokens(string text) =>
-        Regex.Matches(text, @"[\p{L}\p{N}]+")
-            .Select(match => match.Value)
-            .Where(token => token.Length >= 2 && !StopWords.Contains(token))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    public static string CreateReferenceAnswer(IReadOnlyList<ApprovedRetrievalConcept> concepts) =>
+        string.Join(Environment.NewLine, concepts.Select(concept => concept.Evidence));
 
-    private static string GetFieldContent(GeneratedRetrievalItem item, RetrievalItemGroundedField field) =>
-        field switch
+    public static string CreateEvaluationRubric(RetrievalExerciseType type) =>
+        type switch
         {
-            RetrievalItemGroundedField.Prompt => item.Prompt,
-            RetrievalItemGroundedField.ReferenceAnswer => item.ReferenceAnswer,
-            RetrievalItemGroundedField.EvaluationRubric => item.EvaluationRubric,
-            _ => string.Empty
+            RetrievalExerciseType.Recall => "Award credit when the answer accurately states the approved definition.",
+            RetrievalExerciseType.Explanation => "Award credit when the answer accurately explains the approved concept.",
+            RetrievalExerciseType.Application => "Award credit when the application is consistent with the approved concept.",
+            RetrievalExerciseType.Connection =>
+                "Award credit only for a connection supported by all linked approved concepts; noting no supported connection is valid.",
+            _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 
-    private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
+    private static bool IsValidGeneratedContent(
+        RetrievalExerciseType type,
+        IReadOnlyList<ApprovedRetrievalConcept> concepts)
     {
-        "a", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by", "can", "could",
-        "did", "do", "does", "for", "from", "had", "has", "have", "he", "her", "here", "him",
-        "his", "how", "i", "if", "in", "into", "is", "it", "its", "may", "might", "more", "most",
-        "no", "not", "of", "on", "or", "our", "out", "shall", "she", "should", "so", "than",
-        "that", "the", "their", "them", "then", "there", "these", "they", "this", "those", "through",
-        "to", "too", "under", "up", "us", "was", "we", "were", "what", "when", "where", "which",
-        "while", "who", "whom", "why", "will", "with", "would", "you", "your"
-    };
+        var prompt = CreatePrompt(type, concepts);
+        var answer = CreateReferenceAnswer(concepts);
+        var rubric = CreateEvaluationRubric(type);
+        return IsText(prompt, 2_000) && IsText(answer, 4_000) && IsText(rubric, 4_000);
+    }
 
     private static bool IsText(string? value, int maximumLength) =>
         !string.IsNullOrWhiteSpace(value) && value.Length <= maximumLength;
 
-    private static string CreateItemKey(GeneratedRetrievalItem item, RetrievalExerciseType type) =>
-        $"{type}\0{item.Prompt.Trim()}\0{string.Join(',', item.Provenance.Select(item => item.ConceptId).Order())}";
+    private static string CreateItemKey(RetrievalExerciseType type, IReadOnlyList<Guid> conceptIds) =>
+        $"{type}\0{string.Join(',', conceptIds.Order())}";
 }
 
 public sealed class RetrievalItemGenerationValidationException : Exception

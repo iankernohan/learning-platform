@@ -257,6 +257,11 @@ public sealed class KnowledgeApiTests
         Assert.Equal(sourceId, firstItem.GetProperty("sourceId").GetGuid());
         Assert.Equal("Recall", firstItem.GetProperty("exerciseType").GetString());
         Assert.True(firstItem.GetProperty("isActive").GetBoolean());
+        Assert.Equal("What is Neural network?", firstItem.GetProperty("prompt").GetString());
+        Assert.Equal(
+            "A neural network is a model that learns patterns.",
+            firstItem.GetProperty("referenceAnswer").GetString());
+        Assert.Contains("approved definition", firstItem.GetProperty("evaluationRubric").GetString());
         Assert.Equal(
             acceptedConceptId,
             firstItem.GetProperty("concepts")[0].GetProperty("conceptId").GetGuid());
@@ -529,19 +534,8 @@ public sealed class KnowledgeApiTests
                 RetrievalItemGenerationVersions.Current,
                 [
                     new GeneratedRetrievalItem(
-                        $"What does this concept describe: {concept.Evidence}?",
                         "Recall",
-                        concept.Evidence,
-                        $"Identify the main idea in {concept.Evidence}.",
-                        [new GeneratedRetrievalEvidence(
-                            concept.Id,
-                            invalidOutput ? "not source evidence" : concept.Evidence)],
-                        Enum.GetValues<RetrievalItemGroundedField>()
-                            .Select(field => new GeneratedRetrievalFieldGrounding(
-                                field,
-                                concept.Id,
-                                invalidOutput ? "not source evidence" : concept.Evidence))
-                            .ToArray())
+                        [invalidOutput ? Guid.NewGuid() : concept.Id])
                 ]));
         }
     }

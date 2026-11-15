@@ -25,8 +25,15 @@ public sealed class RetrievalItemGenerationServiceTests
         var result = await service.GenerateAsync(source.Id, CancellationToken.None);
 
         Assert.NotNull(result);
+        var generatedItem = Assert.Single(result);
         Assert.Single(generator.Requests);
         Assert.Equal([accepted.Id], generator.Requests[0].Concepts.Select(concept => concept.Id));
+        Assert.Equal("What is Neural network?", generatedItem.Prompt);
+        Assert.Equal(accepted.Evidence, generatedItem.ReferenceAnswer);
+        Assert.Equal(
+            "Award credit when the answer accurately states the approved definition.",
+            generatedItem.EvaluationRubric);
+        Assert.DoesNotContain("not ", generatedItem.ReferenceAnswer, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(SourceText, source.OriginalContent);
     }
 
@@ -145,18 +152,7 @@ public sealed class RetrievalItemGenerationServiceTests
             return Task.FromResult(new RetrievalItemGenerationContract(
                 RetrievalItemGenerationVersions.Current,
                 [
-                    new GeneratedRetrievalItem(
-                        $"What does this explain: {concept.Evidence}?",
-                        "Recall",
-                        concept.Evidence,
-                        $"Award credit for explaining {concept.Evidence}.",
-                        [new GeneratedRetrievalEvidence(concept.Id, concept.Evidence)],
-                        Enum.GetValues<RetrievalItemGroundedField>()
-                            .Select(field => new GeneratedRetrievalFieldGrounding(
-                                field,
-                                concept.Id,
-                                concept.Evidence))
-                            .ToArray())
+                    new GeneratedRetrievalItem("Recall", [concept.Id])
                 ]));
         }
     }
