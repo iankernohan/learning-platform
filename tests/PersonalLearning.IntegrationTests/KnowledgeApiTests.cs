@@ -19,6 +19,7 @@ using PersonalLearning.Infrastructure.Persistence;
 
 namespace PersonalLearning.IntegrationTests;
 
+[Collection(IntegrationTestCollections.Name)]
 public sealed class KnowledgeApiTests
 {
     private const string OriginalText = "Neural networks learn patterns. Backpropagation adjusts weights.";

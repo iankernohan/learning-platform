@@ -15,6 +15,7 @@ using PersonalLearning.Infrastructure.Persistence;
 
 namespace PersonalLearning.IntegrationTests;
 
+[Collection(IntegrationTestCollections.Name)]
 public sealed class LearningSourcesApiTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
