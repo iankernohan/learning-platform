@@ -16,6 +16,10 @@ public sealed class KnowledgeReviewEventConfiguration : IEntityTypeConfiguration
         builder.HasKey(reviewEvent => reviewEvent.Id);
         builder.Property(reviewEvent => reviewEvent.UserId).IsRequired();
         builder.Property(reviewEvent => reviewEvent.Action).HasConversion<string>().IsRequired();
+        builder.Property(reviewEvent => reviewEvent.Actor)
+            .HasConversion<string>()
+            .IsRequired()
+            .HasDefaultValue(KnowledgeReviewActor.User);
         builder.Property(reviewEvent => reviewEvent.OldValue).IsRequired();
         builder.Property(reviewEvent => reviewEvent.NewValue).IsRequired();
         builder.HasOne<PersonalLearning.Domain.LearningSources.LearningSource>()

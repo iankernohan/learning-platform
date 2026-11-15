@@ -88,9 +88,15 @@ provider has been approved, so processing does not send source material outside
 the application; provider integration must wait for an explicit owner decision
 on data handling and cost. Processing claims expire after five minutes and can
 be reclaimed on a later request; attempt IDs prevent expired workers from
-persisting results after a newer claim. Extracted concepts and relationships
-always require explicit owner review regardless of processor confidence.
-Automated tests inject a deterministic fake processor.
+persisting results after a newer claim. Concepts are automatically accepted
+only when confidence is at least 0.85, no review flags are present, the complete
+definition appears verbatim in its evidence excerpt, and that excerpt is an
+exact substring of the original source. All other concepts and all relationships
+start in `NeedsReview`. Review history distinguishes system acceptance
+(`action: AutoAccept`, `actor: System`) from owner actions (`actor: User`); the
+history `userId` identifies the owning account, not the approver for system
+events. No hosted provider is enabled, and automated tests inject a deterministic
+fake processor.
 
 ## Checks
 

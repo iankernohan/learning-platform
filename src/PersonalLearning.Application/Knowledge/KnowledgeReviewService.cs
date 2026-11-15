@@ -152,7 +152,7 @@ public sealed class KnowledgeReviewService(
         string oldValue,
         string newValue,
         string? note) =>
-        new(userId, sourceId, conceptId, relationshipId, action, oldValue, newValue, note, DateTimeOffset.UtcNow);
+        new(userId, sourceId, conceptId, relationshipId, action, KnowledgeReviewActor.User, oldValue, newValue, note, DateTimeOffset.UtcNow);
 
     private static KnowledgeReviewStatus GetReviewStatus(KnowledgeReviewAction action, string? note)
     {

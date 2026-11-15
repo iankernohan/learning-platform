@@ -100,6 +100,7 @@ builder.Services.AddScoped<ILearningSourceRepository, LearningSourceRepository>(
 builder.Services.AddScoped<LearningSourceService>();
 builder.Services.AddScoped<IKnowledgeRepository, KnowledgeRepository>();
 builder.Services.AddScoped<KnowledgeExtractionValidator>();
+builder.Services.AddScoped<KnowledgeAutoAcceptancePolicy>();
 builder.Services.AddScoped<KnowledgeProcessingService>();
 builder.Services.AddScoped<KnowledgeReviewService>();
 builder.Services.AddSingleton<IKnowledgeProcessor, UnavailableKnowledgeProcessor>();

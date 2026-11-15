@@ -215,6 +215,7 @@ public static class KnowledgeEndpoints
                 reviewEvent.ConceptId,
                 reviewEvent.RelationshipId,
                 reviewEvent.Action.ToString(),
+                reviewEvent.Actor.ToString(),
                 reviewEvent.OldValue,
                 reviewEvent.NewValue,
                 reviewEvent.Note,

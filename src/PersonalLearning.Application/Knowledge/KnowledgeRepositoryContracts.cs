@@ -31,6 +31,7 @@ public interface IKnowledgeRepository
         Guid attemptId,
         IReadOnlyList<KnowledgeConcept> concepts,
         IReadOnlyList<KnowledgeRelationship> relationships,
+        IReadOnlyList<KnowledgeReviewEvent> reviewHistory,
         CancellationToken cancellationToken);
 
     Task SaveConceptReviewAsync(

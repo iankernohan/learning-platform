@@ -149,6 +149,12 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("User");
+
                     b.Property<Guid?>("ConceptId")
                         .HasColumnType("uuid");
 
