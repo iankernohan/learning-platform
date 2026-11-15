@@ -37,20 +37,23 @@ public sealed class RetrievalItemGenerationValidatorTests
     }
 
     [Fact]
-    public void ValidateAcceptsApplicationWhenApprovedApplicationEvidenceIsAvailable()
+    public void ValidateRejectsApplicationWhenOnlySourceBackedExplanationIsAvailable()
     {
         var concept = Concepts[0] with
         {
-            Explanation = "Neural networks classify examples with learned patterns.",
-            ApplicationEvidence = "Neural networks classify examples with learned patterns."
+            Explanation = "Neural networks learn patterns."
         };
         var contract = Contract(new GeneratedRetrievalItem("Application", [concept.Id]));
 
-        new RetrievalItemGenerationValidator().Validate(contract, SourceText, [concept]);
+        Assert.Throws<RetrievalItemGenerationValidationException>(
+            () => new RetrievalItemGenerationValidator().Validate(contract, SourceText, [concept]));
 
-        Assert.Equal(
-            concept.ApplicationEvidence,
+        Assert.Throws<ArgumentException>(() =>
+            RetrievalItemGenerationValidator.CreatePrompt(RetrievalExerciseType.Application, [concept]));
+        Assert.Throws<ArgumentException>(() =>
             RetrievalItemGenerationValidator.CreateReferenceAnswer(RetrievalExerciseType.Application, [concept]));
+        Assert.Throws<ArgumentException>(() =>
+            RetrievalItemGenerationValidator.CreateEvaluationRubric(RetrievalExerciseType.Application));
     }
 
     [Fact]
@@ -69,12 +72,16 @@ public sealed class RetrievalItemGenerationValidatorTests
     }
 
     [Fact]
-    public void ValidateRejectsApplicationWithoutApprovedApplicationEvidence()
+    public void ValidateRejectsApplicationWhenNoApplicationSpecificKnowledgeExists()
     {
-        var contract = Contract(new GeneratedRetrievalItem("Application", [Concepts[0].Id]));
+        var concept = Concepts[0] with
+        {
+            Explanation = "Neural networks learn patterns."
+        };
+        var contract = Contract(new GeneratedRetrievalItem("Application", [concept.Id]));
 
         Assert.Throws<RetrievalItemGenerationValidationException>(
-            () => new RetrievalItemGenerationValidator().Validate(contract, SourceText, Concepts));
+            () => new RetrievalItemGenerationValidator().Validate(contract, SourceText, [concept]));
     }
 
     [Fact]

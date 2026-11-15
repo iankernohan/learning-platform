@@ -74,11 +74,7 @@ public sealed class RetrievalItemGenerationService(
                 concept.Name,
                 concept.Definition,
                 concept.Explanation,
-                concept.Evidence,
-                !string.IsNullOrWhiteSpace(concept.Explanation) &&
-                source.OriginalContent.Contains(concept.Explanation, StringComparison.Ordinal)
-                    ? concept.Explanation
-                    : null))
+                concept.Evidence))
             .ToArray();
         var approvedConnections = acceptedRelationships
             .Select(relationship => new ApprovedRetrievalConnection(

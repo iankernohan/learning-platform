@@ -111,8 +111,11 @@ and approved concept IDs only, and must select an accepted relationship for a
 Connection item; it cannot supply free-form prompt, answer, rubric, or provenance
 text. The application builds prompts and answers from the currently accepted
 definitions, explanations, and relationship types. Application items require an
-approved explanation that appears verbatim in the original source, and
-Connection items require an accepted relationship between their linked concepts.
+application-specific approved evidence, and Connection items require an accepted
+relationship between their linked concepts. The current approved-knowledge model
+does not represent application-specific evidence, so Application selections are
+rejected rather than inferred from a generic explanation; they can be enabled
+when this evidence is explicitly represented and approved.
 Original source excerpts remain attached as item provenance; Connection items
 also retain the accepted relationship ID and its source evidence. Generation
 locks the source's concept and relationship rows through persistence so a

@@ -423,6 +423,33 @@ public sealed class KnowledgeApiTests
     }
 
     [PostgresFact]
+    public async Task ApplicationGenerationIsRejectedWhenOnlyAGeneralExplanationIsApproved()
+    {
+        await using var factory = new KnowledgeApiFactory(includeGeneralExplanation: true);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+
+        using var createResponse = await owner.PostAsync("/api/v1/sources", JsonContent("originalText", OriginalText));
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sourceId = created.RootElement.GetProperty("id").GetGuid();
+        using var processResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        using var knowledge = JsonDocument.Parse(await processResponse.Content.ReadAsStringAsync());
+        var concept = knowledge.RootElement.GetProperty("concepts").EnumerateArray()
+            .Single(candidate => candidate.GetProperty("reviewStatus").GetString() == "Accepted");
+        Assert.Equal("Neural networks learn patterns.", concept.GetProperty("explanation").GetString());
+        factory.RetrievalGenerator.GenerateApplication = true;
+
+        using var generationResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/retrieval-items", null);
+        using var itemsResponse = await owner.GetAsync($"/api/v1/sources/{sourceId}/retrieval-items");
+        using var items = JsonDocument.Parse(await itemsResponse.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, generationResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, itemsResponse.StatusCode);
+        Assert.Empty(items.RootElement.EnumerateArray());
+        Assert.Equal(1, factory.RetrievalGenerator.CallCount);
+    }
+
+    [PostgresFact]
     public async Task InvalidRetrievalOutputIsRejectedBeforePersistence()
     {
         await using var factory = new KnowledgeApiFactory(invalidRetrievalOutput: true);
@@ -464,7 +491,8 @@ public sealed class KnowledgeApiTests
     private sealed class KnowledgeApiFactory(
         bool invalidOutput = false,
         bool blockFirstCall = false,
-        bool invalidRetrievalOutput = false) : WebApplicationFactory<Program>, IAsyncDisposable
+        bool invalidRetrievalOutput = false,
+        bool includeGeneralExplanation = false) : WebApplicationFactory<Program>, IAsyncDisposable
     {
         private const string Issuer = "https://knowledge.example.test/auth/v1";
         private const string Audience = "authenticated";
@@ -473,7 +501,7 @@ public sealed class KnowledgeApiTests
             Environment.GetEnvironmentVariable("ConnectionStrings__PersonalLearning")!;
         private string? _testConnectionString;
         private string? _schema;
-        private readonly FakeKnowledgeProcessor _processor = new(invalidOutput, blockFirstCall);
+        private readonly FakeKnowledgeProcessor _processor = new(invalidOutput, blockFirstCall, includeGeneralExplanation);
         private readonly FakeRetrievalItemGenerator _retrievalGenerator = new(invalidRetrievalOutput);
 
         public FakeKnowledgeProcessor Processor => _processor;
@@ -609,7 +637,10 @@ public sealed class KnowledgeApiTests
         }
     }
 
-    private sealed class FakeKnowledgeProcessor(bool invalidOutput, bool blockFirstCall) : IKnowledgeProcessor
+    private sealed class FakeKnowledgeProcessor(
+        bool invalidOutput,
+        bool blockFirstCall,
+        bool includeGeneralExplanation) : IKnowledgeProcessor
     {
         private int _callCount;
         private readonly TaskCompletionSource _firstCallStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -654,7 +685,7 @@ public sealed class KnowledgeApiTests
                         "network",
                         "Neural network",
                         "A neural network is a model that learns patterns.",
-                        null,
+                        includeGeneralExplanation ? "Neural networks learn patterns." : null,
                         "A neural network is a model that learns patterns.",
                         0.96,
                         []),
@@ -681,12 +712,23 @@ public sealed class KnowledgeApiTests
 
         public bool GenerateConnection { get; set; }
 
+        public bool GenerateApplication { get; set; }
+
         public Task<RetrievalItemGenerationContract> GenerateAsync(
             RetrievalItemGenerationRequest request,
             CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _callCount);
             LastConceptIds = request.Concepts.Select(concept => concept.Id).ToArray();
+            if (GenerateApplication)
+            {
+                return Task.FromResult(new RetrievalItemGenerationContract(
+                    RetrievalItemGenerationVersions.Current,
+                    [
+                        new GeneratedRetrievalItem("Application", [request.Concepts[0].Id])
+                    ]));
+            }
+
             if (GenerateConnection && request.Connections.Count > 0)
             {
                 var connection = request.Connections[0];

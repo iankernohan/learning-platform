@@ -16,8 +16,7 @@ public sealed record ApprovedRetrievalConcept(
     string Name,
     string Definition,
     string? Explanation,
-    string Evidence,
-    string? ApplicationEvidence = null);
+    string Evidence);
 
 public sealed record ApprovedRetrievalConnection(
     Guid Id,
