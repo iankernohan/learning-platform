@@ -93,12 +93,13 @@ accept the corrected concept before retrieval generation can use the excerpt.
 Omitting `applicationEvidence` preserves its current value; explicitly sending
 `"applicationEvidence": null` clears it and records that change.
 
-The API currently registers an unavailable processor by default. No hosted
-provider has been approved, so processing does not send source material outside
-the application; provider integration must wait for an explicit owner decision
-on data handling and cost. Processing claims expire after five minutes and can
-be reclaimed on a later request; attempt IDs prevent expired workers from
-persisting results after a newer claim. Concepts are automatically accepted
+The API currently registers an unavailable processor by default, so processing
+does not send source material outside the application. OpenAI GPT-6 Luna has
+been selected as the initial model, but live use still requires separate owner
+approval of data handling, terms, region, and cost; see
+`spec/ai-provider-data-handling-decision.md`. Processing claims expire after
+five minutes and can be reclaimed on a later request; attempt IDs prevent
+expired workers from persisting results after a newer claim. Concepts are automatically accepted
 only when confidence is at least 0.85, no review flags are present, the complete
 definition appears verbatim in its evidence excerpt, and that excerpt is an
 exact substring of the original source. All other concepts and all relationships
