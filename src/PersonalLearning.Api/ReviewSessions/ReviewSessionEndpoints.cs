@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Domain.ReviewSessions;
 
@@ -5,10 +8,18 @@ namespace PersonalLearning.Api.ReviewSessions;
 
 public static class ReviewSessionEndpoints
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     public static RouteGroupBuilder MapReviewSessions(this RouteGroupBuilder api)
     {
         var sessions = api.MapGroup("/review-sessions");
         sessions.MapPost("/daily", StartOrResumeDailyAsync);
+        sessions.MapPost("/{sessionId:guid}/answers", SubmitAnswerAsync);
+        sessions.MapPost("/{sessionId:guid}/confirm", ConfirmRatingAsync);
+        sessions.MapGet("/history", GetHistoryAsync);
         sessions.MapGet("/{sessionId:guid}", GetAsync);
         return api;
     }
@@ -35,6 +46,109 @@ public static class ReviewSessionEndpoints
             : TypedResults.Ok(ToResponse(session));
     }
 
+    private static async Task<IResult> SubmitAnswerAsync(
+        Guid sessionId,
+        SubmitReviewAnswerRequest request,
+        ReviewSessionService service,
+        CancellationToken cancellationToken)
+    {
+        if (request.SessionItemId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(request.Answer) ||
+            request.Answer.Length > ReviewSessionItem.MaximumAnswerLength)
+        {
+            return TypedResults.BadRequest(new { message = "A non-empty answer of at most 10,000 characters is required." });
+        }
+
+        try
+        {
+            var session = await service.SubmitAnswerAsync(
+                sessionId,
+                request.SessionItemId,
+                request.Answer,
+                request.IsFollowUp,
+                cancellationToken);
+            return session is null
+                ? TypedResults.NotFound()
+                : TypedResults.Ok(ToResponse(session));
+        }
+        catch (AnswerEvaluationUnavailableException)
+        {
+            return TypedResults.Problem(
+                "Answer evaluation is currently unavailable. Your answer was not submitted and your schedule is unchanged.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (InvalidAnswerEvaluationException)
+        {
+            return TypedResults.Problem(
+                "The evaluation could not be validated. No review was recorded; please try again.",
+                statusCode: StatusCodes.Status502BadGateway);
+        }
+        catch (ReviewSessionConflictException)
+        {
+            return TypedResults.Conflict(new { message = "This review item is no longer current. Resume the session to continue." });
+        }
+    }
+
+    private static async Task<IResult> ConfirmRatingAsync(
+        Guid sessionId,
+        ConfirmReviewRatingRequest request,
+        ReviewSessionService service,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (request.SessionItemId == Guid.Empty ||
+            !Enum.TryParse<SchedulingRating>(request.Rating, ignoreCase: false, out var rating) ||
+            !Enum.IsDefined(rating))
+        {
+            return TypedResults.BadRequest(new { message = "Choose Again, Hard, Good, or Easy." });
+        }
+
+        var result = await service.ConfirmRatingAsync(
+            sessionId,
+            request.SessionItemId,
+            rating,
+            timeProvider.GetUtcNow(),
+            cancellationToken);
+        if (result == ReviewConfirmationResult.NotFound)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (result == ReviewConfirmationResult.Conflict)
+        {
+            return TypedResults.Conflict(new { message = "Submit and review feedback before confirming a rating." });
+        }
+
+        var session = await service.GetAsync(sessionId, cancellationToken);
+        return session is null
+            ? TypedResults.NotFound()
+            : TypedResults.Ok(ToResponse(session));
+    }
+
+    private static async Task<IResult> GetHistoryAsync(
+        int? limit,
+        ReviewSessionService service,
+        CancellationToken cancellationToken)
+    {
+        var history = await service.GetHistoryAsync(limit ?? 20, cancellationToken);
+        return TypedResults.Ok(new ReviewHistoryResponse(history.Select(log =>
+        {
+            var evaluation = JsonSerializer.Deserialize<AnswerEvaluationResult>(
+                log.EvaluationJson,
+                JsonOptions)!;
+            return new ReviewHistoryItemResponse(
+                log.Id,
+                log.RetrievalItemId,
+                log.ReviewedAt,
+                log.Prompt,
+                log.ExerciseType.ToString(),
+                log.Answer,
+                log.FollowUpAnswer,
+                ToResponse(evaluation),
+                log.ConfirmedRating);
+        }).ToArray()));
+    }
+
     private static ReviewSessionResponse ToResponse(ReviewSession session)
     {
         var orderedItems = session.Items.OrderBy(item => item.Order).ToArray();
@@ -46,18 +160,39 @@ public static class ReviewSessionEndpoints
         var currentItem = current is null
             ? null
             : new ReviewSessionCurrentItemResponse(
+                current.Id,
                 current.RetrievalItemId,
                 current.Prompt,
                 current.ExerciseType.ToString(),
                 current.IsNew,
-                current.Order);
+                current.Order,
+                current.Answer,
+                current.FollowUpAnswer,
+                current.EvaluationJson is null
+                    ? null
+                    : ToResponse(JsonSerializer.Deserialize<AnswerEvaluationResult>(
+                        current.EvaluationJson,
+                        JsonOptions)!));
         return new ReviewSessionResponse(
             session.Id,
             session.StartedAt,
+            session.CompletedAt,
             currentItem,
             new ReviewSessionProgressResponse(
                 current is null ? null : current.Order + 1,
                 orderedItems.Count(item => item.CompletedAt is not null),
                 orderedItems.Length));
     }
+
+    private static AnswerEvaluationResponse ToResponse(AnswerEvaluationResult evaluation) =>
+        new(
+            evaluation.Correctness.ToString(),
+            evaluation.Omissions,
+            evaluation.Misconceptions,
+            evaluation.EvidenceUsed,
+            evaluation.Feedback,
+            evaluation.SuggestedRating.ToString(),
+            evaluation.Confidence,
+            evaluation.FollowUpQuestion,
+            evaluation.FollowUpPurposeful);
 }

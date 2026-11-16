@@ -172,7 +172,29 @@ selection and do not consume the limit again. Exercise types are mixed where
 possible without moving new items ahead of due items. The UTC boundary and
 limits are initial defaults; workload preferences are not yet configurable.
 Starting when no items are available returns 204. Answer submission and session
-advancement are not part of this API slice.
+advancement are available through `POST /api/v1/review-sessions/{sessionId}/answers`,
+which accepts the current
+`sessionItemId`, answer, and whether it responds to a purposeful evaluator
+follow-up. The API returns concise feedback, source-grounded evidence, and any
+suggested rating. At most one follow-up is allowed, and a follow-up answer is
+only accepted when the evaluation requests one.
+
+`POST /api/v1/review-sessions/{sessionId}/confirm` accepts the current
+`sessionItemId` and one of `Again`, `Hard`, `Good`, or `Easy`. The user must
+confirm or override the advisory suggestion. The server supplies the explicit
+review timestamp; it appends the answer, evaluation, confirmed rating, and
+resulting scheduling snapshot to the owner-scoped review history while updating
+FSRS state and advancing the session in one transaction. Duplicate confirmation
+is idempotent, conflicting ratings are rejected, and unfinished items are not
+rescheduled. `GET /api/v1/review-sessions/history` returns the authenticated
+owner's recent history.
+
+Evaluation is deliberately unavailable in the default runtime. No notes or
+answers are sent to an external provider; answer submission returns 503 without
+persisting the answer or changing scheduling state until an evaluator is
+explicitly configured. Automated tests inject deterministic evaluators. The
+additive `AddReviewHistory` migration stores in-progress answers and append-only
+confirmed review records; it has not been applied to production.
 
 ## Checks
 

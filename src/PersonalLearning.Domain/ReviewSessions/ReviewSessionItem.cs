@@ -4,6 +4,8 @@ namespace PersonalLearning.Domain.ReviewSessions;
 
 public sealed class ReviewSessionItem
 {
+    public const int MaximumAnswerLength = 10_000;
+
     private ReviewSessionItem()
     {
         UserId = null!;
@@ -55,5 +57,38 @@ public sealed class ReviewSessionItem
 
     public bool IsNew { get; private set; }
 
+    public string? Answer { get; private set; }
+
+    public string? FollowUpAnswer { get; private set; }
+
+    public string? EvaluationJson { get; private set; }
+
     public DateTimeOffset? CompletedAt { get; private set; }
+
+    public void SetEvaluation(string answer, string? followUpAnswer, string evaluationJson)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(answer);
+        ArgumentException.ThrowIfNullOrWhiteSpace(evaluationJson);
+        if (answer.Length > MaximumAnswerLength ||
+            followUpAnswer?.Length > MaximumAnswerLength ||
+            CompletedAt is not null)
+        {
+            throw new ArgumentException("The review answer is invalid.");
+        }
+
+        Answer = answer;
+        FollowUpAnswer = followUpAnswer;
+        EvaluationJson = evaluationJson;
+    }
+
+    public void Complete(DateTimeOffset completedAt)
+    {
+        if (CompletedAt is not null || string.IsNullOrWhiteSpace(Answer) ||
+            string.IsNullOrWhiteSpace(EvaluationJson))
+        {
+            throw new InvalidOperationException("The review item has no evaluation to confirm.");
+        }
+
+        CompletedAt = completedAt.ToUniversalTime();
+    }
 }
