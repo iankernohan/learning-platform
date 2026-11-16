@@ -12,8 +12,9 @@ using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
-using PersonalLearning.Infrastructure.Scheduling;
+using PersonalLearning.Infrastructure.Knowledge;
 using PersonalLearning.Infrastructure.Persistence;
+using PersonalLearning.Infrastructure.Scheduling;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -113,7 +114,36 @@ builder.Services.AddScoped<KnowledgeExtractionValidator>();
 builder.Services.AddScoped<KnowledgeAutoAcceptancePolicy>();
 builder.Services.AddScoped<KnowledgeProcessingService>();
 builder.Services.AddScoped<KnowledgeReviewService>();
-builder.Services.AddSingleton<IKnowledgeProcessor, UnavailableKnowledgeProcessor>();
+var openAiKnowledgeConfiguration = builder.Configuration.GetSection("KnowledgeProcessing:OpenAI");
+if (openAiKnowledgeConfiguration.GetValue<bool>("Enabled"))
+{
+    var openAiApiKey = openAiKnowledgeConfiguration["ApiKey"] ?? string.Empty;
+    var openAiOptions = new OpenAiKnowledgeProcessorOptions(
+        openAiKnowledgeConfiguration.GetValue<bool>("DataTransmissionApproved"),
+        openAiKnowledgeConfiguration.GetValue<bool>("ProviderControlsVerified"),
+        openAiKnowledgeConfiguration.GetValue<int?>("MaxInputBytes") ?? 0,
+        openAiKnowledgeConfiguration.GetValue<int?>("MaxOutputTokens") ?? 0,
+        openAiKnowledgeConfiguration.GetValue<int?>("MaxRequestBytes") ?? 0,
+        openAiKnowledgeConfiguration.GetValue<int?>("MaxResponseBytes") ?? 0,
+        openAiKnowledgeConfiguration.GetValue<int?>("MaxRequestsPerProcess") ?? 0,
+        openAiKnowledgeConfiguration.GetValue<int?>("MaxRetries") ?? -1,
+        openAiKnowledgeConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0);
+    openAiOptions.Validate(openAiApiKey);
+    builder.Services.AddHttpClient("OpenAIKnowledgeExtraction", client =>
+    {
+        client.Timeout = Timeout.InfiniteTimeSpan;
+    });
+    builder.Services.AddSingleton<IKnowledgeProcessor>(serviceProvider =>
+        new OpenAiKnowledgeProcessor(
+            serviceProvider.GetRequiredService<IHttpClientFactory>()
+                .CreateClient("OpenAIKnowledgeExtraction"),
+            openAiApiKey,
+            openAiOptions));
+}
+else
+{
+    builder.Services.AddSingleton<IKnowledgeProcessor, UnavailableKnowledgeProcessor>();
+}
 builder.Services.AddScoped<IRetrievalItemRepository, RetrievalItemRepository>();
 builder.Services.AddScoped<ISchedulingStateRepository, RetrievalItemSchedulingStateRepository>();
 builder.Services.AddScoped<RetrievalItemSchedulingService>();

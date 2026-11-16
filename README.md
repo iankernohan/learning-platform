@@ -106,8 +106,65 @@ exact substring of the original source. All other concepts and all relationships
 start in `NeedsReview`. Review history distinguishes system acceptance
 (`action: AutoAccept`, `actor: System`) from owner actions (`actor: User`); the
 history `userId` identifies the owning account, not the approver for system
-events. No hosted provider is enabled, and automated tests inject a deterministic
-fake processor.
+events. No hosted provider is enabled by default, and automated tests inject a
+deterministic fake processor.
+
+### Gated OpenAI extraction adapter
+
+The OpenAI adapter is an opt-in server-side configuration for knowledge
+extraction only. It is not enabled by default, and CI and local development
+must continue using the unavailable processor or fake processors; do not make
+live calls or use real learning content or credentials for development/tests.
+Before enabling it, the owner must explicitly approve the exact transmitted
+field (`OriginalContent` only; source ID, subject, topic, and other metadata are
+excluded) and any user notice, verify the current `gpt-6-luna` availability,
+Responses endpoint terms, retention and region/data controls, configure an
+account-level hard billing cap, and approve operational limits. Provider
+selection or these configuration settings alone are not authorization.
+
+When and only when those checks have been completed, set the following on the
+API server. Supply the API key through the hosting platform's secret manager
+(or a protected server environment variable), never a checked-in file,
+frontend variable, log, or command committed to shell history. Keep
+`Enabled=false` and the approval flags false otherwise.
+
+```text
+KnowledgeProcessing__OpenAI__Enabled=true
+KnowledgeProcessing__OpenAI__ApiKey=<server-side secret>
+KnowledgeProcessing__OpenAI__DataTransmissionApproved=true
+KnowledgeProcessing__OpenAI__ProviderControlsVerified=true
+KnowledgeProcessing__OpenAI__MaxInputBytes=32768
+KnowledgeProcessing__OpenAI__MaxOutputTokens=4096
+KnowledgeProcessing__OpenAI__MaxRequestBytes=131072
+KnowledgeProcessing__OpenAI__MaxResponseBytes=131072
+KnowledgeProcessing__OpenAI__MaxRequestsPerProcess=100
+KnowledgeProcessing__OpenAI__MaxRetries=1
+KnowledgeProcessing__OpenAI__RequestTimeoutSeconds=30
+```
+
+Activation fails at startup if a required approval, provider-control
+acknowledgment, secret, or bounded limit is missing or outside its supported
+range. The adapter sends only the source text in a JSON-escaped untrusted-data
+field, uses the fixed OpenAI Responses endpoint and `gpt-6-luna` model, requests
+strict JSON Schema output, and sets `store: false`. It does not silently select
+another model or endpoint. It limits input and serialized request bytes, output
+tokens, response bytes, retries, total request time, and requests per process.
+The process request counter resets on restart and is not a monthly spend cap;
+configure and verify a hard account-level billing limit before activation.
+The `ProviderControlsVerified` flag is an operator assertion, not an automatic
+check of OpenAI account settings or current terms.
+
+Provider responses are untrusted. Refusals, incomplete/malformed output,
+unsupported evidence, timeouts, cancellation, and provider failures are
+rejected or surfaced as sanitized failures; the existing local extraction
+validator remains authoritative before persistence. Original source content is
+not modified. Application telemetry does not include raw provider requests,
+responses, or credentials. A local timeout/cancellation cannot guarantee that
+a request was not processed remotely, and retries of transient failures may
+incur provider charges.
+Only transport failures and HTTP 408, 429, or 5xx responses are retried, within
+`MaxRetries`; other HTTP failures are returned as a generic provider error
+without reading the response body.
 
 ## Retrieval item generation
 
