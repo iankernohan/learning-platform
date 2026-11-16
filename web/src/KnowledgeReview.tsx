@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Alert,
   Box,
@@ -27,7 +27,7 @@ import type {
 } from './knowledge'
 import type { LearningSource } from './sources'
 
-interface ConceptDraft extends ConceptCorrection {}
+type ConceptDraft = ConceptCorrection
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
@@ -83,7 +83,7 @@ function ItemState({
   flags: string[]
 }) {
   return (
-    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
       <Chip size="small" label={status} />
       <Chip size="small" label={`Confidence: ${confidence}`} />
       {flags.map((flag) => <Chip size="small" color="warning" label={flag} key={flag} />)}
@@ -137,7 +137,7 @@ function ConceptCard({
       )}
       <Box><Button disabled={busy} onClick={onCorrect}>Save concept correction</Button></Box>
       <TextField label="Clarification note" value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
         <Button disabled={busy} onClick={() => onReview('accept')}>Accept concept</Button>
         <Button disabled={busy} onClick={() => onReview('reject')}>Reject concept</Button>
         <Button disabled={busy || !note.trim()} onClick={() => onReview('clarify')}>Request concept clarification</Button>
@@ -189,7 +189,7 @@ function RelationshipCard({
       </TextField>
       <Box><Button disabled={busy} onClick={onCorrect}>Save relationship correction</Button></Box>
       <TextField label="Clarification note" value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
         <Button disabled={busy} onClick={() => onReview('accept')}>Accept relationship</Button>
         <Button disabled={busy} onClick={() => onReview('reject')}>Reject relationship</Button>
         <Button disabled={busy || !note.trim()} onClick={() => onReview('clarify')}>Request relationship clarification</Button>
@@ -217,33 +217,51 @@ export function KnowledgeReview({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  async function loadKnowledge() {
-    setLoading(true)
-    setError('')
+  const loadKnowledge = useCallback(async (preserveDrafts = false): Promise<boolean> => {
     try {
       const next = await getSourceKnowledge(token, source.id)
+      setError('')
       setGraph(next)
-      setDrafts(conceptDrafts(next.concepts))
-      setRelationshipTypes(Object.fromEntries(next.relationships.map((item) => [item.id, item.type])))
+      if (!preserveDrafts) {
+        setDrafts(conceptDrafts(next.concepts))
+        setRelationshipTypes(Object.fromEntries(next.relationships.map((item) => [item.id, item.type])))
+      }
+      return true
     } catch (reason) {
       setError(message(reason))
+      return false
     } finally {
       setLoading(false)
     }
-  }
+  }, [source.id, token])
 
   useEffect(() => {
-    void loadKnowledge()
-  }, [token, source.id])
+    let active = true
+    getSourceKnowledge(token, source.id)
+      .then((next) => {
+        if (active) {
+          setError('')
+          setGraph(next)
+          setDrafts(conceptDrafts(next.concepts))
+          setRelationshipTypes(Object.fromEntries(next.relationships.map((item) => [item.id, item.type])))
+        }
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(message(reason))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [source.id, token])
 
-  async function runReview(action: () => Promise<unknown>) {
+  async function runReview(action: () => Promise<unknown>, preserveDrafts = false) {
     setBusy(true)
     setError('')
     setNotice('')
     try {
       await action()
-      await loadKnowledge()
-      setNotice('Knowledge updated.')
+      if (await loadKnowledge(preserveDrafts)) setNotice('Knowledge updated.')
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -258,8 +276,11 @@ export function KnowledgeReview({
     try {
       const next = await processSource(token, source.id)
       setGraph(next)
-      setDrafts(conceptDrafts(next.concepts))
-      setRelationshipTypes(Object.fromEntries(next.relationships.map((item) => [item.id, item.type])))
+      setDrafts((current) => ({ ...conceptDrafts(next.concepts), ...current }))
+      setRelationshipTypes((current) => ({
+        ...Object.fromEntries(next.relationships.map((item) => [item.id, item.type])),
+        ...current,
+      }))
       setNotice('Source processing completed.')
     } catch (reason) {
       setError(message(reason))
@@ -272,7 +293,7 @@ export function KnowledgeReview({
 
   return (
     <Stack spacing={2} sx={{ mt: 2 }}>
-      <Stack direction="row" spacing={2} alignItems="center">
+      <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
         <Typography component="h3" variant="h6">Knowledge review</Typography>
         <Button onClick={onClose}>Close knowledge review</Button>
       </Stack>
@@ -282,7 +303,7 @@ export function KnowledgeReview({
       {error && <Alert severity="error">{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
       {loading && <Typography role="status">Loading knowledge…</Typography>}
-      {!loading && !graph && <Button onClick={() => void loadKnowledge()}>Retry loading knowledge</Button>}
+      {!loading && !graph && <Button onClick={() => { setLoading(true); void loadKnowledge() }}>Retry loading knowledge</Button>}
       {!loading && graph && <>
         <Button variant="contained" disabled={busy} onClick={() => void process()}>
           {busy ? 'Processing…' : 'Process source'}
@@ -318,7 +339,10 @@ export function KnowledgeReview({
                   })
                 })
               }}
-              onReview={(action) => void runReview(() => reviewConcept(token, concept.id, action, notes[concept.id]))}
+              onReview={(action) => void runReview(
+                () => reviewConcept(token, concept.id, action, notes[concept.id]),
+                true,
+              )}
             />
           ))}
         </>}
@@ -344,7 +368,7 @@ export function KnowledgeReview({
                 relationship.id,
                 action,
                 notes[relationship.id],
-              ))}
+              ), true)}
             />
           ))}
         </>}

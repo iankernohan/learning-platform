@@ -29,3 +29,12 @@ then restart it. The browser sends `/api/v1` requests to the same origin; the
 proxy forwards them to the API. In production, configure the hosting reverse
 proxy to route `/api/v1` to the API over HTTPS. The source text is sent only to
 that API, not to Supabase Auth or browser storage.
+
+## Knowledge review
+
+Choose **Review knowledge** under a saved source to load its concepts,
+relationships, evidence, flags, status, and exposed review history. From there,
+you can process the source, correct knowledge, accept or reject it, or request
+clarification. Concept application evidence must be an exact excerpt from the
+original source. The UI displays the API's 503 response when processing is
+unavailable; it does not send source text to an AI provider directly.
