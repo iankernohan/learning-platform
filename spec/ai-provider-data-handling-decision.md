@@ -1,23 +1,29 @@
 # AI provider and data-handling recommendation
 
 **Research date:** 2026-11-16
-**Decision status:** **PENDING OWNER DECISION — no provider is approved or enabled**
+**Decision status:** **OWNER DECISION — GPT-6 Luna selected as the initial provider/model for the separately scoped integration**
 
-## Recommendation
+## Decision
 
-For a separately scoped first integration, evaluate **Anthropic's commercial Claude API with Claude Haiku 5.5** and **OpenAI's API with GPT-6 Luna** as equal-price finalists. If the owner wants a privacy-first default before quality testing, prefer Claude Haiku 5.5 because Anthropic says conversation content is not retained by default (subject to feature-specific exceptions), while OpenAI documents up-to-30-day default abuse-monitoring retention. Anthropic's explicit no-at-rest-after-response commitment applies to its separately approved ZDR arrangement and eligible features, not automatically to every default request. This does not establish a quality winner: published price is identical, and no matched learning-workflow benchmark has been verified. Make the final provider/model selection only after a synthetic, same-task quality/latency/cost evaluation and owner approval of data flows, terms, region, and spend cap.
+Select **OpenAI's commercial API with GPT-6 Luna (`gpt-6-luna`)** as the initial provider/model for the first separately scoped AI integration in this application.
 
-This is a recommendation, not authorization to create an account, provision credentials, enable paid use, or send learning material or answers. Until the owner decides, the existing fail-closed providers remain the runtime behavior.
+This is a pragmatic starting choice, not a claim that Luna is demonstrably more capable than Claude Haiku 5.5. The published standard input/output rates are equal, and no matched benchmark for this application's extraction, retrieval, and answer-evaluation workflows has been verified. Token count alone is not a measure of reasoning quality: a model that uses fewer tokens may simply be more efficient, while additional reasoning tokens may help on some tasks but also add latency and cost. We have not measured that trade-off for these two models. Luna's lower cached-input rate and its higher long-context price threshold (272,000 input tokens versus Haiku's 100,000-token standard tier) are useful economic advantages, but actual savings must be measured rather than assumed.
 
-Rationale and other candidates:
+The privacy difference is real: Anthropic's default conversation-content retention position is stronger. However, OpenAI says API data is not used to train models by default, and its up-to-30-day abuse-monitoring retention is an acceptable trade-off for this application's initial, deliberately minimized payloads, provided the safeguards below are implemented. Do not send unnecessary personal or confidential information; keep credentials server-side; do not log prompts, answers, or responses; set `store: false` where supported; and verify the selected endpoint's current data controls before production use. If the application later handles highly sensitive records, serves a population requiring stricter retention guarantees, or obtains a contractual zero-retention requirement, revisit the provider decision before transmitting that data.
 
-- The API supports schema-constrained structured output, matching the existing workflow contracts. Application validators must still reject invalid or ungrounded output.
-- Anthropic's current API retention documentation says conversation content is not retained by default and retained data is not used for model training without express permission. This is a better documented default for sensitive notes and answers than the OpenAI API's default abuse-monitoring retention of up to 30 days.
-- Haiku 5.5 and GPT-6 Luna have identical published standard input/output prices for the rates checked below. US-only inference is documented for Claude 4.6 and later, but does not by itself establish where data is stored.
-- A provider adapter can implement this behind the existing application interfaces; no architecture or authentication change is recommended.
-- Google's Gemini 3.1 Flash-Lite and 3.5 Flash-Lite are additional lower-cost-class models worth synthetic evaluation, although their published input/output rates are higher than the two finalists in this comparison. For sensitive application content, use only a paid Gemini API project; Google's terms say unpaid service content may be reviewed by people and used to improve products.
+This decision selects a provider/model for the next implementation step only. It does not itself authorize credential provisioning, paid activation, deployment, or sending user content. Those require a separately scoped implementation, approved data flows, verified current terms and settings, and an explicit spend cap. Until that work is approved and completed, the existing fail-closed providers remain the runtime behavior.
 
-Before any integration, the owner must verify the live terms and retention settings for the selected API features and model, decide whether the proposed content may leave the application, and approve a maximum monthly spend. Do not treat a vendor's no-training statement as a guarantee of no safety review, no legal retention, or a particular storage location.
+
+
+Rationale and alternatives:
+
+- Luna supports schema-constrained structured output, matching the existing workflow contracts. Application validators must still reject invalid or ungrounded output.
+- Haiku 5.5 and GPT-6 Luna have identical published standard input/output prices. Luna's cached-input price is lower, and its standard pricing tier extends to 272,000 input tokens before long-context surcharges; Haiku's standard tier applies up to 100,000 input tokens. These are pricing advantages, not evidence that Luna necessarily consumes fewer tokens on a given task.
+- Anthropic retains a stronger default conversation-content retention position. That advantage is acknowledged, but is not considered decisive for the initial minimized-data use case with the controls specified above.
+- A provider adapter can implement Luna behind the existing application interfaces; no architecture or authentication change is recommended.
+- Google's Gemini 3.1 Flash-Lite and 3.5 Flash-Lite remain alternatives for a future benchmark, but are not selected for the initial integration.
+
+
 
 ## Proposed data boundary
 
@@ -72,15 +78,13 @@ These equal-token calculations are a controlled price comparison, not a forecast
 5. **Timeouts, retries, and spend:** Cancellation cannot prove a request was not processed remotely. Apply deadlines and limits, avoid duplicate retry charges, and alert on sanitized usage/cost totals.
 6. **Operational dependency:** Confirm supported model/region, account quotas, incident support, and billing controls before use. Keep the fail-closed implementation until all checks and approval are complete.
 
-## Owner decision — explicitly pending
+## Owner decision — recorded
 
-**No decision or approval is recorded as of 2026-11-16.** The owner may respond on this PR or issue with one of:
+**Selected: OpenAI API with GPT-6 Luna (`gpt-6-luna`)** as the initial provider/model for the next separately scoped integration. This selection accepts OpenAI's documented default abuse-monitoring retention of up to 30 days in exchange for Luna's fit and pricing characteristics, subject to the data-minimization and operational safeguards in this record.
 
-- **Approve for a separately scoped implementation:** identify the approved provider/model, allowed request fields, retention/region conditions, and monthly spend cap.
-- **Reject:** state the provider or data-handling concern and any acceptable alternative.
-- **Defer:** leave the current fail-closed behavior unchanged.
+The selection does not authorize credential provisioning, paid activation, deployment, or transmission of user content. Those remain gated on a separate implementation scope, verification of then-current terms and endpoint settings, approval of exact payload fields and region, and a monthly spend cap. Until then, the current fail-closed runtime behavior remains in place.
 
-Silence is not approval. Even an approval of this recommendation does not authorize credential provisioning, paid activation, deployment, or a provider integration; those require a separate implementation scope and verification of the then-current terms.
+
 
 ## Public sources (accessed 2026-11-16)
 
