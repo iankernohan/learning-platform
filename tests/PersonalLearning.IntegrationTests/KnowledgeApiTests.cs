@@ -18,6 +18,8 @@ using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Domain.Knowledge;
+using PersonalLearning.Domain.LearningSources;
+using PersonalLearning.Domain.RetrievalItems;
 using PersonalLearning.Infrastructure.Persistence;
 using PersonalLearning.Infrastructure.Scheduling;
 
@@ -671,6 +673,209 @@ public sealed class KnowledgeApiTests
         using var sources = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync());
         Assert.Equal(OriginalText, sources.RootElement.GetProperty("items")[0].GetProperty("originalText").GetString());
     }
+
+    [PostgresFact]
+    public async Task DailyReviewSelectionPersistsResumesAndHidesSessionsFromOtherUsers()
+    {
+        await using var factory = new KnowledgeApiFactory();
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        var createdAt = DateTimeOffset.UtcNow.AddDays(-2);
+        var seeded = await SeedReviewItemsAsync(
+            factory,
+            "owner",
+            createdAt,
+            [
+                new(SchedulingCardState.Review, createdAt.AddDays(1), createdAt, RetrievalExerciseType.Recall),
+                new(SchedulingCardState.New, createdAt, null, RetrievalExerciseType.Explanation)
+            ]);
+
+        using var startResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await startResponse.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        using var retryResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var retry = JsonDocument.Parse(await retryResponse.Content.ReadAsStringAsync());
+        using var currentResponse = await owner.GetAsync($"/api/v1/review-sessions/{sessionId}");
+        using var current = JsonDocument.Parse(await currentResponse.Content.ReadAsStringAsync());
+
+        using var otherUser = factory.CreateClient();
+        otherUser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("other-user"));
+        using var crossUserResponse = await otherUser.GetAsync($"/api/v1/review-sessions/{sessionId}");
+        using var unknownResponse = await owner.GetAsync($"/api/v1/review-sessions/{Guid.NewGuid()}");
+        using var otherStartResponse = await otherUser.PostAsync("/api/v1/review-sessions/daily", null);
+
+        Assert.Equal(HttpStatusCode.OK, startResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, retryResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, currentResponse.StatusCode);
+        Assert.Equal(sessionId, retry.RootElement.GetProperty("id").GetGuid());
+        Assert.Equal(sessionId, current.RootElement.GetProperty("id").GetGuid());
+        Assert.Equal(seeded[0], started.RootElement.GetProperty("currentItem").GetProperty("retrievalItemId").GetGuid());
+        Assert.Equal(2, started.RootElement.GetProperty("progress").GetProperty("totalItems").GetInt32());
+        Assert.False(started.RootElement.GetProperty("currentItem").GetProperty("isNew").GetBoolean());
+        Assert.False(started.RootElement.TryGetProperty("referenceAnswer", out _));
+        Assert.Equal(HttpStatusCode.NotFound, crossUserResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknownResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, otherStartResponse.StatusCode);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var state = await dbContext.RetrievalItemSchedulingStates
+            .AsNoTracking()
+            .SingleAsync(record => record.RetrievalItemId == seeded[0]);
+        var persistedItem = await dbContext.RetrievalItems
+            .Include(item => item.ConceptLinks)
+            .SingleAsync(item => item.Id == seeded[0]);
+        var persistedSource = await dbContext.LearningSources.SingleAsync();
+        AssertTimeEqualToPostgresPrecision(createdAt.AddDays(1), state.Due);
+        AssertTimeEqualToPostgresPrecision(createdAt, state.LastReview!.Value);
+        Assert.Equal("Question 0?", persistedItem.Prompt);
+        Assert.Equal("Original source excerpt.", Assert.Single(persistedItem.ConceptLinks).Evidence);
+        Assert.Equal("Original source excerpt.", persistedSource.OriginalContent);
+    }
+
+    [PostgresFact]
+    public async Task ConcurrentSessionStartsResumeSelectionAndRespectTheDailyNewItemLimit()
+    {
+        await using var factory = new KnowledgeApiFactory();
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        var createdAt = DateTimeOffset.UtcNow.AddDays(-2);
+        await SeedReviewItemsAsync(
+            factory,
+            "owner",
+            createdAt,
+            Enumerable.Range(0, 3)
+                .Select(index => new SeededReviewItem(
+                    SchedulingCardState.New,
+                    createdAt,
+                    null,
+                    (RetrievalExerciseType)(index % 3)))
+                .ToArray());
+
+        using var firstStartResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var firstStart = JsonDocument.Parse(await firstStartResponse.Content.ReadAsStringAsync());
+        var firstSessionId = firstStart.RootElement.GetProperty("id").GetGuid();
+        using var retryResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var retry = JsonDocument.Parse(await retryResponse.Content.ReadAsStringAsync());
+        await CompleteSessionAsync(factory, firstSessionId);
+        await SeedReviewItemsAsync(
+            factory,
+            "owner",
+            createdAt,
+            Enumerable.Range(0, 4)
+                .Select(index => new SeededReviewItem(
+                    SchedulingCardState.New,
+                    createdAt,
+                    null,
+                    (RetrievalExerciseType)(index % 3)))
+                .ToArray());
+
+        var concurrentStarts = await Task.WhenAll(
+            owner.PostAsync("/api/v1/review-sessions/daily", null),
+            owner.PostAsync("/api/v1/review-sessions/daily", null));
+        using var firstConcurrentResponse = concurrentStarts[0];
+        using var secondConcurrentResponse = concurrentStarts[1];
+        using var firstConcurrent = JsonDocument.Parse(await firstConcurrentResponse.Content.ReadAsStringAsync());
+        using var secondConcurrent = JsonDocument.Parse(await secondConcurrentResponse.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, firstStartResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, retryResponse.StatusCode);
+        Assert.Equal(firstSessionId, retry.RootElement.GetProperty("id").GetGuid());
+        Assert.All(concurrentStarts, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        Assert.Equal(
+            firstConcurrent.RootElement.GetProperty("id").GetGuid(),
+            secondConcurrent.RootElement.GetProperty("id").GetGuid());
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var sessions = await dbContext.ReviewSessions
+            .Include(session => session.Items)
+            .ToArrayAsync();
+        Assert.Equal(2, sessions.Length);
+        Assert.Equal(
+            5,
+            sessions.SelectMany(session => session.Items)
+                .Where(item => item.IsNew)
+                .Select(item => item.RetrievalItemId)
+                .Distinct()
+                .Count());
+    }
+
+    private static async Task<Guid[]> SeedReviewItemsAsync(
+        KnowledgeApiFactory factory,
+        string userId,
+        DateTimeOffset createdAt,
+        IReadOnlyList<SeededReviewItem> states)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var source = new LearningSource(userId, "Original source excerpt.");
+        var concept = new KnowledgeConcept(
+            userId,
+            source.Id,
+            "Concept",
+            "A definition.",
+            null,
+            "Original source excerpt.",
+            1,
+            [],
+            createdAt);
+        var items = states.Select((seed, index) =>
+        {
+            var item = new RetrievalItem(
+                userId,
+                source.Id,
+                $"Question {index}?",
+                seed.ExerciseType,
+                "A reference answer.",
+                "A rubric.",
+                new string('a', 64),
+                index,
+                [new RetrievalItemConcept(concept.Id, "Original source excerpt.")],
+                createdAt);
+            return (Item: item, State: RetrievalItemSchedulingStateRecord.From(
+                item.Id,
+                new SchedulingState(
+                    item.Id,
+                    seed.State,
+                    null,
+                    null,
+                    null,
+                    seed.Due,
+                    seed.LastReview)));
+        }).ToArray();
+
+        dbContext.Add(source);
+        dbContext.Add(concept);
+        dbContext.AddRange(items.Select(pair => pair.Item));
+        dbContext.AddRange(items.Select(pair => pair.State));
+        await dbContext.SaveChangesAsync();
+        return items.Select(pair => pair.Item.Id).ToArray();
+    }
+
+    private static async Task CompleteSessionAsync(KnowledgeApiFactory factory, Guid sessionId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var session = await dbContext.ReviewSessions.SingleAsync(reviewSession => reviewSession.Id == sessionId);
+        session.Complete(DateTimeOffset.UtcNow);
+        await dbContext.SaveChangesAsync();
+    }
+
+    private static void AssertTimeEqualToPostgresPrecision(DateTimeOffset expected, DateTimeOffset actual) =>
+        Assert.Equal(expected.UtcDateTime.Ticks / 10, actual.UtcDateTime.Ticks / 10);
+
+    private sealed record SeededReviewItem(
+        SchedulingCardState State,
+        DateTimeOffset Due,
+        DateTimeOffset? LastReview,
+        RetrievalExerciseType ExerciseType);
 
     [PostgresFact]
     public async Task InvalidRetrievalOutputIsRejectedBeforePersistence()

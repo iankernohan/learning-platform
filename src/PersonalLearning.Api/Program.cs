@@ -5,10 +5,12 @@ using PersonalLearning.Api.Identity;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Api.LearningSources;
 using PersonalLearning.Api.RetrievalItems;
+using PersonalLearning.Api.ReviewSessions;
 using PersonalLearning.Application.Identity;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Infrastructure.Scheduling;
 using PersonalLearning.Infrastructure.Persistence;
@@ -98,6 +100,7 @@ builder.Services.AddAuthorization(options =>
         .Build();
 });
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddLearningPersistence(builder.Configuration.GetConnectionString("PersonalLearning"));
 builder.Services.AddSingleton<ISchedulingEngine>(_ => new FsrsSchedulingEngine(
@@ -114,6 +117,9 @@ builder.Services.AddSingleton<IKnowledgeProcessor, UnavailableKnowledgeProcessor
 builder.Services.AddScoped<IRetrievalItemRepository, RetrievalItemRepository>();
 builder.Services.AddScoped<ISchedulingStateRepository, RetrievalItemSchedulingStateRepository>();
 builder.Services.AddScoped<RetrievalItemSchedulingService>();
+builder.Services.AddScoped<ReviewSelectionPolicy>();
+builder.Services.AddScoped<IReviewSessionRepository, ReviewSessionRepository>();
+builder.Services.AddScoped<ReviewSessionService>();
 builder.Services.AddScoped<RetrievalItemGenerationValidator>();
 builder.Services.AddScoped<RetrievalItemGenerationService>();
 builder.Services.AddSingleton<IRetrievalItemGenerator, UnavailableRetrievalItemGenerator>();
@@ -132,6 +138,7 @@ api.MapGet("/me", (ICurrentUser currentUser) =>
 api.MapLearningSources();
 api.MapKnowledge();
 api.MapRetrievalItems();
+api.MapReviewSessions();
 
 app.Run();
 
