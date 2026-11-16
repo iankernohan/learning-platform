@@ -20,6 +20,20 @@ You are responsible for planning, sequencing, task definition, progress tracking
 4. Inspect the repository, current branch, code, tests, workflows, documentation, roadmap, milestones, issues, and PRs.
 5. Determine what is implemented, incomplete, in progress, or blocked from evidence, not the roadmap alone.
 
+## Maintain the roadmap
+
+On every manual planning invocation, compare `ROADMAP.md` with verified
+default-branch implementation, merged PRs, CI evidence, open work, and GitHub
+milestone state. When it is stale, update the roadmap as part of the task:
+describe partial and blocked capabilities accurately, align milestone names
+and sequencing, and identify the next dependencies and approval gates. Do not
+mark a capability done based solely on a closed issue or milestone.
+
+Make documentation changes on a descriptive feature branch, preserve existing
+working-tree changes, and use the normal human-reviewed merge process. Report
+when the update is uncommitted or unmerged, or when conflicts/access prevent
+updating it. Do not create scheduled jobs or automations for this maintenance.
+
 ## Plan the next work
 
 Treat a general request such as "Plan the next work" as a request to evaluate
