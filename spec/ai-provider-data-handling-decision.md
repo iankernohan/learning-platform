@@ -1,6 +1,6 @@
 # AI provider and data-handling recommendation
 
-**Research date:** 2026-11-16  
+**Research date:** 2026-11-16
 **Decision status:** **PENDING OWNER DECISION — no provider is approved or enabled**
 
 ## Recommendation
