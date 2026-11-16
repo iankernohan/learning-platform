@@ -8,18 +8,28 @@ not solely on GitHub milestone or issue state.
 ## Current state
 
 As of 2026-11-16, `main` contains the .NET modular monolith, React frontend,
-PostgreSQL migrations, and CI. Authentication and source capture are available
-in the browser. The backend preserves sources, validates and reviews extracted
-knowledge, generates source-linked retrieval items, persists FSRS state, and
-selects/resumes an owner-scoped daily session. The latest scheduling and
-selection PRs, #29 and #32, are merged; their backend and frontend CI passed.
+PostgreSQL migrations, and CI. Authentication, source capture, and the review
+session flow are available in the browser. The backend preserves sources,
+provides APIs to validate and review extracted knowledge and generate
+source-linked retrieval items, persists FSRS state, and selects/resumes an
+owner-scoped daily session.
+PR #36 merged fake-backed answer evaluation, confirmed ratings, and review
+history; the default evaluator remains unavailable. The CI run on the current
+`main` commit passed its backend and frontend jobs.
 
 The end-to-end learning lifecycle is **not yet functional**: extraction and
-retrieval generation default to unavailable providers; the browser has no
-knowledge review or review-session flow; and answer evaluation, confirmed
-ratings, review logs, and progress reporting are not implemented. Retrieval
-item editing/deactivation and user-configurable workload are also outstanding.
-No live AI provider may receive user content without explicit owner approval.
+retrieval generation and answer evaluation default to unavailable providers;
+the browser has no knowledge review or retrieval-generation flow. Basic
+progress reporting beyond review history, retrieval item editing/deactivation,
+and user-configurable workload are also outstanding.
+
+PR #37 records OpenAI GPT-6 Luna as the selected initial model. It does not
+authorize paid activation or transmission of user data. Exact payloads and
+notice, region and current terms/settings, spend and request/token limits
+require explicit owner approval before live use; the proposed synthetic
+benchmark also needs an approved quality threshold and budget. See
+`spec/ai-provider-data-handling-decision.md`. Model availability and vendor
+terms still need independent verification before activation.
 
 GitHub milestone closure is not proof of complete product capability. In
 particular, milestones 5 and 6 are closed on GitHub, but their usable
@@ -37,27 +47,25 @@ planned work, not existing GitHub milestones.
 | 2. Identity & Protected API | Supabase JWT boundary and ownership checks merged. | Implemented |
 | 3. Source Capture & Persistence | Owner-scoped original source persistence merged. | Implemented |
 | 4. Authenticated Capture Experience | Sign-in, capture, and source listing UI merged. | Implemented |
-| 5. Knowledge Extraction & Approval | Validated extraction and review APIs merged; provider unavailable and browser review missing. #34 covers the UI. | Partial |
-| 6. Retrieval Item Generation | Validated, source-linked generation API merged; generator unavailable and item editing/deactivation missing. | Partial |
+| 5. Knowledge Extraction & Approval | Validated extraction and review APIs merged; #34 covers the missing browser review and #38 the gated extraction adapter. | Partial |
+| 6. Retrieval Item Generation | Validated, source-linked generation API merged; #39 covers gated generation and browser access. Item editing/deactivation remains missing. | Partial |
 | 7. FSRS Scheduling & Review Selection | FSRS adapter, persisted state, and deterministic owner-scoped selection merged; workload preferences are not yet configurable. | Implemented slice; GitHub milestone open |
-| 8. Review Sessions & Answer Evaluation | Session selection/resumption exists; #31 covers fake-backed evaluation, rating, history, and review UI. Live evaluation remains unavailable without provider approval. | Partial |
-| Progress & Review History | Basic workload, history, accuracy trends, and missed-concept indicators. | Not started |
+| 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged in #36. #40 covers the gated live evaluator. | Partial; GitHub milestone open |
+| Progress & Review History | Basic review history exists; workload indicators, accuracy trends, and missed-concept indicators remain. | Partial |
 | A2UI v1.0 Presentation | Constrained protocol/catalog and React fallback after the core lifecycle works. | Deferred |
 | Deployment & Operations | Hosting, secrets, migration release procedure, and necessary operations after cost and plan review. | Not started |
 
 ## Next work and dependencies
 
-1. #31 is the next P1 implementation slice. It depends on merged daily
-   selection (#30 / PR #32) and uses a fake evaluator in tests with an
-   unavailable, fail-closed runtime default. It must not be presented as live
-   AI evaluation or a complete production lifecycle.
-2. #34 adds the missing source-linked knowledge review UI over existing
-   authenticated APIs. It can handle the current unavailable processor without
-   waiting for a provider, using mocked API responses in tests.
-3. #33 tracks the owner decision on provider, transmitted data, terms, and
-   cost. An actual integration is separate work and must not send user data
-   until the owner explicitly approves it.
-4. Follow with the remaining retrieval-item controls, user workload settings,
+1. #34 is the next ready P1 slice: source-linked knowledge review over the
+   merged authenticated APIs. It uses mocked API responses and handles the
+   unavailable processor without waiting for a live provider.
+2. #38 adds the gated extraction adapter and reusable provider boundary.
+   #39 follows #34 and #38 for retrieval generation and browser access; #40
+   follows #38 for answer evaluation. Tests use synthetic data and fake HTTP
+   responses. Live activation remains blocked on the separate approvals and
+   verification above; selection of a model alone is not consent.
+3. Follow with the remaining retrieval-item controls, user workload settings,
    review history/progress, and an end-to-end test using fake providers.
    Sequence A2UI and deployment hardening only after the core flows work.
 
