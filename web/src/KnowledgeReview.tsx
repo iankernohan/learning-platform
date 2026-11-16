@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Alert,
   Box,
@@ -34,12 +34,24 @@ function message(error: unknown) {
 }
 
 function conceptDrafts(concepts: KnowledgeConcept[]): Record<string, ConceptDraft> {
-  return Object.fromEntries(concepts.map((concept) => [concept.id, {
+  return Object.fromEntries(concepts.map((concept) => [concept.id, conceptDraft(concept)]))
+}
+
+function conceptDraft(concept: KnowledgeConcept): ConceptDraft {
+  return {
     name: concept.name,
     definition: concept.definition,
     explanation: concept.explanation ?? '',
     applicationEvidence: concept.applicationEvidence ?? '',
-  }]))
+  }
+}
+
+function isConceptDraftDirty(draft: ConceptDraft, concept: KnowledgeConcept) {
+  const baseline = conceptDraft(concept)
+  return draft.name !== baseline.name ||
+    draft.definition !== baseline.definition ||
+    draft.explanation !== baseline.explanation ||
+    draft.applicationEvidence !== baseline.applicationEvidence
 }
 
 function historyFor(
@@ -151,6 +163,7 @@ function RelationshipCard({
   relationship,
   graph,
   labels,
+  relationshipType,
   note,
   busy,
   onTypeChange,
@@ -161,6 +174,7 @@ function RelationshipCard({
   relationship: KnowledgeRelationship
   graph: KnowledgeGraph
   labels: Map<string, string>
+  relationshipType: string
   note: string
   busy: boolean
   onTypeChange: (type: string) => void
@@ -179,7 +193,7 @@ function RelationshipCard({
       <TextField
         label="Relationship type"
         select
-        value={relationship.type}
+        value={relationshipType}
         disabled={busy}
         onChange={(event) => onTypeChange(event.target.value)}
       >
@@ -209,6 +223,7 @@ export function KnowledgeReview({
   onClose: () => void
 }) {
   const [graph, setGraph] = useState<KnowledgeGraph | null>(null)
+  const graphRef = useRef<KnowledgeGraph | null>(null)
   const [drafts, setDrafts] = useState<Record<string, ConceptDraft>>({})
   const [relationshipTypes, setRelationshipTypes] = useState<Record<string, string>>({})
   const [notes, setNotes] = useState<Record<string, string>>({})
@@ -217,15 +232,42 @@ export function KnowledgeReview({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const loadKnowledge = useCallback(async (preserveDrafts = false): Promise<boolean> => {
+  const applyGraph = useCallback((
+    next: KnowledgeGraph,
+    resetConceptId?: string,
+    resetRelationshipId?: string,
+  ) => {
+    const previous = graphRef.current
+    setDrafts((current) => Object.fromEntries(next.concepts.map((concept) => {
+      const draft = current[concept.id]
+      const previousConcept = previous?.concepts.find((item) => item.id === concept.id)
+      const preserve = concept.id !== resetConceptId &&
+        draft !== undefined &&
+        previousConcept !== undefined &&
+        isConceptDraftDirty(draft, previousConcept)
+      return [concept.id, preserve ? draft : conceptDraft(concept)]
+    })))
+    setRelationshipTypes((current) => Object.fromEntries(next.relationships.map((relationship) => {
+      const type = current[relationship.id]
+      const previousRelationship = previous?.relationships.find((item) => item.id === relationship.id)
+      const preserve = relationship.id !== resetRelationshipId &&
+        type !== undefined &&
+        previousRelationship !== undefined &&
+        type !== previousRelationship.type
+      return [relationship.id, preserve ? type : relationship.type]
+    })))
+    graphRef.current = next
+    setGraph(next)
+  }, [])
+
+  const loadKnowledge = useCallback(async (
+    resetConceptId?: string,
+    resetRelationshipId?: string,
+  ): Promise<boolean> => {
     try {
       const next = await getSourceKnowledge(token, source.id)
       setError('')
-      setGraph(next)
-      if (!preserveDrafts) {
-        setDrafts(conceptDrafts(next.concepts))
-        setRelationshipTypes(Object.fromEntries(next.relationships.map((item) => [item.id, item.type])))
-      }
+      applyGraph(next, resetConceptId, resetRelationshipId)
       return true
     } catch (reason) {
       setError(message(reason))
@@ -233,7 +275,7 @@ export function KnowledgeReview({
     } finally {
       setLoading(false)
     }
-  }, [source.id, token])
+  }, [applyGraph, source.id, token])
 
   useEffect(() => {
     let active = true
@@ -241,9 +283,7 @@ export function KnowledgeReview({
       .then((next) => {
         if (active) {
           setError('')
-          setGraph(next)
-          setDrafts(conceptDrafts(next.concepts))
-          setRelationshipTypes(Object.fromEntries(next.relationships.map((item) => [item.id, item.type])))
+          applyGraph(next)
         }
       })
       .catch((reason: unknown) => {
@@ -253,15 +293,19 @@ export function KnowledgeReview({
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [source.id, token])
+  }, [applyGraph, source.id, token])
 
-  async function runReview(action: () => Promise<unknown>, preserveDrafts = false) {
+  async function runReview(
+    action: () => Promise<unknown>,
+    resetConceptId?: string,
+    resetRelationshipId?: string,
+  ) {
     setBusy(true)
     setError('')
     setNotice('')
     try {
       await action()
-      if (await loadKnowledge(preserveDrafts)) setNotice('Knowledge updated.')
+      if (await loadKnowledge(resetConceptId, resetRelationshipId)) setNotice('Knowledge updated.')
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -275,12 +319,7 @@ export function KnowledgeReview({
     setNotice('')
     try {
       const next = await processSource(token, source.id)
-      setGraph(next)
-      setDrafts((current) => ({ ...conceptDrafts(next.concepts), ...current }))
-      setRelationshipTypes((current) => ({
-        ...Object.fromEntries(next.relationships.map((item) => [item.id, item.type])),
-        ...current,
-      }))
+      applyGraph(next)
       setNotice('Source processing completed.')
     } catch (reason) {
       setError(message(reason))
@@ -318,12 +357,7 @@ export function KnowledgeReview({
               key={concept.id}
               concept={concept}
               graph={graph}
-              draft={drafts[concept.id] ?? {
-                name: concept.name,
-                definition: concept.definition,
-                explanation: concept.explanation ?? '',
-                applicationEvidence: concept.applicationEvidence ?? '',
-              }}
+              draft={drafts[concept.id] ?? conceptDraft(concept)}
               note={notes[concept.id] ?? ''}
               busy={busy}
               onDraftChange={(draft) => setDrafts((current) => ({ ...current, [concept.id]: draft }))}
@@ -337,11 +371,10 @@ export function KnowledgeReview({
                     explanation: draft.explanation || null,
                     applicationEvidence: draft.applicationEvidence || null,
                   })
-                })
+                }, concept.id)
               }}
               onReview={(action) => void runReview(
                 () => reviewConcept(token, concept.id, action, notes[concept.id]),
-                true,
               )}
             />
           ))}
@@ -354,6 +387,7 @@ export function KnowledgeReview({
               relationship={relationship}
               graph={graph}
               labels={labels}
+              relationshipType={relationshipTypes[relationship.id] ?? relationship.type}
               note={notes[relationship.id] ?? ''}
               busy={busy}
               onTypeChange={(type) => setRelationshipTypes((current) => ({ ...current, [relationship.id]: type }))}
@@ -362,13 +396,13 @@ export function KnowledgeReview({
                 token,
                 relationship.id,
                 relationshipTypes[relationship.id] ?? relationship.type,
-              ))}
+              ), undefined, relationship.id)}
               onReview={(action) => void runReview(() => reviewRelationship(
                 token,
                 relationship.id,
                 action,
                 notes[relationship.id],
-              ), true)}
+              ))}
             />
           ))}
         </>}

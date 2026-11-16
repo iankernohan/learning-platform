@@ -224,6 +224,83 @@ describe('source-linked knowledge review', () => {
     })
   })
 
+  it('shows a relationship draft selection and retains it after a failed save', async () => {
+    fetchMock.mockResolvedValueOnce(response(graph))
+    render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
+    await screen.findByRole('combobox', { name: 'Relationship type' })
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
+    fireEvent.click(screen.getByRole('option', { name: 'DependsOn' }))
+    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('DependsOn')
+
+    fetchMock.mockResolvedValueOnce(response({ errors: { type: ['Relationship type is invalid.'] } }, 400))
+    fireEvent.click(screen.getByRole('button', { name: 'Save relationship correction' }))
+    expect(await screen.findByText('Relationship type is invalid.')).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('DependsOn')
+  })
+
+  it('preserves unrelated dirty drafts when another concept correction succeeds', async () => {
+    const secondConcept = {
+      ...concept,
+      id: 'concept-2',
+      name: 'Backpropagation',
+      definition: 'A method for adjusting weights.',
+    }
+    const multiGraph: KnowledgeGraph = {
+      ...graph,
+      concepts: [concept, secondConcept],
+      relationships: [{ ...relationship, toConceptId: secondConcept.id }],
+    }
+    const refreshedGraph: KnowledgeGraph = {
+      ...multiGraph,
+      concepts: [concept, { ...secondConcept, name: 'Corrected backpropagation' }],
+      relationships: [{ ...relationship, toConceptId: secondConcept.id }],
+    }
+    fetchMock.mockResolvedValueOnce(response(multiGraph))
+    render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
+    await screen.findByText('Backpropagation')
+
+    const conceptNames = screen.getAllByLabelText('Concept name')
+    fireEvent.change(conceptNames[0], { target: { value: 'Unsubmitted neural network' } })
+    fetchMock.mockResolvedValueOnce(response({ errors: { name: ['Correction failed.'] } }, 400))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save concept correction' })[0])
+    expect(await screen.findByText('Correction failed.')).toBeTruthy()
+
+    fireEvent.change(screen.getAllByLabelText('Concept name')[1], {
+      target: { value: 'Corrected backpropagation' },
+    })
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
+    fireEvent.click(screen.getByRole('option', { name: 'DependsOn' }))
+    fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(refreshedGraph))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save concept correction' })[1])
+
+    expect(await screen.findByText('Knowledge updated.')).toBeTruthy()
+    expect((screen.getAllByLabelText('Concept name')[0] as HTMLInputElement).value).toBe('Unsubmitted neural network')
+    expect((screen.getAllByLabelText('Concept name')[1] as HTMLInputElement).value).toBe('Corrected backpropagation')
+    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('DependsOn')
+  })
+
+  it('preserves dirty concept and relationship drafts when the session token refreshes', async () => {
+    fetchMock.mockResolvedValueOnce(response(graph))
+    const { rerender } = render(<KnowledgeReview token="old-token" source={source} onClose={() => undefined} />)
+    await screen.findByText('Neural network')
+
+    fireEvent.change(screen.getByLabelText('Concept name'), { target: { value: 'Unsaved across refresh' } })
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
+    fireEvent.click(screen.getByRole('option', { name: 'DependsOn' }))
+    fetchMock.mockResolvedValueOnce(response(graph))
+    rerender(<KnowledgeReview token="new-token" source={source} onClose={() => undefined} />)
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Unsaved across refresh')
+    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('DependsOn')
+    expect(fetchMock).toHaveBeenNthCalledWith(2, `/api/v1/sources/${source.id}/knowledge`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + 'new-token' },
+    })
+  })
+
   it('reports unavailable processing, validation, authentication, and network errors without clearing drafts', async () => {
     fetchMock.mockResolvedValueOnce(response(graph))
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
