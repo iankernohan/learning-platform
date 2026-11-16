@@ -114,6 +114,21 @@ describe('authenticated source capture', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
   })
 
+  it('opens knowledge review for a listed source', async () => {
+    fetchMock.mockResolvedValueOnce(response(page([source('source-1', 'Original source text')])))
+      .mockResolvedValueOnce(response({ concepts: [], relationships: [], reviewHistory: [] }))
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByText('Original source text')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge' }))
+    expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/sources/source-1/knowledge', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + 'access-1' },
+    })
+  })
+
   it('keeps form data on validation, 401, API validation and network errors', async () => {
     await signedIn()
     fireEvent.click(screen.getByRole('button', { name: 'Save source' }))
