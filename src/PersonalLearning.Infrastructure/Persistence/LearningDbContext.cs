@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Domain.LearningSources;
 using PersonalLearning.Domain.RetrievalItems;
+using PersonalLearning.Domain.ReviewSessions;
 
 namespace PersonalLearning.Infrastructure.Persistence;
 
@@ -22,6 +23,10 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
     public DbSet<RetrievalItemSchedulingStateRecord> RetrievalItemSchedulingStates =>
         Set<RetrievalItemSchedulingStateRecord>();
 
+    public DbSet<ReviewSession> ReviewSessions => Set<ReviewSession>();
+
+    public DbSet<ReviewSessionItem> ReviewSessionItems => Set<ReviewSessionItem>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new LearningSourceConfiguration());
@@ -31,5 +36,7 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
         modelBuilder.ApplyConfiguration(new RetrievalItemConfiguration());
         modelBuilder.ApplyConfiguration(new RetrievalItemConceptConfiguration());
         modelBuilder.ApplyConfiguration(new RetrievalItemSchedulingStateConfiguration());
+        modelBuilder.ApplyConfiguration(new ReviewSessionConfiguration());
+        modelBuilder.ApplyConfiguration(new ReviewSessionItemConfiguration());
     }
 }

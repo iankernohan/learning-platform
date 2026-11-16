@@ -350,6 +350,83 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.ToTable("retrieval_item_concepts", (string)null);
                 });
 
+            modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CurrentItemIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CompletedAt");
+
+                    b.ToTable("review_sessions", (string)null);
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewSessionItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ExerciseType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsNew")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("RetrievalItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RetrievalItemId");
+
+                    b.HasIndex("SessionId", "Order")
+                        .IsUnique();
+
+                    b.HasIndex("SessionId", "RetrievalItemId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "IsNew");
+
+                    b.HasIndex("UserId", "SessionId");
+
+                    b.ToTable("review_session_items", (string)null);
+                });
+
             modelBuilder.Entity("PersonalLearning.Infrastructure.Persistence.RetrievalItemSchedulingStateRecord", b =>
                 {
                     b.Property<Guid>("RetrievalItemId")
@@ -460,6 +537,22 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewSessionItem", b =>
+                {
+                    b.HasOne("PersonalLearning.Domain.RetrievalItems.RetrievalItem", null)
+                        .WithMany()
+                        .HasForeignKey("RetrievalItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PersonalLearning.Domain.ReviewSessions.ReviewSession", null)
+                        .WithMany("Items")
+                        .HasForeignKey("UserId", "SessionId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PersonalLearning.Infrastructure.Persistence.RetrievalItemSchedulingStateRecord", b =>
                 {
                     b.HasOne("PersonalLearning.Domain.RetrievalItems.RetrievalItem", null)
@@ -472,6 +565,11 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PersonalLearning.Domain.RetrievalItems.RetrievalItem", b =>
                 {
                     b.Navigation("ConceptLinks");
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewSession", b =>
+                {
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

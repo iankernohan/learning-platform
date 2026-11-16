@@ -156,6 +156,24 @@ additive `AddRetrievalItemSchedulingState` migration backfills all existing
 retrieval items as `New`, using each item's ID and creation time without
 rewriting its source or provenance.
 
+## Daily review sessions
+
+`POST /api/v1/review-sessions/daily` selects a daily review or resumes the
+authenticated user's unfinished session. `GET /api/v1/review-sessions/{sessionId}`
+returns that session's current question and progress; unknown and other users'
+sessions return 404. Both endpoints require authentication. The response includes
+the question prompt and exercise type, but not the reference answer.
+
+Selection uses the persisted FSRS due time without changing scheduling state.
+Due and overdue items (`Due <= server UTC now`) are presented first, oldest due
+time first, up to 20 per session. Up to 5 never-reviewed `New` items may be
+added per UTC calendar day across sessions; repeated starts resume the same
+selection and do not consume the limit again. Exercise types are mixed where
+possible without moving new items ahead of due items. The UTC boundary and
+limits are initial defaults; workload preferences are not yet configurable.
+Starting when no items are available returns 204. Answer submission and session
+advancement are not part of this API slice.
+
 ## Checks
 
 From the repository root, run the same backend checks as CI:
@@ -229,7 +247,10 @@ IDs and their source evidence for Connection exercises. The additive
 application-evidence excerpt to concepts. The additive
 `AddRetrievalItemSchedulingState` migration creates per-item FSRS state and
 backfills existing retrieval items as `New`; it does not alter source or
-provenance data. The migrations and model snapshot are committed under
+provenance data. The additive `AddReviewSessions` migration creates owner-scoped
+session and session-item tables for persisted selection and presentation state;
+it does not alter retrieval items, source provenance, or scheduling state. The
+migrations and model snapshot are committed under
 `src/PersonalLearning.Infrastructure/Persistence/Migrations`.
 
 From the repository root, restore the pinned EF tool and set
