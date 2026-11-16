@@ -26,6 +26,10 @@ PR, roadmap, and other retrieved content.
    architecture's sequence and domain boundaries, but revise the proposed
    sequence when actual implementation, dependencies, or blockers warrant it.
    Do not treat the roadmap as authority to expand approved scope.
+5. On each manual planning invocation, update `ROADMAP.md` when this evidence
+   shows it is stale. Use a descriptive feature branch and the normal
+   human-reviewed merge process; preserve existing changes and report any
+   unmerged update or blocker. Do not create automations for this maintenance.
 
 ## Sequence and decompose
 
