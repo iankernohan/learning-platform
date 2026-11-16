@@ -1,0 +1,354 @@
+import { useEffect, useState } from 'react'
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material'
+import {
+  correctConcept,
+  correctRelationship,
+  getSourceKnowledge,
+  processSource,
+  reviewConcept,
+  reviewRelationship,
+} from './knowledge'
+import type {
+  ConceptCorrection,
+  KnowledgeConcept,
+  KnowledgeGraph,
+  KnowledgeRelationship,
+  KnowledgeReviewAction,
+  KnowledgeReviewEvent,
+} from './knowledge'
+import type { LearningSource } from './sources'
+
+interface ConceptDraft extends ConceptCorrection {}
+
+function message(error: unknown) {
+  return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+}
+
+function conceptDrafts(concepts: KnowledgeConcept[]): Record<string, ConceptDraft> {
+  return Object.fromEntries(concepts.map((concept) => [concept.id, {
+    name: concept.name,
+    definition: concept.definition,
+    explanation: concept.explanation ?? '',
+    applicationEvidence: concept.applicationEvidence ?? '',
+  }]))
+}
+
+function historyFor(
+  history: KnowledgeReviewEvent[],
+  conceptId: string | null,
+  relationshipId: string | null,
+) {
+  return history.filter((event) =>
+    (conceptId !== null && event.conceptId === conceptId) ||
+    (relationshipId !== null && event.relationshipId === relationshipId))
+}
+
+function ReviewHistory({ events }: { events: KnowledgeReviewEvent[] }) {
+  if (events.length === 0) return null
+  return (
+    <Box>
+      <Typography variant="subtitle2">Review history</Typography>
+      <Stack component="ul" spacing={1} sx={{ pl: 2 }}>
+        {events.map((event) => (
+          <Box component="li" key={event.id}>
+            <Typography>
+              {event.action} · {event.actor} · {new Date(event.createdAt).toLocaleString()}
+            </Typography>
+            {event.oldValue && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>Before: {event.oldValue}</Typography>}
+            {event.newValue && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>After: {event.newValue}</Typography>}
+            {event.note && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>Note: {event.note}</Typography>}
+          </Box>
+        ))}
+      </Stack>
+    </Box>
+  )
+}
+
+function ItemState({
+  status,
+  confidence,
+  flags,
+}: {
+  status: string
+  confidence: number
+  flags: string[]
+}) {
+  return (
+    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+      <Chip size="small" label={status} />
+      <Chip size="small" label={`Confidence: ${confidence}`} />
+      {flags.map((flag) => <Chip size="small" color="warning" label={flag} key={flag} />)}
+      {flags.length === 0 && <Typography variant="body2">No review flags</Typography>}
+    </Stack>
+  )
+}
+
+function ConceptCard({
+  concept,
+  graph,
+  draft,
+  note,
+  busy,
+  onDraftChange,
+  onNoteChange,
+  onCorrect,
+  onReview,
+}: {
+  concept: KnowledgeConcept
+  graph: KnowledgeGraph
+  draft: ConceptDraft
+  note: string
+  busy: boolean
+  onDraftChange: (draft: ConceptDraft) => void
+  onNoteChange: (note: string) => void
+  onCorrect: () => void
+  onReview: (action: KnowledgeReviewAction) => void
+}) {
+  return (
+    <Stack component="article" spacing={1.5} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
+      <Typography component="h4" variant="h6">{concept.name}</Typography>
+      <ItemState status={concept.reviewStatus} confidence={concept.confidence} flags={concept.reviewFlags} />
+      <Typography variant="subtitle2">Source evidence</Typography>
+      <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{concept.evidence}</Typography>
+      <TextField label="Concept name" value={draft.name} disabled={busy} onChange={(event) => onDraftChange({ ...draft, name: event.target.value })} />
+      <TextField label="Definition" multiline minRows={2} value={draft.definition} disabled={busy} onChange={(event) => onDraftChange({ ...draft, definition: event.target.value })} />
+      <TextField label="Explanation (optional)" multiline minRows={2} value={draft.explanation} disabled={busy} onChange={(event) => onDraftChange({ ...draft, explanation: event.target.value })} />
+      <TextField
+        label="Application evidence (optional exact source excerpt)"
+        multiline
+        minRows={2}
+        value={draft.applicationEvidence}
+        disabled={busy}
+        onChange={(event) => onDraftChange({ ...draft, applicationEvidence: event.target.value })}
+      />
+      {concept.applicationEvidence && (
+        <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          Current application evidence: {concept.applicationEvidence}
+        </Typography>
+      )}
+      <Box><Button disabled={busy} onClick={onCorrect}>Save concept correction</Button></Box>
+      <TextField label="Clarification note" value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        <Button disabled={busy} onClick={() => onReview('accept')}>Accept concept</Button>
+        <Button disabled={busy} onClick={() => onReview('reject')}>Reject concept</Button>
+        <Button disabled={busy || !note.trim()} onClick={() => onReview('clarify')}>Request concept clarification</Button>
+      </Stack>
+      <ReviewHistory events={historyFor(graph.reviewHistory, concept.id, null)} />
+    </Stack>
+  )
+}
+
+function RelationshipCard({
+  relationship,
+  graph,
+  labels,
+  note,
+  busy,
+  onTypeChange,
+  onNoteChange,
+  onCorrect,
+  onReview,
+}: {
+  relationship: KnowledgeRelationship
+  graph: KnowledgeGraph
+  labels: Map<string, string>
+  note: string
+  busy: boolean
+  onTypeChange: (type: string) => void
+  onNoteChange: (note: string) => void
+  onCorrect: () => void
+  onReview: (action: KnowledgeReviewAction) => void
+}) {
+  return (
+    <Stack component="article" spacing={1.5} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
+      <Typography component="h4" variant="h6">
+        {labels.get(relationship.fromConceptId) ?? 'Unknown concept'} — {relationship.type} → {labels.get(relationship.toConceptId) ?? 'Unknown concept'}
+      </Typography>
+      <ItemState status={relationship.reviewStatus} confidence={relationship.confidence} flags={relationship.reviewFlags} />
+      <Typography variant="subtitle2">Source evidence</Typography>
+      <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{relationship.evidence}</Typography>
+      <TextField
+        label="Relationship type"
+        select
+        value={relationship.type}
+        disabled={busy}
+        onChange={(event) => onTypeChange(event.target.value)}
+      >
+        {['Uses', 'DependsOn', 'ExampleOf', 'ContrastsWith', 'PartOf', 'RelatedTo'].map((type) => (
+          <MenuItem key={type} value={type}>{type}</MenuItem>
+        ))}
+      </TextField>
+      <Box><Button disabled={busy} onClick={onCorrect}>Save relationship correction</Button></Box>
+      <TextField label="Clarification note" value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        <Button disabled={busy} onClick={() => onReview('accept')}>Accept relationship</Button>
+        <Button disabled={busy} onClick={() => onReview('reject')}>Reject relationship</Button>
+        <Button disabled={busy || !note.trim()} onClick={() => onReview('clarify')}>Request relationship clarification</Button>
+      </Stack>
+      <ReviewHistory events={historyFor(graph.reviewHistory, null, relationship.id)} />
+    </Stack>
+  )
+}
+
+export function KnowledgeReview({
+  token,
+  source,
+  onClose,
+}: {
+  token: string
+  source: LearningSource
+  onClose: () => void
+}) {
+  const [graph, setGraph] = useState<KnowledgeGraph | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, ConceptDraft>>({})
+  const [relationshipTypes, setRelationshipTypes] = useState<Record<string, string>>({})
+  const [notes, setNotes] = useState<Record<string, string>>({})
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  async function loadKnowledge() {
+    setLoading(true)
+    setError('')
+    try {
+      const next = await getSourceKnowledge(token, source.id)
+      setGraph(next)
+      setDrafts(conceptDrafts(next.concepts))
+      setRelationshipTypes(Object.fromEntries(next.relationships.map((item) => [item.id, item.type])))
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadKnowledge()
+  }, [token, source.id])
+
+  async function runReview(action: () => Promise<unknown>) {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await action()
+      await loadKnowledge()
+      setNotice('Knowledge updated.')
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function process() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const next = await processSource(token, source.id)
+      setGraph(next)
+      setDrafts(conceptDrafts(next.concepts))
+      setRelationshipTypes(Object.fromEntries(next.relationships.map((item) => [item.id, item.type])))
+      setNotice('Source processing completed.')
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const labels = new Map((graph?.concepts ?? []).map((concept) => [concept.id, concept.name]))
+
+  return (
+    <Stack spacing={2} sx={{ mt: 2 }}>
+      <Stack direction="row" spacing={2} alignItems="center">
+        <Typography component="h3" variant="h6">Knowledge review</Typography>
+        <Button onClick={onClose}>Close knowledge review</Button>
+      </Stack>
+      <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        Source: {source.subject || source.topic || source.source || source.createdAt}
+      </Typography>
+      {error && <Alert severity="error">{error}</Alert>}
+      {notice && <Alert severity="success">{notice}</Alert>}
+      {loading && <Typography role="status">Loading knowledge…</Typography>}
+      {!loading && !graph && <Button onClick={() => void loadKnowledge()}>Retry loading knowledge</Button>}
+      {!loading && graph && <>
+        <Button variant="contained" disabled={busy} onClick={() => void process()}>
+          {busy ? 'Processing…' : 'Process source'}
+        </Button>
+        {graph.concepts.length === 0 && graph.relationships.length === 0 && (
+          <Typography>No concepts or relationships are available for this source yet.</Typography>
+        )}
+        {graph.concepts.length > 0 && <>
+          <Typography component="h3" variant="h6">Concepts</Typography>
+          {graph.concepts.map((concept) => (
+            <ConceptCard
+              key={concept.id}
+              concept={concept}
+              graph={graph}
+              draft={drafts[concept.id] ?? {
+                name: concept.name,
+                definition: concept.definition,
+                explanation: concept.explanation ?? '',
+                applicationEvidence: concept.applicationEvidence ?? '',
+              }}
+              note={notes[concept.id] ?? ''}
+              busy={busy}
+              onDraftChange={(draft) => setDrafts((current) => ({ ...current, [concept.id]: draft }))}
+              onNoteChange={(note) => setNotes((current) => ({ ...current, [concept.id]: note }))}
+              onCorrect={() => {
+                const draft = drafts[concept.id] ?? conceptDrafts([concept])[concept.id]
+                void runReview(async () => {
+                  await correctConcept(token, concept.id, {
+                    name: draft.name,
+                    definition: draft.definition,
+                    explanation: draft.explanation || null,
+                    applicationEvidence: draft.applicationEvidence || null,
+                  })
+                })
+              }}
+              onReview={(action) => void runReview(() => reviewConcept(token, concept.id, action, notes[concept.id]))}
+            />
+          ))}
+        </>}
+        {graph.relationships.length > 0 && <>
+          <Typography component="h3" variant="h6">Relationships</Typography>
+          {graph.relationships.map((relationship) => (
+            <RelationshipCard
+              key={relationship.id}
+              relationship={relationship}
+              graph={graph}
+              labels={labels}
+              note={notes[relationship.id] ?? ''}
+              busy={busy}
+              onTypeChange={(type) => setRelationshipTypes((current) => ({ ...current, [relationship.id]: type }))}
+              onNoteChange={(note) => setNotes((current) => ({ ...current, [relationship.id]: note }))}
+              onCorrect={() => void runReview(() => correctRelationship(
+                token,
+                relationship.id,
+                relationshipTypes[relationship.id] ?? relationship.type,
+              ))}
+              onReview={(action) => void runReview(() => reviewRelationship(
+                token,
+                relationship.id,
+                action,
+                notes[relationship.id],
+              ))}
+            />
+          ))}
+        </>}
+      </>}
+    </Stack>
+  )
+}

@@ -5,6 +5,7 @@ import { Alert, Box, Button, Container, Stack, TextField, Typography } from '@mu
 import { auth } from './auth'
 import { createSource, listSources } from './sources'
 import { ReviewFlow } from './ReviewFlow'
+import { KnowledgeReview } from './KnowledgeReview'
 import type { LearningSource } from './sources'
 
 function message(error: unknown) {
@@ -65,6 +66,7 @@ function Sources({ token }: { token: string }) {
   const [listError, setListError] = useState('')
   const [formError, setFormError] = useState('')
   const [success, setSuccess] = useState('')
+  const [selectedSource, setSelectedSource] = useState<LearningSource | null>(null)
   const [originalText, setOriginalText] = useState('')
   const [subject, setSubject] = useState('')
   const [topic, setTopic] = useState('')
@@ -151,11 +153,20 @@ function Sources({ token }: { token: string }) {
             <Box component="li" key={item.id}>
               <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.originalText}</Typography>
               {[item.subject, item.topic, item.source, ...(item.tags ?? [])].filter(Boolean).join(' · ')}
+              <Box>
+                <Button onClick={() => setSelectedSource(item)}>Review knowledge</Button>
+              </Box>
             </Box>
           ))}
         </Stack>
         {!loading && (listError || items.length < total) && <Button onClick={() => void loadMore()}>{listError ? 'Retry loading' : 'Load more'}</Button>}
       </Box>
+      {selectedSource && <KnowledgeReview
+        key={selectedSource.id}
+        token={token}
+        source={selectedSource}
+        onClose={() => setSelectedSource(null)}
+      />}
     </Stack>
   )
 }
