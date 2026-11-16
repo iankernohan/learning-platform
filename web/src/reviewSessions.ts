@@ -1,0 +1,119 @@
+export type ReviewRating = 'Again' | 'Hard' | 'Good' | 'Easy'
+export type AnswerCorrectness = 'Incorrect' | 'PartiallyCorrect' | 'Correct'
+
+export interface AnswerEvaluationFinding {
+  description: string
+  evidence: string
+}
+
+export interface AnswerEvaluation {
+  contractVersion: string
+  correctness: AnswerCorrectness
+  omissions: AnswerEvaluationFinding[]
+  misconceptions: AnswerEvaluationFinding[]
+  evidenceUsed: string[]
+  feedback: string
+  suggestedRating: ReviewRating
+  confidence: number
+  followUpQuestion: string | null
+  followUpPurposeful: boolean
+}
+
+export interface ReviewSessionItem {
+  sessionItemId: string
+  retrievalItemId: string
+  prompt: string
+  exerciseType: string
+  isNew: boolean
+  position: number
+  answer: string | null
+  followUpAnswer: string | null
+  evaluation: AnswerEvaluation | null
+}
+
+export interface ReviewSession {
+  id: string
+  startedAt: string
+  completedAt: string | null
+  currentItem: ReviewSessionItem | null
+  progress: {
+    currentItemNumber: number | null
+    completedItems: number
+    totalItems: number
+  }
+}
+
+export interface ReviewHistoryItem {
+  id: string
+  retrievalItemId: string
+  reviewedAt: string
+  prompt: string
+  exerciseType: string
+  answer: string
+  followUpAnswer: string | null
+  evaluation: AnswerEvaluation
+  confirmedRating: ReviewRating
+}
+
+async function request<T>(
+  token: string,
+  url: string,
+  method = 'GET',
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    cache: 'no-store',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('Your session was not accepted. Sign out and sign in again.')
+    }
+    const problem = await response.json().catch(() => null)
+    if (typeof problem?.detail === 'string') throw new Error(problem.detail)
+    if (typeof problem?.message === 'string') throw new Error(problem.message)
+    throw new Error('The review API could not complete the request. Please try again.')
+  }
+  if (response.status === 204) return null as T
+  return response.json() as Promise<T>
+}
+
+export function startOrResumeReview(token: string): Promise<ReviewSession | null> {
+  return request(token, '/api/v1/review-sessions/daily', 'POST')
+}
+
+export function submitReviewAnswer(
+  token: string,
+  sessionId: string,
+  sessionItemId: string,
+  answer: string,
+  isFollowUp: boolean,
+): Promise<ReviewSession> {
+  return request(token, `/api/v1/review-sessions/${sessionId}/answers`, 'POST', {
+    sessionItemId,
+    answer,
+    isFollowUp,
+  })
+}
+
+export function confirmReviewRating(
+  token: string,
+  sessionId: string,
+  sessionItemId: string,
+  rating: ReviewRating,
+): Promise<ReviewSession> {
+  return request(token, `/api/v1/review-sessions/${sessionId}/confirm`, 'POST', {
+    sessionItemId,
+    rating,
+  })
+}
+
+export function getReviewHistory(token: string): Promise<{ items: ReviewHistoryItem[] }> {
+  return request(token, '/api/v1/review-sessions/history?limit=20')
+}

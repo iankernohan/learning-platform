@@ -120,6 +120,8 @@ builder.Services.AddScoped<RetrievalItemSchedulingService>();
 builder.Services.AddScoped<ReviewSelectionPolicy>();
 builder.Services.AddScoped<IReviewSessionRepository, ReviewSessionRepository>();
 builder.Services.AddScoped<ReviewSessionService>();
+builder.Services.AddScoped<AnswerEvaluationValidator>();
+builder.Services.AddSingleton<IAnswerEvaluator, UnavailableAnswerEvaluator>();
 builder.Services.AddScoped<RetrievalItemGenerationValidator>();
 builder.Services.AddScoped<RetrievalItemGenerationService>();
 builder.Services.AddSingleton<IRetrievalItemGenerator, UnavailableRetrievalItemGenerator>();

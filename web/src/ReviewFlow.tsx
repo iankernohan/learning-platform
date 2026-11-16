@@ -1,0 +1,204 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import {
+  Alert,
+  Box,
+  Button,
+  FormControl,
+  FormControlLabel,
+  Radio,
+  RadioGroup,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material'
+import {
+  confirmReviewRating,
+  getReviewHistory,
+  startOrResumeReview,
+  submitReviewAnswer,
+} from './reviewSessions'
+import type { ReviewHistoryItem, ReviewRating, ReviewSession } from './reviewSessions'
+
+function message(error: unknown) {
+  return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+}
+
+const ratings: ReviewRating[] = ['Again', 'Hard', 'Good', 'Easy']
+
+export function ReviewFlow({ token }: { token: string }) {
+  const [session, setSession] = useState<ReviewSession | null>(null)
+  const [answer, setAnswer] = useState('')
+  const [rating, setRating] = useState<ReviewRating | ''>('')
+  const [history, setHistory] = useState<ReviewHistoryItem[]>([])
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [historyError, setHistoryError] = useState('')
+
+  const current = session?.currentItem ?? null
+  const evaluation = current?.evaluation ?? null
+  const awaitingFollowUp = Boolean(evaluation?.followUpQuestion && !current?.followUpAnswer)
+  const readyToConfirm = Boolean(evaluation && !awaitingFollowUp)
+
+  function applySession(next: ReviewSession | null) {
+    setSession(next)
+    const item = next?.currentItem
+    const needsFollowUp = Boolean(item?.evaluation?.followUpQuestion && !item.followUpAnswer)
+    setAnswer(needsFollowUp ? item?.followUpAnswer ?? '' : item?.answer ?? '')
+    setRating(needsFollowUp ? '' : item?.evaluation?.suggestedRating ?? '')
+  }
+
+  async function loadSession() {
+    setLoading(true)
+    setError('')
+    try {
+      applySession(await startOrResumeReview(token))
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function submitAnswer(event: FormEvent) {
+    event.preventDefault()
+    if (!session || !current || !answer.trim()) {
+      setError('Enter an answer before submitting.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      applySession(await submitReviewAnswer(
+        token,
+        session.id,
+        current.sessionItemId,
+        answer,
+        awaitingFollowUp,
+      ))
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function confirmRating() {
+    if (!session || !current || !rating) return
+    setBusy(true)
+    setError('')
+    try {
+      applySession(await confirmReviewRating(token, session.id, current.sessionItemId, rating))
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function showHistory() {
+    setHistoryError('')
+    try {
+      setHistory((await getReviewHistory(token)).items)
+    } catch (reason) {
+      setHistoryError(message(reason))
+    }
+  }
+
+  return (
+    <Stack spacing={2} sx={{ mt: 4 }}>
+      <Typography component="h2" variant="h5">Daily review</Typography>
+      {error && <Alert severity="error">{error}</Alert>}
+      {!session && <Button onClick={() => void loadSession()} disabled={loading}>
+        {loading ? 'Loading review…' : 'Start or resume review'}
+      </Button>}
+      {session && <Box>
+        <Typography role="status">
+          {session.progress.completedItems} of {session.progress.totalItems} items complete
+        </Typography>
+        {!current && <Typography sx={{ mt: 2 }}>Review session complete. No due items remain.</Typography>}
+        {current && <Stack spacing={2} sx={{ mt: 2 }}>
+          <Typography variant="subtitle2">
+            Question {session.progress.currentItemNumber} · {current.exerciseType}
+          </Typography>
+          <Typography component="h3" variant="h6">{current.prompt}</Typography>
+          {evaluation && current.answer && (
+            <Typography sx={{ whiteSpace: 'pre-wrap' }}>Your answer: {current.answer}</Typography>
+          )}
+          {evaluation && current.followUpAnswer && (
+            <Typography sx={{ whiteSpace: 'pre-wrap' }}>Your follow-up: {current.followUpAnswer}</Typography>
+          )}
+          {!readyToConfirm && <Box component="form" onSubmit={(event: FormEvent) => void submitAnswer(event)}>
+            <Stack spacing={2}>
+              {awaitingFollowUp && <Typography>{evaluation?.followUpQuestion}</Typography>}
+              <TextField
+                label={awaitingFollowUp ? 'Follow-up answer' : 'Your answer'}
+                multiline
+                minRows={3}
+                disabled={busy}
+                value={answer}
+                onChange={(event) => setAnswer(event.target.value)}
+              />
+              <Box>
+                <Button type="submit" variant="contained" disabled={busy || !answer.trim()}>
+                  {busy ? 'Evaluating…' : awaitingFollowUp ? 'Submit follow-up' : 'Submit answer'}
+                </Button>
+              </Box>
+            </Stack>
+          </Box>}
+          {evaluation && <Stack spacing={1}>
+            <Alert severity="info">{evaluation.feedback}</Alert>
+            {evaluation.omissions.map((finding, index) => (
+              <Typography key={`omission-${index}`}>Omission: {finding.description}</Typography>
+            ))}
+            {evaluation.misconceptions.map((finding, index) => (
+              <Typography key={`misconception-${index}`}>Misconception: {finding.description}</Typography>
+            ))}
+            <Typography variant="body2">
+              Grounded in: {evaluation.evidenceUsed.join(' · ')}
+            </Typography>
+          </Stack>}
+          {readyToConfirm && evaluation && <Stack spacing={1}>
+            <Typography>
+              Suggested rating: <strong>{evaluation.suggestedRating}</strong>
+            </Typography>
+            <FormControl>
+              <Typography component="legend">Confirm or change your recall rating</Typography>
+              <RadioGroup
+                row
+                aria-label="Final rating"
+                value={rating}
+                onChange={(event) => setRating(event.target.value as ReviewRating)}
+              >
+                {ratings.map((option) => (
+                  <FormControlLabel key={option} value={option} control={<Radio />} label={option} />
+                ))}
+              </RadioGroup>
+            </FormControl>
+            <Box>
+              <Button variant="contained" disabled={busy || !rating} onClick={() => void confirmRating()}>
+                {busy ? 'Saving review…' : 'Confirm rating'}
+              </Button>
+            </Box>
+          </Stack>}
+        </Stack>}
+      </Box>}
+      <Box>
+        <Button onClick={() => void showHistory()}>Show review history</Button>
+        {historyError && <Alert severity="error">{historyError}</Alert>}
+        {history.length > 0 && <Stack component="ul" spacing={1}>
+          {history.map((item) => (
+            <Box component="li" key={item.id}>
+              <Typography>{item.prompt} — {item.confirmedRating}</Typography>
+              <Typography variant="body2">{item.evaluation.feedback}</Typography>
+            </Box>
+          ))}
+        </Stack>}
+        {history.length === 0 && !historyError && session && (
+          <Typography>No completed reviews yet.</Typography>
+        )}
+      </Box>
+    </Stack>
+  )
+}

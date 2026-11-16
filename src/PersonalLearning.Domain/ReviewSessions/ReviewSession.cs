@@ -52,4 +52,23 @@ public sealed class ReviewSession
 
         CompletedAt = completedAt.ToUniversalTime();
     }
+
+    public void CompleteCurrentItem(ReviewSessionItem item, DateTimeOffset completedAt)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var current = Items.OrderBy(sessionItem => sessionItem.Order)
+            .Skip(CurrentItemIndex)
+            .FirstOrDefault();
+        if (CompletedAt is not null || current?.Id != item.Id)
+        {
+            throw new InvalidOperationException("The review session item is not current.");
+        }
+
+        item.Complete(completedAt);
+        CurrentItemIndex++;
+        if (CurrentItemIndex == Items.Count)
+        {
+            Complete(completedAt);
+        }
+    }
 }

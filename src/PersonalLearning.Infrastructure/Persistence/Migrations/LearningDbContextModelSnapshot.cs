@@ -350,6 +350,71 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.ToTable("retrieval_item_concepts", (string)null);
                 });
 
+            modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Answer")
+                        .IsRequired()
+                        .HasMaxLength(10000)
+                        .HasColumnType("character varying(10000)");
+
+                    b.Property<string>("ConfirmedRating")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("EvaluationJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ExerciseType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("FollowUpAnswer")
+                        .HasMaxLength(10000)
+                        .HasColumnType("character varying(10000)");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("RetrievalItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ReviewSessionItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SchedulingStateJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SuggestedRating")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReviewSessionItemId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "ReviewSessionItemId");
+
+                    b.HasIndex("UserId", "ReviewedAt");
+
+                    b.ToTable("review_logs", (string)null);
+                });
+
             modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -382,12 +447,23 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Answer")
+                        .HasMaxLength(10000)
+                        .HasColumnType("character varying(10000)");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EvaluationJson")
+                        .HasColumnType("text");
 
                     b.Property<string>("ExerciseType")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("FollowUpAnswer")
+                        .HasMaxLength(10000)
+                        .HasColumnType("character varying(10000)");
 
                     b.Property<bool>("IsNew")
                         .HasColumnType("boolean");
@@ -534,6 +610,16 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                         .WithMany("ConceptLinks")
                         .HasForeignKey("RetrievalItemId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewLog", b =>
+                {
+                    b.HasOne("PersonalLearning.Domain.ReviewSessions.ReviewSessionItem", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "ReviewSessionItemId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

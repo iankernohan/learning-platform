@@ -27,6 +27,8 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
 
     public DbSet<ReviewSessionItem> ReviewSessionItems => Set<ReviewSessionItem>();
 
+    public DbSet<ReviewLog> ReviewLogs => Set<ReviewLog>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new LearningSourceConfiguration());
@@ -38,5 +40,6 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
         modelBuilder.ApplyConfiguration(new RetrievalItemSchedulingStateConfiguration());
         modelBuilder.ApplyConfiguration(new ReviewSessionConfiguration());
         modelBuilder.ApplyConfiguration(new ReviewSessionItemConfiguration());
+        modelBuilder.ApplyConfiguration(new ReviewLogConfiguration());
     }
 }

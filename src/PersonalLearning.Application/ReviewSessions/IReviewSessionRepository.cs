@@ -1,4 +1,5 @@
 using PersonalLearning.Domain.ReviewSessions;
+using PersonalLearning.Application.Scheduling;
 
 namespace PersonalLearning.Application.ReviewSessions;
 
@@ -13,5 +14,33 @@ public interface IReviewSessionRepository
     Task<ReviewSession?> GetByIdAndUserAsync(
         Guid sessionId,
         string userId,
+        CancellationToken cancellationToken);
+
+    Task<ReviewAnswerContext?> GetCurrentAnswerContextAsync(
+        Guid sessionId,
+        string userId,
+        CancellationToken cancellationToken);
+
+    Task<bool> SaveEvaluationAsync(
+        Guid sessionId,
+        string userId,
+        Guid sessionItemId,
+        string answer,
+        string? followUpAnswer,
+        string evaluationJson,
+        CancellationToken cancellationToken);
+
+    Task<ReviewConfirmationResult> ConfirmCurrentItemAsync(
+        Guid sessionId,
+        string userId,
+        Guid sessionItemId,
+        SchedulingRating rating,
+        DateTimeOffset reviewedAt,
+        Func<SchedulingState, SchedulingState> review,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ReviewLog>> GetHistoryAsync(
+        string userId,
+        int limit,
         CancellationToken cancellationToken);
 }

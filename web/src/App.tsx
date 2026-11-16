@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js'
 import { Alert, Box, Button, Container, Stack, TextField, Typography } from '@mui/material'
 import { auth } from './auth'
 import { createSource, listSources } from './sources'
+import { ReviewFlow } from './ReviewFlow'
 import type { LearningSource } from './sources'
 
 function message(error: unknown) {
@@ -192,6 +193,7 @@ function App() {
           : session ? <>
             <Button sx={{ mt: 2 }} onClick={() => void signOut()}>Sign out</Button>
             {error && <Alert severity="error">{error}</Alert>}
+            <ReviewFlow key={session.user.id} token={session.access_token} />
             <Sources key={session.user.id} token={session.access_token} />
           </> : <AuthForm />}
     </Container>

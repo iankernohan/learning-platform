@@ -1,0 +1,305 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using PersonalLearning.Application.Identity;
+using PersonalLearning.Application.ReviewSessions;
+using PersonalLearning.Application.Scheduling;
+using PersonalLearning.Domain.RetrievalItems;
+using PersonalLearning.Domain.ReviewSessions;
+
+public sealed class ReviewSessionServiceTests
+{
+    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-04-03T12:00:00Z");
+
+    [Fact]
+    public async Task FeedbackIsStoredBeforeRatingConfirmationAndOwnerCanOverrideSuggestion()
+    {
+        var evaluator = new FakeEvaluator();
+        var repository = new FakeReviewSessionRepository();
+        var schedulingEngine = new FakeSchedulingEngine();
+        var service = Service(repository, evaluator, schedulingEngine);
+
+        var submitted = await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "My answer",
+            isFollowUp: false,
+            CancellationToken.None);
+        var evaluation = JsonSerializer.Deserialize<AnswerEvaluationResult>(
+            Assert.IsType<string>(repository.Item.EvaluationJson),
+            EvaluationJsonOptions());
+
+        Assert.NotNull(submitted);
+        Assert.Equal("My answer", repository.Item.Answer);
+        Assert.Equal(SchedulingRating.Good, evaluation!.SuggestedRating);
+        Assert.Equal(0, schedulingEngine.ReviewCalls);
+
+        var result = await service.ConfirmRatingAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            SchedulingRating.Hard,
+            Now,
+            CancellationToken.None);
+
+        Assert.Equal(ReviewConfirmationResult.Confirmed, result);
+        Assert.Equal(SchedulingRating.Hard, repository.ConfirmedRating);
+        Assert.Equal(1, schedulingEngine.ReviewCalls);
+        Assert.Equal(Now, repository.ReviewedAt);
+    }
+
+    [Fact]
+    public async Task EvaluatorCanRequestOnePurposefulFollowUpBeforeFinalFeedback()
+    {
+        var evaluator = new FakeEvaluator(requestFollowUp: true);
+        var repository = new FakeReviewSessionRepository();
+        var service = Service(repository, evaluator, new FakeSchedulingEngine());
+
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "Initial answer",
+            isFollowUp: false,
+            CancellationToken.None);
+        var firstEvaluation = JsonSerializer.Deserialize<AnswerEvaluationResult>(
+            repository.Item.EvaluationJson!,
+            EvaluationJsonOptions());
+
+        Assert.Equal("Can you explain why?", firstEvaluation!.FollowUpQuestion);
+
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "Follow-up answer",
+            isFollowUp: true,
+            CancellationToken.None);
+        var finalEvaluation = JsonSerializer.Deserialize<AnswerEvaluationResult>(
+            repository.Item.EvaluationJson!,
+            EvaluationJsonOptions());
+
+        Assert.Equal("Initial answer", repository.Item.Answer);
+        Assert.Equal("Follow-up answer", repository.Item.FollowUpAnswer);
+        Assert.Null(finalEvaluation!.FollowUpQuestion);
+        Assert.Equal(2, evaluator.CallCount);
+    }
+
+    [Fact]
+    public async Task RepeatedAnswerSubmissionDoesNotInvokeEvaluatorAgain()
+    {
+        var evaluator = new FakeEvaluator();
+        var repository = new FakeReviewSessionRepository();
+        var service = Service(repository, evaluator, new FakeSchedulingEngine());
+
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "Same answer",
+            isFollowUp: false,
+            CancellationToken.None);
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "Same answer",
+            isFollowUp: false,
+            CancellationToken.None);
+
+        Assert.Equal(1, evaluator.CallCount);
+    }
+
+    private static ReviewSessionService Service(
+        FakeReviewSessionRepository repository,
+        FakeEvaluator evaluator,
+        FakeSchedulingEngine schedulingEngine) =>
+        new(
+            new FakeCurrentUser("owner"),
+            repository,
+            new ReviewSelectionPolicy(),
+            evaluator,
+            new AnswerEvaluationValidator(),
+            schedulingEngine);
+
+    private static JsonSerializerOptions EvaluationJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        return options;
+    }
+
+    private sealed class FakeCurrentUser(string subject) : ICurrentUser
+    {
+        public string Subject { get; } = subject;
+    }
+
+    private sealed class FakeEvaluator(bool requestFollowUp = false) : IAnswerEvaluator
+    {
+        public int CallCount { get; private set; }
+
+        public Task<AnswerEvaluationResult> EvaluateAsync(
+            AnswerEvaluationInput input,
+            CancellationToken cancellationToken)
+        {
+            CallCount++;
+            var answerEvidence = input.FollowUpAnswer is null
+                ? null
+                : new AnswerEvaluationFinding("The follow-up addressed the point.", "learns patterns from examples");
+            return Task.FromResult(new AnswerEvaluationResult(
+                AnswerEvaluationValidator.CurrentContractVersion,
+                AnswerCorrectness.PartiallyCorrect,
+                [],
+                answerEvidence is null ? [] : [answerEvidence],
+                ["learns patterns from examples"],
+                "The answer is partly correct.",
+                SchedulingRating.Good,
+                0.8,
+                requestFollowUp && input.FollowUpAnswer is null ? "Can you explain why?" : null,
+                requestFollowUp && input.FollowUpAnswer is null));
+        }
+    }
+
+    private sealed class FakeSchedulingEngine : ISchedulingEngine
+    {
+        public int ReviewCalls { get; private set; }
+
+        public SchedulingState Initialize(Guid cardId, DateTimeOffset createdAt) =>
+            new(cardId, SchedulingCardState.New, null, null, null, createdAt, null);
+
+        public SchedulingState Review(SchedulingState state, SchedulingRating rating, DateTimeOffset reviewedAt)
+        {
+            ReviewCalls++;
+            return state with { LastReview = reviewedAt, Due = reviewedAt.AddDays(1) };
+        }
+    }
+
+    private sealed class FakeReviewSessionRepository : IReviewSessionRepository
+    {
+        public ReviewSession Session { get; } = new("owner", Now);
+
+        public ReviewSessionItem Item { get; }
+
+        public SchedulingRating? ConfirmedRating { get; private set; }
+
+        public DateTimeOffset? ReviewedAt { get; private set; }
+
+        public FakeReviewSessionRepository()
+        {
+            Item = new ReviewSessionItem(
+                Session.Id,
+                "owner",
+                Guid.NewGuid(),
+                0,
+                "Question",
+                RetrievalExerciseType.Recall,
+                isNew: false);
+            Session.AddItem(Item);
+        }
+
+        public Task<ReviewSession?> StartOrResumeAsync(
+            string userId,
+            DateTimeOffset now,
+            Func<ReviewSelectionContext, IReadOnlyList<ReviewSelectionItem>> selectItems,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<ReviewSession?>(userId == "owner" ? Session : null);
+
+        public Task<ReviewSession?> GetByIdAndUserAsync(
+            Guid sessionId,
+            string userId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<ReviewSession?>(sessionId == Session.Id && userId == "owner" ? Session : null);
+
+        public Task<ReviewAnswerContext?> GetCurrentAnswerContextAsync(
+            Guid sessionId,
+            string userId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<ReviewAnswerContext?>(
+                sessionId != Session.Id || userId != "owner" || Session.CurrentItemIndex != Item.Order
+                    ? null
+                    : new ReviewAnswerContext(
+                        Session.Id,
+                        Item.Id,
+                        Item.RetrievalItemId,
+                        Item.Order,
+                        Item.Prompt,
+                        "A reference answer.",
+                        "Award credit for examples.",
+                        ["learns patterns from examples"],
+                        Item.Answer,
+                        Item.FollowUpAnswer,
+                        Item.EvaluationJson,
+                        Item.CompletedAt,
+                        Session.CompletedAt));
+
+        public Task<bool> SaveEvaluationAsync(
+            Guid sessionId,
+            string userId,
+            Guid sessionItemId,
+            string answer,
+            string? followUpAnswer,
+            string evaluationJson,
+            CancellationToken cancellationToken)
+        {
+            if (sessionId != Session.Id || userId != "owner" || sessionItemId != Item.Id)
+            {
+                return Task.FromResult(false);
+            }
+
+            if (Item.EvaluationJson is not null &&
+                (Item.Answer != answer ||
+                 (followUpAnswer is not null && Item.FollowUpAnswer is not null &&
+                  Item.FollowUpAnswer != followUpAnswer)))
+            {
+                return Task.FromResult(false);
+            }
+
+            if (Item.EvaluationJson is null || followUpAnswer is not null && Item.FollowUpAnswer is null)
+            {
+                Item.SetEvaluation(answer, followUpAnswer, evaluationJson);
+            }
+
+            return Task.FromResult(true);
+        }
+
+        public Task<ReviewConfirmationResult> ConfirmCurrentItemAsync(
+            Guid sessionId,
+            string userId,
+            Guid sessionItemId,
+            SchedulingRating rating,
+            DateTimeOffset reviewedAt,
+            Func<SchedulingState, SchedulingState> review,
+            CancellationToken cancellationToken)
+        {
+            if (sessionId != Session.Id || userId != "owner")
+            {
+                return Task.FromResult(ReviewConfirmationResult.NotFound);
+            }
+
+            if (Item.CompletedAt is not null)
+            {
+                return Task.FromResult(ConfirmedRating == rating
+                    ? ReviewConfirmationResult.AlreadyConfirmed
+                    : ReviewConfirmationResult.Conflict);
+            }
+
+            if (sessionItemId != Item.Id)
+            {
+                return Task.FromResult(ReviewConfirmationResult.Conflict);
+            }
+
+            ConfirmedRating = rating;
+            ReviewedAt = reviewedAt;
+            review(new SchedulingState(
+                Item.RetrievalItemId,
+                SchedulingCardState.New,
+                null,
+                null,
+                null,
+                Now,
+                null));
+            Session.CompleteCurrentItem(Item, reviewedAt);
+            return Task.FromResult(ReviewConfirmationResult.Confirmed);
+        }
+
+        public Task<IReadOnlyList<ReviewLog>> GetHistoryAsync(
+            string userId,
+            int limit,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ReviewLog>>([]);
+    }
+}
