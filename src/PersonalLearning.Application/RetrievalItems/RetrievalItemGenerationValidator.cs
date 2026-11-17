@@ -15,46 +15,15 @@ public sealed class RetrievalItemGenerationValidator
             contract.Version != RetrievalItemGenerationVersions.Current ||
             contract.Items is null ||
             contract.Items.Count is < 1 or > 50 ||
-            string.IsNullOrEmpty(originalContent) ||
-            approvedConcepts is null ||
-            approvedConcepts.Count == 0)
+            approvedConcepts is null)
         {
             throw new RetrievalItemGenerationValidationException();
         }
 
-        if (approvedConcepts.Select(concept => concept.Id).Distinct().Count() != approvedConcepts.Count ||
-            approvedConcepts.Any(concept =>
-                concept is null ||
-                concept.Id == Guid.Empty ||
-                !IsText(concept.Name, 200) ||
-                !IsText(concept.Definition, 4_000) ||
-                (concept.Explanation is not null && !IsText(concept.Explanation, 4_000)) ||
-                !IsText(concept.Evidence, 1_000) ||
-                !originalContent.Contains(concept.Evidence, StringComparison.Ordinal) ||
-                (concept.ApplicationEvidence is not null &&
-                 (!IsText(concept.ApplicationEvidence, KnowledgeConcept.MaxApplicationEvidenceLength) ||
-                  !originalContent.Contains(concept.ApplicationEvidence, StringComparison.Ordinal)))))
-        {
-            throw new RetrievalItemGenerationValidationException();
-        }
+        ValidateKnowledge(originalContent, approvedConcepts, approvedConnections);
 
         var conceptsById = approvedConcepts.ToDictionary(concept => concept.Id);
-        var connections = (approvedConnections ?? []).ToArray();
-        if (connections.Select(connection => connection.Id).Distinct().Count() != connections.Length ||
-            connections.Any(connection =>
-                connection is null ||
-                connection.Id == Guid.Empty ||
-                connection.FromConceptId == connection.ToConceptId ||
-                !conceptsById.ContainsKey(connection.FromConceptId) ||
-                !conceptsById.ContainsKey(connection.ToConceptId) ||
-                !Enum.IsDefined(connection.Type) ||
-                !IsText(connection.Evidence, 1_000) ||
-                !originalContent.Contains(connection.Evidence, StringComparison.Ordinal)))
-        {
-            throw new RetrievalItemGenerationValidationException();
-        }
-
-        var connectionsById = connections.ToDictionary(connection => connection.Id);
+        var connectionsById = (approvedConnections ?? []).ToDictionary(connection => connection.Id);
         var itemKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in contract.Items)
         {
@@ -84,6 +53,47 @@ public sealed class RetrievalItemGenerationValidator
             {
                 throw new RetrievalItemGenerationValidationException();
             }
+        }
+    }
+
+    public void ValidateKnowledge(
+        string originalContent,
+        IReadOnlyCollection<ApprovedRetrievalConcept> approvedConcepts,
+        IReadOnlyCollection<ApprovedRetrievalConnection>? approvedConnections = null)
+    {
+        if (string.IsNullOrEmpty(originalContent) ||
+            approvedConcepts is null ||
+            approvedConcepts.Count == 0 ||
+            approvedConcepts.Any(concept =>
+                concept is null ||
+                concept.Id == Guid.Empty ||
+                !IsText(concept.Name, 200) ||
+                !IsText(concept.Definition, 4_000) ||
+                (concept.Explanation is not null && !IsText(concept.Explanation, 4_000)) ||
+                !IsText(concept.Evidence, 1_000) ||
+                !originalContent.Contains(concept.Evidence, StringComparison.Ordinal) ||
+                (concept.ApplicationEvidence is not null &&
+                 (!IsText(concept.ApplicationEvidence, KnowledgeConcept.MaxApplicationEvidenceLength) ||
+                  !originalContent.Contains(concept.ApplicationEvidence, StringComparison.Ordinal)))) ||
+            approvedConcepts.Select(concept => concept.Id).Distinct().Count() != approvedConcepts.Count)
+        {
+            throw new RetrievalItemGenerationValidationException();
+        }
+
+        var conceptsById = approvedConcepts.ToDictionary(concept => concept.Id);
+        var connections = (approvedConnections ?? []).ToArray();
+        if (connections.Any(connection =>
+                connection is null ||
+                connection.Id == Guid.Empty ||
+                connection.FromConceptId == connection.ToConceptId ||
+                !conceptsById.ContainsKey(connection.FromConceptId) ||
+                !conceptsById.ContainsKey(connection.ToConceptId) ||
+                !Enum.IsDefined(connection.Type) ||
+                !IsText(connection.Evidence, 1_000) ||
+                !originalContent.Contains(connection.Evidence, StringComparison.Ordinal)) ||
+            connections.Select(connection => connection.Id).Distinct().Count() != connections.Length)
+        {
+            throw new RetrievalItemGenerationValidationException();
         }
     }
 
