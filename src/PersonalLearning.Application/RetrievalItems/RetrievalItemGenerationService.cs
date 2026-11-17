@@ -1,4 +1,5 @@
 using PersonalLearning.Application.Identity;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Domain.Knowledge;
@@ -11,6 +12,7 @@ public sealed class RetrievalItemGenerationService(
     ILearningSourceRepository sourceRepository,
     IKnowledgeRepository knowledgeRepository,
     IRetrievalItemRepository retrievalItemRepository,
+    IProviderConsentGate providerConsent,
     IRetrievalItemGenerator generator,
     RetrievalItemGenerationValidator validator)
 {
@@ -67,6 +69,8 @@ public sealed class RetrievalItemGenerationService(
         {
             return existing;
         }
+
+        await providerConsent.EnsureGrantedAsync(cancellationToken);
 
         var approvedConcepts = acceptedConcepts
             .Select(concept => new ApprovedRetrievalConcept(

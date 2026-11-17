@@ -1,5 +1,6 @@
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Application.Knowledge;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Domain.Knowledge;
 
 namespace PersonalLearning.Api.Knowledge;
@@ -88,6 +89,12 @@ public static class KnowledgeEndpoints
             return TypedResults.Problem(
                 "Knowledge processing is not configured.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (ProviderConsentRequiredException)
+        {
+            return TypedResults.Problem(
+                "Review and accept the current AI provider disclosure before processing this source.",
+                statusCode: StatusCodes.Status428PreconditionRequired);
         }
         catch (KnowledgeProcessingInProgressException)
         {

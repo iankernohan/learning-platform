@@ -98,8 +98,24 @@ describe('authenticated source capture', () => {
   })
 
   it('lists pages with bearer credentials and signs out', async () => {
-    fetchMock.mockResolvedValueOnce(response(page([source('1', 'First')], 2)))
-      .mockResolvedValueOnce(response(page([source('2', 'Second')], 2)))
+    let sourcePage = 0
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') {
+        return Promise.resolve(response({
+          isGranted: false,
+          disclosureVersion: '1',
+          grantedAt: null,
+          withdrawnAt: null,
+        }))
+      }
+      if (url.startsWith('/api/v1/sources?')) {
+        sourcePage++
+        return Promise.resolve(response(sourcePage === 1
+          ? page([source('1', 'First')], 2)
+          : page([source('2', 'Second')], 2)))
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
     mocks.signOut.mockResolvedValue({ error: null })
     render(<App />)
     authChange(session('user-1', 'access-1'))
@@ -115,14 +131,27 @@ describe('authenticated source capture', () => {
   })
 
   it('opens knowledge review for a listed source', async () => {
-    fetchMock.mockResolvedValueOnce(response(page([source('source-1', 'Original source text')])))
-      .mockResolvedValueOnce(response({ concepts: [], relationships: [], reviewHistory: [] }))
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response({
+        isGranted: false,
+        disclosureVersion: '1',
+        grantedAt: null,
+        withdrawnAt: null,
+      }))
+      if (url === '/api/v1/sources?offset=0&limit=20') {
+        return Promise.resolve(response(page([source('source-1', 'Original source text')])))
+      }
+      if (url === '/api/v1/sources/source-1/knowledge') {
+        return Promise.resolve(response({ concepts: [], relationships: [], reviewHistory: [] }))
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
     render(<App />)
     authChange(session('user-1', 'access-1'))
     expect(await screen.findByText('Original source text')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Review knowledge' }))
     expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/sources/source-1/knowledge', {
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/sources/source-1/knowledge', {
       method: 'GET',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'access-1' },
@@ -131,9 +160,10 @@ describe('authenticated source capture', () => {
 
   it('keeps form data on validation, 401, API validation and network errors', async () => {
     await signedIn()
+    const initialRequestCount = fetchMock.mock.calls.length
     fireEvent.click(screen.getByRole('button', { name: 'Save source' }))
     expect(screen.getByText('Original text must not be empty.')).toBeTruthy()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(initialRequestCount)
     fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Keep me' } })
     fetchMock.mockResolvedValueOnce(response({}, 401))
       .mockResolvedValueOnce(response({ errors: { originalText: ['Invalid source.'] } }, 400))
@@ -150,9 +180,27 @@ describe('authenticated source capture', () => {
 
   it('retries list errors and ignores an earlier account response', async () => {
     let resolveOld!: (value: ReturnType<typeof response>) => void
-    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
-      .mockRejectedValueOnce(new Error('Offline'))
-      .mockResolvedValueOnce(response(page([source('new', 'New account')])))
+    let newAccountCalls = 0
+    fetchMock.mockImplementation((url: string, options: { headers: { Authorization: string } }) => {
+      if (url === '/api/v1/provider-consent') {
+        return Promise.resolve(response({
+          isGranted: false,
+          disclosureVersion: '1',
+          grantedAt: null,
+          withdrawnAt: null,
+        }))
+      }
+      if (url.startsWith('/api/v1/sources?') && options.headers.Authorization.includes('old-token')) {
+        return new Promise((resolve) => { resolveOld = resolve })
+      }
+      if (url.startsWith('/api/v1/sources?')) {
+        newAccountCalls++
+        return newAccountCalls === 1
+          ? Promise.reject(new Error('Offline'))
+          : Promise.resolve(response(page([source('new', 'New account')])))
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
     render(<App />)
     authChange(session('old', 'old-token'))
     authChange(session('new', 'new-token'))

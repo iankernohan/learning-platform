@@ -8,6 +8,7 @@ import { ReviewFlow } from './ReviewFlow'
 import { ProgressDashboard } from './ProgressDashboard'
 import { ReviewPreferencesSettings } from './ReviewPreferencesSettings'
 import { KnowledgeReview } from './KnowledgeReview'
+import { ProviderConsentSettings } from './ProviderConsentSettings'
 import type { LearningSource } from './sources'
 
 function message(error: unknown) {
@@ -214,10 +215,11 @@ function App() {
               {showProgress ? 'Hide progress' : 'Progress'}
             </Button>
             {error && <Alert severity="error">{error}</Alert>}
-            {showProgress && <ProgressDashboard key={session.user.id} token={session.access_token} />}
-            {showPreferences && <ReviewPreferencesSettings key={session.user.id} token={session.access_token} />}
-            <ReviewFlow key={session.user.id} token={session.access_token} />
-            <Sources key={session.user.id} token={session.access_token} />
+            <ProviderConsentSettings key={`${session.user.id}-provider-consent`} token={session.access_token} />
+            {showProgress && <ProgressDashboard key={`${session.user.id}-progress`} token={session.access_token} />}
+            {showPreferences && <ReviewPreferencesSettings key={`${session.user.id}-preferences`} token={session.access_token} />}
+            <ReviewFlow key={`${session.user.id}-review`} token={session.access_token} />
+            <Sources key={`${session.user.id}-sources`} token={session.access_token} />
           </> : <AuthForm />}
     </Container>
   )

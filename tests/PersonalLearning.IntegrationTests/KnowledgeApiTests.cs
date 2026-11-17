@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.RetrievalItems;
@@ -60,6 +61,183 @@ public sealed class KnowledgeApiTests
         Assert.NotNull(supplied);
         Assert.True(supplied.HasApplicationEvidence);
         Assert.Equal("an excerpt", supplied.ApplicationEvidence);
+    }
+
+    [PostgresFact]
+    public async Task ConsentIsOwnerScopedAndMustBeGrantedAndCurrentForExtractionAndRetrieval()
+    {
+        await using var factory = new KnowledgeApiFactory(enforceProviderConsent: true);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        using var otherUser = factory.CreateClient();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        otherUser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("other-user"));
+
+        using var createResponse = await owner.PostAsync(
+            "/api/v1/sources",
+            JsonContent("originalText", OriginalText));
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sourceId = created.RootElement.GetProperty("id").GetGuid();
+
+        using var initialConsentResponse = await owner.GetAsync("/api/v1/provider-consent");
+        using var initialConsent = JsonDocument.Parse(await initialConsentResponse.Content.ReadAsStringAsync());
+        using var otherConsentResponse = await otherUser.GetAsync("/api/v1/provider-consent");
+        using var otherConsent = JsonDocument.Parse(await otherConsentResponse.Content.ReadAsStringAsync());
+        using var blockedExtraction = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/process",
+            null);
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, initialConsentResponse.StatusCode);
+        Assert.False(initialConsent.RootElement.GetProperty("isGranted").GetBoolean());
+        Assert.False(otherConsent.RootElement.GetProperty("isGranted").GetBoolean());
+        Assert.Equal(HttpStatusCode.PreconditionRequired, blockedExtraction.StatusCode);
+        Assert.Equal(0, factory.Processor.CallCount);
+
+        using (var sourceScope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = sourceScope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var persistedSource = await dbContext.LearningSources.SingleAsync();
+            Assert.Equal(OriginalText, persistedSource.OriginalContent);
+            Assert.Equal(KnowledgeProcessingStatus.Pending, persistedSource.ProcessingStatus);
+        }
+
+        using var grantResponse = await owner.PostAsync(
+            "/api/v1/provider-consent",
+            JsonContent(new
+            {
+                accepted = true,
+                disclosureVersion = ProviderConsentService.CurrentDisclosureVersion
+            }));
+        using var granted = JsonDocument.Parse(await grantResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, grantResponse.StatusCode);
+        Assert.True(granted.RootElement.GetProperty("isGranted").GetBoolean());
+
+        using var extractionResponse = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/process",
+            null);
+        Assert.Equal(HttpStatusCode.OK, extractionResponse.StatusCode);
+        Assert.Equal(1, factory.Processor.CallCount);
+
+        using var otherWithdrawal = await otherUser.DeleteAsync("/api/v1/provider-consent");
+        using var ownerAfterOtherWithdrawalResponse = await owner.GetAsync("/api/v1/provider-consent");
+        using var ownerAfterOtherWithdrawal = JsonDocument.Parse(
+            await ownerAfterOtherWithdrawalResponse.Content.ReadAsStringAsync());
+        using var withdrawal = await owner.DeleteAsync("/api/v1/provider-consent");
+        using var withdrawnResponse = await owner.GetAsync("/api/v1/provider-consent");
+        using var withdrawn = JsonDocument.Parse(await withdrawnResponse.Content.ReadAsStringAsync());
+        using var blockedGeneration = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items",
+            null);
+        Assert.Equal(HttpStatusCode.NoContent, otherWithdrawal.StatusCode);
+        Assert.True(ownerAfterOtherWithdrawal.RootElement.GetProperty("isGranted").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent, withdrawal.StatusCode);
+        Assert.False(withdrawn.RootElement.GetProperty("isGranted").GetBoolean());
+        Assert.Equal(
+            JsonValueKind.String,
+            withdrawn.RootElement.GetProperty("withdrawnAt").ValueKind);
+        Assert.Equal(HttpStatusCode.PreconditionRequired, blockedGeneration.StatusCode);
+        Assert.Equal(0, factory.RetrievalGenerator.CallCount);
+
+        using var renewedConsent = await owner.PostAsync(
+            "/api/v1/provider-consent",
+            JsonContent(new
+            {
+                accepted = true,
+                disclosureVersion = ProviderConsentService.CurrentDisclosureVersion
+            }));
+        using var generationResponse = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items",
+            null);
+        Assert.Equal(HttpStatusCode.OK, renewedConsent.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, generationResponse.StatusCode);
+        Assert.Equal(1, factory.RetrievalGenerator.CallCount);
+
+        using var crossOwnerExtraction = await otherUser.PostAsync(
+            $"/api/v1/sources/{sourceId}/process",
+            null);
+        Assert.Equal(HttpStatusCode.NotFound, crossOwnerExtraction.StatusCode);
+        Assert.Equal(1, factory.Processor.CallCount);
+    }
+
+    [PostgresFact]
+    public async Task MissingExtractionConfigurationFailsAfterConsentWithoutLosingSource()
+    {
+        await using var factory = new KnowledgeApiFactory(
+            enforceProviderConsent: true,
+            replaceKnowledgeProcessor: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        using var createResponse = await owner.PostAsync(
+            "/api/v1/sources",
+            JsonContent("originalText", OriginalText));
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sourceId = created.RootElement.GetProperty("id").GetGuid();
+        using var grantResponse = await owner.PostAsync(
+            "/api/v1/provider-consent",
+            JsonContent(new
+            {
+                accepted = true,
+                disclosureVersion = ProviderConsentService.CurrentDisclosureVersion
+            }));
+
+        using var processResponse = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/process",
+            null);
+        using var sourcesResponse = await owner.GetAsync("/api/v1/sources");
+        using var sources = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, grantResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, processResponse.StatusCode);
+        Assert.Equal(
+            OriginalText,
+            sources.RootElement.GetProperty("items")[0].GetProperty("originalText").GetString());
+    }
+
+    [PostgresFact]
+    public async Task MissingRetrievalConfigurationDoesNotPersistGeneratedItems()
+    {
+        await using var factory = new KnowledgeApiFactory(
+            enforceProviderConsent: true,
+            replaceRetrievalGenerator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        using var createResponse = await owner.PostAsync(
+            "/api/v1/sources",
+            JsonContent("originalText", OriginalText));
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sourceId = created.RootElement.GetProperty("id").GetGuid();
+        using var grantResponse = await owner.PostAsync(
+            "/api/v1/provider-consent",
+            JsonContent(new
+            {
+                accepted = true,
+                disclosureVersion = ProviderConsentService.CurrentDisclosureVersion
+            }));
+        using var extractionResponse = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/process",
+            null);
+
+        using var generationResponse = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items",
+            null);
+        using var itemsResponse = await owner.GetAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items");
+        using var items = JsonDocument.Parse(await itemsResponse.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, grantResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, extractionResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, generationResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, itemsResponse.StatusCode);
+        Assert.Empty(items.RootElement.EnumerateArray());
     }
 
     [PostgresFact]
@@ -1139,7 +1317,10 @@ public sealed class KnowledgeApiTests
         bool blockFirstCall = false,
         bool invalidRetrievalOutput = false,
         bool includeGeneralExplanation = false,
-        bool useFakeEvaluator = false) : WebApplicationFactory<Program>, IAsyncDisposable
+        bool useFakeEvaluator = false,
+        bool enforceProviderConsent = false,
+        bool replaceKnowledgeProcessor = true,
+        bool replaceRetrievalGenerator = true) : WebApplicationFactory<Program>, IAsyncDisposable
     {
         private const string Issuer = "https://knowledge.example.test/auth/v1";
         private const string Audience = "authenticated";
@@ -1261,10 +1442,24 @@ public sealed class KnowledgeApiTests
             builder.UseSetting("ConnectionStrings:PersonalLearning", _testConnectionString);
             builder.ConfigureTestServices(services =>
             {
-                services.RemoveAll<IKnowledgeProcessor>();
-                services.AddSingleton<IKnowledgeProcessor>(_processor);
-                services.RemoveAll<IRetrievalItemGenerator>();
-                services.AddSingleton<IRetrievalItemGenerator>(_retrievalGenerator);
+                if (!enforceProviderConsent)
+                {
+                    services.RemoveAll<IProviderConsentGate>();
+                    services.AddSingleton<IProviderConsentGate, PermissiveProviderConsentGate>();
+                }
+
+                if (replaceKnowledgeProcessor)
+                {
+                    services.RemoveAll<IKnowledgeProcessor>();
+                    services.AddSingleton<IKnowledgeProcessor>(_processor);
+                }
+
+                if (replaceRetrievalGenerator)
+                {
+                    services.RemoveAll<IRetrievalItemGenerator>();
+                    services.AddSingleton<IRetrievalItemGenerator>(_retrievalGenerator);
+                }
+
                 if (useFakeEvaluator)
                 {
                     services.RemoveAll<IAnswerEvaluator>();

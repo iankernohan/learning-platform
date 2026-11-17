@@ -1,4 +1,5 @@
 using PersonalLearning.Application.Identity;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Application.RetrievalItems;
@@ -263,17 +264,41 @@ public sealed class RetrievalItemGenerationServiceTests
         Assert.Empty(generator.Requests);
     }
 
+    [Fact]
+    public async Task MissingConsentBlocksGenerationBeforeTheProviderIsCalled()
+    {
+        var source = new LearningSource(UserId, SourceText);
+        var accepted = CreateConcept(source.Id, "Neural network", "Neural networks learn patterns.", accepted: true);
+        var generator = new FakeGenerator();
+        var repository = new FakeRetrievalItemRepository();
+        var service = CreateService(
+            source,
+            [accepted],
+            generator,
+            repository,
+            consentGate: new FakeConsentGate(isGranted: false));
+
+        await Assert.ThrowsAsync<ProviderConsentRequiredException>(() =>
+            service.GenerateAsync(source.Id, CancellationToken.None));
+
+        Assert.Empty(generator.Requests);
+        Assert.Equal(0, repository.SaveCount);
+        Assert.Equal(SourceText, source.OriginalContent);
+    }
+
     private static RetrievalItemGenerationService CreateService(
         LearningSource? source,
         IReadOnlyList<KnowledgeConcept> concepts,
         FakeGenerator generator,
         FakeRetrievalItemRepository retrievalItems,
-        IReadOnlyList<KnowledgeRelationship>? relationships = null) =>
+        IReadOnlyList<KnowledgeRelationship>? relationships = null,
+        IProviderConsentGate? consentGate = null) =>
         new(
             new FakeCurrentUser(UserId),
             new FakeLearningSourceRepository(source),
             new FakeKnowledgeRepository(concepts, relationships ?? []),
             retrievalItems,
+            consentGate ?? new FakeConsentGate(isGranted: true),
             generator,
             new RetrievalItemGenerationValidator());
 
@@ -340,6 +365,14 @@ public sealed class RetrievalItemGenerationServiceTests
     private sealed class FakeCurrentUser(string subject) : ICurrentUser
     {
         public string Subject => subject;
+    }
+
+    private sealed class FakeConsentGate(bool isGranted) : IProviderConsentGate
+    {
+        public Task EnsureGrantedAsync(CancellationToken cancellationToken) =>
+            isGranted
+                ? Task.CompletedTask
+                : Task.FromException(new ProviderConsentRequiredException());
     }
 
     private sealed class FakeGenerator : IRetrievalItemGenerator

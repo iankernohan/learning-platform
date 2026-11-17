@@ -22,6 +22,26 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("PersonalLearning.Domain.AiConsent.ProviderConsentRecord", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("DisclosureVersion")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("GrantedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("WithdrawnAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("provider_consents", (string)null);
+                });
+
             modelBuilder.Entity("PersonalLearning.Domain.Knowledge.KnowledgeConcept", b =>
                 {
                     b.Property<Guid>("Id")
