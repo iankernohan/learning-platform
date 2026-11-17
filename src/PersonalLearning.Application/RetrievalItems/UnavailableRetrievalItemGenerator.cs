@@ -17,3 +17,9 @@ public sealed class RetrievalItemGeneratorUnavailableException : Exception
     {
     }
 }
+
+public sealed class RetrievalItemProviderException(string code)
+    : Exception("The configured retrieval provider request failed.")
+{
+    public string Code { get; } = code;
+}

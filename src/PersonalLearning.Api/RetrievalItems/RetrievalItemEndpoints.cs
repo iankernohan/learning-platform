@@ -52,6 +52,12 @@ public static class RetrievalItemEndpoints
                 "Approved concepts changed during generation; retry the request.",
                 statusCode: StatusCodes.Status409Conflict);
         }
+        catch (RetrievalItemProviderException)
+        {
+            return TypedResults.Problem(
+                "Retrieval generation could not be completed. Please try again.",
+                statusCode: StatusCodes.Status502BadGateway);
+        }
     }
 
     private static async Task<IResult> GetBySourceAsync(

@@ -14,6 +14,7 @@ using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Infrastructure.Knowledge;
 using PersonalLearning.Infrastructure.Persistence;
+using PersonalLearning.Infrastructure.RetrievalItems;
 using PersonalLearning.Infrastructure.Scheduling;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -103,6 +104,10 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+builder.Services.AddHttpClient("OpenAI", client =>
+{
+    client.Timeout = Timeout.InfiniteTimeSpan;
+});
 builder.Services.AddLearningPersistence(builder.Configuration.GetConnectionString("PersonalLearning"));
 builder.Services.AddSingleton<ISchedulingEngine>(_ => new FsrsSchedulingEngine(
     builder.Configuration.GetValue<double?>("Scheduling:DesiredRetention")
@@ -129,14 +134,10 @@ if (openAiKnowledgeConfiguration.GetValue<bool>("Enabled"))
         openAiKnowledgeConfiguration.GetValue<int?>("MaxRetries") ?? -1,
         openAiKnowledgeConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0);
     openAiOptions.Validate(openAiApiKey);
-    builder.Services.AddHttpClient("OpenAIKnowledgeExtraction", client =>
-    {
-        client.Timeout = Timeout.InfiniteTimeSpan;
-    });
     builder.Services.AddSingleton<IKnowledgeProcessor>(serviceProvider =>
         new OpenAiKnowledgeProcessor(
             serviceProvider.GetRequiredService<IHttpClientFactory>()
-                .CreateClient("OpenAIKnowledgeExtraction"),
+                .CreateClient("OpenAI"),
             openAiApiKey,
             openAiOptions));
 }
@@ -154,7 +155,31 @@ builder.Services.AddScoped<AnswerEvaluationValidator>();
 builder.Services.AddSingleton<IAnswerEvaluator, UnavailableAnswerEvaluator>();
 builder.Services.AddScoped<RetrievalItemGenerationValidator>();
 builder.Services.AddScoped<RetrievalItemGenerationService>();
-builder.Services.AddSingleton<IRetrievalItemGenerator, UnavailableRetrievalItemGenerator>();
+var openAiRetrievalConfiguration = builder.Configuration.GetSection("RetrievalItemGeneration:OpenAI");
+if (openAiRetrievalConfiguration.GetValue<bool>("Enabled"))
+{
+    var openAiApiKey = openAiRetrievalConfiguration["ApiKey"] ?? string.Empty;
+    var openAiOptions = new OpenAiRetrievalItemGeneratorOptions(
+        openAiRetrievalConfiguration.GetValue<bool>("DataTransmissionApproved"),
+        openAiRetrievalConfiguration.GetValue<bool>("ProviderControlsVerified"),
+        openAiRetrievalConfiguration.GetValue<int?>("MaxInputBytes") ?? 0,
+        openAiRetrievalConfiguration.GetValue<int?>("MaxOutputTokens") ?? 0,
+        openAiRetrievalConfiguration.GetValue<int?>("MaxRequestBytes") ?? 0,
+        openAiRetrievalConfiguration.GetValue<int?>("MaxResponseBytes") ?? 0,
+        openAiRetrievalConfiguration.GetValue<int?>("MaxRequestsPerProcess") ?? 0,
+        openAiRetrievalConfiguration.GetValue<int?>("MaxRetries") ?? -1,
+        openAiRetrievalConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0);
+    openAiOptions.Validate(openAiApiKey);
+    builder.Services.AddSingleton<IRetrievalItemGenerator>(serviceProvider =>
+        new OpenAiRetrievalItemGenerator(
+            serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient("OpenAI"),
+            openAiApiKey,
+            openAiOptions));
+}
+else
+{
+    builder.Services.AddSingleton<IRetrievalItemGenerator, UnavailableRetrievalItemGenerator>();
+}
 
 var app = builder.Build();
 

@@ -17,6 +17,7 @@ import {
   reviewConcept,
   reviewRelationship,
 } from './knowledge'
+import { RetrievalItems } from './RetrievalItems'
 import type {
   ConceptCorrection,
   KnowledgeConcept,
@@ -406,6 +407,11 @@ export function KnowledgeReview({
             />
           ))}
         </>}
+        <RetrievalItems
+          token={token}
+          sourceId={source.id}
+          approvedConceptCount={graph.concepts.filter((concept) => concept.reviewStatus === 'Accepted').length}
+        />
       </>}
     </Stack>
   )

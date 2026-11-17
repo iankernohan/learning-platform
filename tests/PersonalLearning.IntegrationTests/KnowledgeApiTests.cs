@@ -897,6 +897,36 @@ public sealed class KnowledgeApiTests
         Assert.Empty(items.RootElement.EnumerateArray());
     }
 
+    [PostgresFact]
+    public async Task ProviderFailureIsSanitizedAndDoesNotPersistRetrievalItems()
+    {
+        await using var factory = new KnowledgeApiFactory();
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        using var createResponse = await owner.PostAsync(
+            "/api/v1/sources",
+            JsonContent("originalText", OriginalText));
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        var sourceId = created.RootElement.GetProperty("id").GetGuid();
+        using var processResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        factory.RetrievalGenerator.FailWithProviderError = true;
+
+        using var generationResponse = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items",
+            null);
+        var error = await generationResponse.Content.ReadAsStringAsync();
+        using var itemsResponse = await owner.GetAsync($"/api/v1/sources/{sourceId}/retrieval-items");
+        using var items = JsonDocument.Parse(await itemsResponse.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.BadGateway, generationResponse.StatusCode);
+        Assert.DoesNotContain("private", error, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("provider body", error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.OK, itemsResponse.StatusCode);
+        Assert.Empty(items.RootElement.EnumerateArray());
+    }
+
     private static JsonElement FindById(JsonElement items, Guid id) =>
         items.EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == id);
 
@@ -1165,11 +1195,18 @@ public sealed class KnowledgeApiTests
 
         public string? LastApplicationEvidence { get; private set; }
 
+        public bool FailWithProviderError { get; set; }
+
         public Task<RetrievalItemGenerationContract> GenerateAsync(
             RetrievalItemGenerationRequest request,
             CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _callCount);
+            if (FailWithProviderError)
+            {
+                throw new RetrievalItemProviderException("synthetic_private_provider_body");
+            }
+
             LastConceptIds = request.Concepts.Select(concept => concept.Id).ToArray();
             LastApplicationEvidence = request.Concepts[0].ApplicationEvidence;
             if (GenerateApplication)
