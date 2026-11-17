@@ -143,6 +143,28 @@ public sealed class OpenAiKnowledgeProcessorTests
         Assert.DoesNotContain(SourceText, exception.ToString());
     }
 
+    [Fact]
+    public async Task SanitizesResponseStreamFailures()
+    {
+        const string privateFailure = "private source and synthetic-test-key";
+        var handler = new FakeHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new FailingReadStream(privateFailure))
+        }));
+        using var client = new HttpClient(handler);
+        var processor = new OpenAiKnowledgeProcessor(client, ApiKey, Options());
+
+        var exception = await Assert.ThrowsAsync<KnowledgeProviderException>(() =>
+            processor.ExtractAsync(
+                new KnowledgeExtractionRequest(Guid.NewGuid(), SourceText, null, null),
+                CancellationToken.None));
+
+        Assert.Equal("provider_unavailable", exception.Code);
+        Assert.DoesNotContain(privateFailure, exception.ToString());
+        Assert.DoesNotContain(SourceText, exception.ToString());
+        Assert.DoesNotContain(ApiKey, exception.ToString());
+    }
+
     [Theory]
     [InlineData("""{"status":"incomplete","output":[]}""", "provider_incomplete")]
     [InlineData("""{"status":"completed","output":[]}""", "KnowledgeExtractionValidationException")]
@@ -318,5 +340,13 @@ public sealed class OpenAiKnowledgeProcessorTests
             RequestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
             return await send(request, cancellationToken);
         }
+    }
+
+    private sealed class FailingReadStream(string message) : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(new IOException(message));
     }
 }
