@@ -25,13 +25,13 @@ public sealed class RetrievalItemTests
 
         item.Update(
             "Updated prompt",
-            RetrievalExerciseType.Recall,
+            RetrievalExerciseType.Connection,
             "Updated answer",
             "Updated rubric",
             createdAt.AddDays(1));
 
         Assert.Equal("Updated prompt", item.Prompt);
-        Assert.Equal(RetrievalExerciseType.Recall, item.ExerciseType);
+        Assert.Equal(RetrievalExerciseType.Connection, item.ExerciseType);
         Assert.Equal("Updated answer", item.ReferenceAnswer);
         Assert.Equal("Updated rubric", item.EvaluationRubric);
         Assert.Equal(createdAt.AddDays(1), item.UpdatedAt);
@@ -49,7 +49,7 @@ public sealed class RetrievalItemTests
     {
         var item = CreateItem();
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => item.Update(
+        Assert.Throws<ArgumentException>(() => item.Update(
             "Updated prompt",
             (RetrievalExerciseType)999,
             "Updated answer",
@@ -58,6 +58,41 @@ public sealed class RetrievalItemTests
 
         Assert.Equal("Original prompt", item.Prompt);
         Assert.Equal(RetrievalExerciseType.Recall, item.ExerciseType);
+    }
+
+    [Fact]
+    public void UpdateRejectsExerciseTypesThatDoNotMatchRelationshipProvenance()
+    {
+        var unconnectedItem = CreateItem();
+        var connectedItem = new RetrievalItem(
+            "owner",
+            Guid.NewGuid(),
+            "Original connection prompt",
+            RetrievalExerciseType.Connection,
+            "Original answer",
+            "Original rubric",
+            new string('b', 64),
+            1,
+            [new RetrievalItemConcept(Guid.NewGuid(), "Source evidence")],
+            DateTimeOffset.UtcNow,
+            Guid.NewGuid(),
+            "Relationship evidence");
+
+        Assert.Throws<ArgumentException>(() => unconnectedItem.Update(
+            "Invalid connection prompt",
+            RetrievalExerciseType.Connection,
+            "Answer",
+            "Rubric",
+            DateTimeOffset.UtcNow));
+        Assert.Throws<ArgumentException>(() => connectedItem.Update(
+            "Invalid recall prompt",
+            RetrievalExerciseType.Recall,
+            "Answer",
+            "Rubric",
+            DateTimeOffset.UtcNow));
+
+        Assert.Equal(RetrievalExerciseType.Recall, unconnectedItem.ExerciseType);
+        Assert.Equal(RetrievalExerciseType.Connection, connectedItem.ExerciseType);
     }
 
     [Theory]

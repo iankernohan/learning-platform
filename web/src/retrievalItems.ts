@@ -65,7 +65,7 @@ async function request<T>(
       throw new Error(problem?.detail ?? 'The approved knowledge or generated items did not pass validation.')
     }
     if (response.status === 409) {
-      throw new Error(problem?.detail ?? 'Approved knowledge changed during generation. Retry the request.')
+      throw new Error(problem?.detail ?? 'This retrieval item is in an unfinished review session. Complete the session before changing it.')
     }
     if (typeof problem?.detail === 'string') throw new Error(problem.detail)
     throw new Error('The retrieval API could not complete the request. Please try again.')

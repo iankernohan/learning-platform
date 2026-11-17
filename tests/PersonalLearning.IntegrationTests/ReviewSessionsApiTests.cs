@@ -317,8 +317,8 @@ public sealed class ReviewSessionsApiTests
             $"/api/v1/retrieval-items/{itemId}",
             JsonContent(new
             {
-                prompt = "Explain how a neural network learns.",
-                exerciseType = "Explanation",
+                prompt = "Explain how neural networks use patterns.",
+                exerciseType = "Connection",
                 referenceAnswer = "It learns patterns from examples.",
                 evaluationRubric = "Credit an accurate explanation."
             }));
@@ -327,7 +327,7 @@ public sealed class ReviewSessionsApiTests
             JsonContent(new
             {
                 prompt = new string('p', 2_001),
-                exerciseType = "Recall",
+                exerciseType = "Connection",
                 referenceAnswer = "Valid answer.",
                 evaluationRubric = "Valid rubric."
             }));
@@ -336,7 +336,7 @@ public sealed class ReviewSessionsApiTests
             JsonContent(new
             {
                 prompt = "Invalid type update.",
-                exerciseType = "Unsupported",
+                exerciseType = "Recall",
                 referenceAnswer = "Valid answer.",
                 evaluationRubric = "Valid rubric."
             }));
@@ -345,7 +345,7 @@ public sealed class ReviewSessionsApiTests
             JsonContent(new
             {
                 prompt = "Invalid text update.",
-                exerciseType = "Recall",
+                exerciseType = "Connection",
                 referenceAnswer = " ",
                 evaluationRubric = "Valid rubric."
             }));
@@ -403,8 +403,8 @@ public sealed class ReviewSessionsApiTests
         Assert.False(inactive.RootElement.GetProperty("isActive").GetBoolean());
         Assert.Equal(HttpStatusCode.NoContent, reactivate.StatusCode);
         Assert.Equal(HttpStatusCode.OK, persistedResponse.StatusCode);
-        Assert.Equal("Explain how a neural network learns.", persisted.RootElement.GetProperty("prompt").GetString());
-        Assert.Equal("Explanation", persisted.RootElement.GetProperty("exerciseType").GetString());
+        Assert.Equal("Explain how neural networks use patterns.", persisted.RootElement.GetProperty("prompt").GetString());
+        Assert.Equal("Connection", persisted.RootElement.GetProperty("exerciseType").GetString());
         Assert.Equal("It learns patterns from examples.", persisted.RootElement.GetProperty("referenceAnswer").GetString());
         Assert.Equal("Credit an accurate explanation.", persisted.RootElement.GetProperty("evaluationRubric").GetString());
         Assert.True(persisted.RootElement.GetProperty("isActive").GetBoolean());
@@ -496,6 +496,109 @@ public sealed class ReviewSessionsApiTests
         Assert.Equal(
             itemIds[0],
             secondSession.RootElement.GetProperty("currentItem").GetProperty("retrievalItemId").GetGuid());
+    }
+
+    [PostgresFact]
+    public async Task EditingOrDeactivatingAnItemInAnUnfinishedSessionConflictsUntilSessionCompletion()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        var itemId = Assert.Single(await SeedItemsAsync(factory, "owner", count: 1));
+
+        using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var current = started.RootElement.GetProperty("currentItem");
+        var sessionItemId = current.GetProperty("sessionItemId").GetGuid();
+        using var updateDuringSession = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{itemId}",
+            JsonContent(new
+            {
+                prompt = "Changed while reviewing.",
+                exerciseType = "Explanation",
+                referenceAnswer = "Changed answer.",
+                evaluationRubric = "Changed rubric."
+            }));
+        using var deactivateDuringSession = await owner.PostAsync(
+            $"/api/v1/retrieval-items/{itemId}/deactivate",
+            null);
+        var conflictDetail = await updateDuringSession.Content.ReadAsStringAsync();
+        using var getDuringSession = await owner.GetAsync($"/api/v1/retrieval-items/{itemId}");
+        using var unchanged = JsonDocument.Parse(await getDuringSession.Content.ReadAsStringAsync());
+        using var resume = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var resumed = JsonDocument.Parse(await resume.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.Conflict, updateDuringSession.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, deactivateDuringSession.StatusCode);
+        Assert.Contains("unfinished review session", conflictDetail, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.OK, getDuringSession.StatusCode);
+        Assert.Equal("Question 0?", unchanged.RootElement.GetProperty("prompt").GetString());
+        Assert.True(unchanged.RootElement.GetProperty("isActive").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, resume.StatusCode);
+        Assert.Equal(sessionId, resumed.RootElement.GetProperty("id").GetGuid());
+        Assert.Equal(
+            sessionItemId,
+            resumed.RootElement.GetProperty("currentItem").GetProperty("sessionItemId").GetGuid());
+        Assert.Equal(
+            "Question 0?",
+            resumed.RootElement.GetProperty("currentItem").GetProperty("prompt").GetString());
+
+        using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "A neural network learns patterns.");
+        using var confirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Good");
+        using var updateAfterSession = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{itemId}",
+            JsonContent(new
+            {
+                prompt = "Updated after review.",
+                exerciseType = "Explanation",
+                referenceAnswer = "Updated answer.",
+                evaluationRubric = "Updated rubric."
+            }));
+        using var deactivateAfterSession = await owner.PostAsync(
+            $"/api/v1/retrieval-items/{itemId}/deactivate",
+            null);
+
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, updateAfterSession.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, deactivateAfterSession.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task ExerciseTypeMustMatchExistingRelationshipProvenance()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        var unconnectedItemId = Assert.Single(await SeedItemsAsync(factory, "owner", count: 1));
+        var connectedItemId = await SeedConnectedItemAsync(factory, "owner");
+
+        using var addRelationshipToUnconnected = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{unconnectedItemId}",
+            JsonContent(new
+            {
+                prompt = "Invalid connection item.",
+                exerciseType = "Connection",
+                referenceAnswer = "Answer.",
+                evaluationRubric = "Rubric."
+            }));
+        using var removeRelationshipFromConnected = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{connectedItemId}",
+            JsonContent(new
+            {
+                prompt = "Invalid recall item.",
+                exerciseType = "Recall",
+                referenceAnswer = "Answer.",
+                evaluationRubric = "Rubric."
+            }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, addRelationshipToUnconnected.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, removeRelationshipFromConnected.StatusCode);
     }
 
     private static async Task<Guid[]> SeedItemsAsync(ReviewApiFactory factory, string userId, int count)

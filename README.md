@@ -177,7 +177,12 @@ Owners can update an item's prompt, exercise type, reference answer, and
 evaluation rubric with `PATCH /api/v1/retrieval-items/{itemId}`. Text is
 required and limited to 2,000 characters for prompts and 4,000 characters for
 answers and rubrics; exercise types are Recall, Explanation, Application, and
-Connection. `POST /api/v1/retrieval-items/{itemId}/deactivate` and
+Connection. The exercise type must match relationship provenance: items with
+an approved relationship remain Connection exercises, while other items cannot
+be changed to Connection. Edit and status operations return 409 while the item
+belongs to an unfinished review session, keeping its question and evaluation
+criteria consistent until the session is complete.
+`POST /api/v1/retrieval-items/{itemId}/deactivate` and
 `POST /api/v1/retrieval-items/{itemId}/reactivate` control whether an item is
 eligible for new review sessions. These operations preserve its provenance,
 scheduling state, and review history.

@@ -44,14 +44,14 @@ public static class RetrievalItemEndpoints
             });
         }
 
-        var updated = await service.UpdateAsync(
+        var result = await service.UpdateAsync(
             itemId,
             request.Prompt,
             exerciseType,
             request.ReferenceAnswer,
             request.EvaluationRubric,
             cancellationToken);
-        return updated ? TypedResults.NoContent() : TypedResults.NotFound();
+        return ToMutationResult(result);
     }
 
     private static async Task<IResult> SetActiveAsync(
@@ -60,9 +60,28 @@ public static class RetrievalItemEndpoints
         RetrievalItemManagementService service,
         CancellationToken cancellationToken)
     {
-        var updated = await service.SetActiveAsync(itemId, isActive, cancellationToken);
-        return updated ? TypedResults.NoContent() : TypedResults.NotFound();
+        var result = await service.SetActiveAsync(itemId, isActive, cancellationToken);
+        return ToMutationResult(result);
     }
+
+    private static IResult ToMutationResult(RetrievalItemMutationResult result) =>
+        result switch
+        {
+            RetrievalItemMutationResult.Updated => TypedResults.NoContent(),
+            RetrievalItemMutationResult.NotFound => TypedResults.NotFound(),
+            RetrievalItemMutationResult.UnfinishedSessionConflict => TypedResults.Problem(
+                "This retrieval item is in an unfinished review session. Complete the session before editing or changing its status.",
+                statusCode: StatusCodes.Status409Conflict),
+            RetrievalItemMutationResult.InvalidExerciseType => TypedResults.ValidationProblem(
+                new Dictionary<string, string[]>
+                {
+                    ["exerciseType"] =
+                    [
+                        "The exercise type must match the item's relationship provenance."
+                    ]
+                }),
+            _ => throw new ArgumentOutOfRangeException(nameof(result))
+        };
 
     private static async Task<IResult> GenerateAsync(
         Guid sourceId,

@@ -4,6 +4,23 @@ namespace PersonalLearning.Application.RetrievalItems;
 
 public interface IRetrievalItemRepository
 {
+    Task<RetrievalItemMutationResult> UpdateIfNotInUnfinishedSessionAsync(
+        Guid itemId,
+        string userId,
+        string prompt,
+        RetrievalExerciseType exerciseType,
+        string referenceAnswer,
+        string evaluationRubric,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
+
+    Task<RetrievalItemMutationResult> SetActiveIfNotInUnfinishedSessionAsync(
+        Guid itemId,
+        string userId,
+        bool isActive,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<RetrievalItem>> GetBySourceAndUserAsync(
         Guid sourceId,
         string userId,
@@ -13,13 +30,6 @@ public interface IRetrievalItemRepository
         Guid itemId,
         string userId,
         CancellationToken cancellationToken);
-
-    Task<RetrievalItem?> FindByIdAndUserForUpdateAsync(
-        Guid itemId,
-        string userId,
-        CancellationToken cancellationToken);
-
-    Task SaveChangesAsync(CancellationToken cancellationToken);
 
     Task<IReadOnlyList<RetrievalItem>?> FindGenerationAsync(
         Guid sourceId,
@@ -33,4 +43,12 @@ public interface IRetrievalItemRepository
         string knowledgeFingerprint,
         IReadOnlyList<RetrievalItem> items,
         CancellationToken cancellationToken);
+}
+
+public enum RetrievalItemMutationResult
+{
+    Updated,
+    NotFound,
+    UnfinishedSessionConflict,
+    InvalidExerciseType
 }

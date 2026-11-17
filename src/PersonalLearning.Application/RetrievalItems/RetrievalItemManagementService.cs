@@ -8,7 +8,7 @@ public sealed class RetrievalItemManagementService(
     IRetrievalItemRepository retrievalItemRepository,
     TimeProvider timeProvider)
 {
-    public async Task<bool> UpdateAsync(
+    public Task<RetrievalItemMutationResult> UpdateAsync(
         Guid itemId,
         string prompt,
         RetrievalExerciseType exerciseType,
@@ -16,36 +16,25 @@ public sealed class RetrievalItemManagementService(
         string evaluationRubric,
         CancellationToken cancellationToken)
     {
-        var item = await retrievalItemRepository.FindByIdAndUserForUpdateAsync(
+        return retrievalItemRepository.UpdateIfNotInUnfinishedSessionAsync(
             itemId,
             currentUser.Subject,
+            prompt,
+            exerciseType,
+            referenceAnswer,
+            evaluationRubric,
+            timeProvider.GetUtcNow(),
             cancellationToken);
-        if (item is null)
-        {
-            return false;
-        }
-
-        item.Update(prompt, exerciseType, referenceAnswer, evaluationRubric, timeProvider.GetUtcNow());
-        await retrievalItemRepository.SaveChangesAsync(cancellationToken);
-        return true;
     }
 
-    public async Task<bool> SetActiveAsync(
+    public Task<RetrievalItemMutationResult> SetActiveAsync(
         Guid itemId,
         bool isActive,
-        CancellationToken cancellationToken)
-    {
-        var item = await retrievalItemRepository.FindByIdAndUserForUpdateAsync(
+        CancellationToken cancellationToken) =>
+        retrievalItemRepository.SetActiveIfNotInUnfinishedSessionAsync(
             itemId,
             currentUser.Subject,
+            isActive,
+            timeProvider.GetUtcNow(),
             cancellationToken);
-        if (item is null)
-        {
-            return false;
-        }
-
-        item.SetActive(isActive, timeProvider.GetUtcNow());
-        await retrievalItemRepository.SaveChangesAsync(cancellationToken);
-        return true;
-    }
 }

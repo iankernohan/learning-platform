@@ -9,7 +9,7 @@ import {
 } from './retrievalItems'
 import type { RetrievalItem, RetrievalItemUpdate } from './retrievalItems'
 
-const exerciseTypes = ['Recall', 'Explanation', 'Application', 'Connection']
+const exerciseTypes = ['Recall', 'Explanation', 'Application']
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
@@ -184,7 +184,8 @@ export function RetrievalItems({
                       disabled={busyItemId === item.id}
                       onChange={(event) => setDraft({ ...draft, exerciseType: event.target.value })}
                     >
-                      {exerciseTypes.map((type) => <MenuItem key={type} value={type}>{type}</MenuItem>)}
+                      {(item.relationship ? ['Connection'] : exerciseTypes)
+                        .map((type) => <MenuItem key={type} value={type}>{type}</MenuItem>)}
                     </TextField>
                     <TextField
                       label="Reference answer"

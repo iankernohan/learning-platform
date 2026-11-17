@@ -158,6 +158,26 @@ describe('source-linked retrieval items', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('only offers Connection for an item with relationship provenance', async () => {
+    const connectedItem = {
+      ...item,
+      exerciseType: 'Connection',
+      relationship: { relationshipId: 'relationship-1', evidence: 'The source evidence.' },
+    }
+    fetchMock.mockResolvedValueOnce(response([connectedItem]))
+    render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
+    await screen.findByText('What is a neural network?')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+
+    expect(await screen.findByRole('option', { name: 'Connection' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'Recall' })).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Explanation' })).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Application' })).toBeNull()
+  })
+
   it('preserves the draft and displays validation errors when saving fails', async () => {
     fetchMock.mockResolvedValueOnce(response([item]))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
@@ -173,6 +193,24 @@ describe('source-linked retrieval items', () => {
     expect(await screen.findByText('Prompt is too long.')).toBeTruthy()
     expect((screen.getByLabelText('Prompt') as HTMLInputElement).value).toBe('A draft to keep.')
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('preserves the draft and explains how to resolve an unfinished-session conflict', async () => {
+    fetchMock.mockResolvedValueOnce(response([item]))
+    render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
+    await screen.findByText('What is a neural network?')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Draft while reviewing.' } })
+    fetchMock.mockResolvedValueOnce(response({
+      detail: 'This retrieval item is in an unfinished review session. Complete the session before editing or changing its status.',
+    }, 409))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText(/Complete the session before editing/)).toBeTruthy()
+    expect((screen.getByLabelText('Prompt') as HTMLInputElement).value).toBe('Draft while reviewing.')
   })
 
   it('deactivates and reactivates items and refreshes the active status', async () => {

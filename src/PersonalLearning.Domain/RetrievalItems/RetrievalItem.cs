@@ -97,6 +97,10 @@ public sealed class RetrievalItem
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    public bool SupportsExerciseType(RetrievalExerciseType exerciseType) =>
+        Enum.IsDefined(exerciseType) &&
+        (exerciseType == RetrievalExerciseType.Connection) == (RelationshipId is not null);
+
     public void Update(
         string prompt,
         RetrievalExerciseType exerciseType,
@@ -107,9 +111,11 @@ public sealed class RetrievalItem
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentException.ThrowIfNullOrWhiteSpace(referenceAnswer);
         ArgumentException.ThrowIfNullOrWhiteSpace(evaluationRubric);
-        if (!Enum.IsDefined(exerciseType))
+        if (!SupportsExerciseType(exerciseType))
         {
-            throw new ArgumentOutOfRangeException(nameof(exerciseType));
+            throw new ArgumentException(
+                "The exercise type must match the item's relationship provenance.",
+                nameof(exerciseType));
         }
         if (prompt.Length > MaximumPromptLength)
         {
