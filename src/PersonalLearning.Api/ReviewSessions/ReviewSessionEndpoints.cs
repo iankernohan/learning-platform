@@ -193,10 +193,14 @@ public static class ReviewSessionEndpoints
     private static AnswerEvaluationResponse ToResponse(AnswerEvaluationResult evaluation) =>
         new(
             evaluation.Correctness.ToString(),
-            evaluation.Omissions,
-            evaluation.Misconceptions,
+            AnswerEvaluationFeedbackFormatter.FormatFindings(
+                evaluation.Omissions,
+                "Important point to include"),
+            AnswerEvaluationFeedbackFormatter.FormatFindings(
+                evaluation.Misconceptions,
+                "Review this misconception against the approved material"),
             evaluation.EvidenceUsed,
-            evaluation.Feedback,
+            AnswerEvaluationFeedbackFormatter.FormatFeedback(evaluation),
             evaluation.SuggestedRating.ToString(),
             evaluation.Confidence,
             evaluation.FollowUpQuestion,

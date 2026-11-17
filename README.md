@@ -303,7 +303,10 @@ charges. The process request counter resets on restart and is not a monthly
 spend cap. User-visible feedback must be an exact approved evidence excerpt;
 omission and misconception descriptions must be exact excerpts of their
 associated evidence. Unsupported narrative is rejected locally, even when the
-response also includes a valid quote.
+response also includes a valid quote. The API renders concise explanatory
+feedback deterministically from the validated correctness classification and
+grounded omission/misconception excerpts; provider-authored prose is not shown
+to the user.
 
 ## Checks
 

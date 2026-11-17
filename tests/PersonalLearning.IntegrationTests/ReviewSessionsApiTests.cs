@@ -63,13 +63,23 @@ public sealed class ReviewSessionsApiTests
         var answerState = answerResponse.RootElement.GetProperty("currentItem");
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         Assert.Equal("A model that learns patterns.", answerState.GetProperty("answer").GetString());
-        Assert.Equal(
+        var evaluation = answerState.GetProperty("evaluation");
+        Assert.Contains(
+            "Your answer is correct based on the approved material.",
+            evaluation.GetProperty("feedback").GetString(),
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "Compare your answer with this approved evidence:",
+            evaluation.GetProperty("feedback").GetString(),
+            StringComparison.Ordinal);
+        Assert.Contains(
             SourceText,
-            answerState.GetProperty("evaluation").GetProperty("feedback").GetString());
+            evaluation.GetProperty("feedback").GetString(),
+            StringComparison.Ordinal);
         Assert.Equal(
             "Good",
-            answerState.GetProperty("evaluation").GetProperty("suggestedRating").GetString());
-        Assert.Null(answerState.GetProperty("evaluation").GetProperty("followUpQuestion").GetString());
+            evaluation.GetProperty("suggestedRating").GetString());
+        Assert.Null(evaluation.GetProperty("followUpQuestion").GetString());
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
         await using (var afterAnswerScope = factory.Services.CreateAsyncScope())
         {
