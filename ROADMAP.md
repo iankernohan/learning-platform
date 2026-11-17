@@ -29,13 +29,18 @@ commit `15bc3b4` in run
 
 The full learning lifecycle is **not yet available with the default
 configuration**: all three model-backed workflows remain unavailable and
-fail closed. The selected model is not permission to transmit user content or
-activate paid calls. Explicit approval of the transmitted fields and notice,
-current terms and provider controls/region, and spend and request/token limits
-is still required before live use. Answer evaluation also requires approval of
-the synthetic benchmark quality threshold and budget. See
-`spec/ai-provider-data-handling-decision.md`; provider availability and current
-account settings must be verified at activation.
+fail closed. The owner has approved minimized payloads for all three
+workflows, required user disclosure, a $5 maximum-target monthly API budget,
+and synthetic benchmark release gates. These decisions do not enable calls or
+authorize credentials, deployment, or transmission of user content. Before
+live use, implement and verify disclosure and fail-closed behavior; verify
+current terms, provider controls, model/endpoint, and region; configure and
+verify a provider-side hard spending limit with alerts at $1 and $4; and pass
+the benchmark. Application request counters are not provider-side spending
+enforcement. The benchmark is not yet run, and no separate one-time benchmark
+spending allowance is approved; if paid benchmark execution requires one, the
+amount is an owner decision. See
+`spec/ai-provider-data-handling-decision.md`.
 
 The progress dashboard, full-lifecycle integration coverage, and A2UI
 presentation are implemented and verified in merged PRs #55, #56, and #59.
@@ -43,8 +48,8 @@ GitHub milestones 6–9 are closed after verifying their implementation
 outcomes and passing CI. Issue #57 is closed by PR #59; its stale
 `factory:ready` label has been removed. There are currently no open
 implementation issues or pull requests. Live provider activation remains
-blocked on owner decisions, and deployment remains unstarted pending review of
-hosting limits and any recurring costs.
+blocked on implementation and operational verification, and deployment remains
+unstarted pending review of hosting limits and any recurring costs.
 
 ## Delivery sequence
 
@@ -63,7 +68,7 @@ capabilities or planned work outside those milestones.
 | 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged (#31, #36). Gated answer-evaluation adapter merged in #45; live use remains approval-gated. | Implemented; GitHub milestone closed |
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation with allowlisted components/actions and ordinary React fallback merged in #59. | Implemented; GitHub milestone closed |
-| Live AI Provider Activation | Existing adapters remain fail-closed pending explicit per-workflow data/notice approval, verification of current terms and provider controls, and hard spend/request limits; answer evaluation also needs an approved synthetic benchmark threshold and budget. | Blocked on owner decisions |
+| Live AI Provider Activation | Payload boundaries, required disclosure, $5 maximum-target monthly budget, and synthetic benchmark gates are owner-approved. Activation still requires disclosure implementation; current terms, provider controls, model/endpoint, and region verification; a configured and verified provider-side hard spending limit with $1/$4 alerts; bounded operational limits; and benchmark results meeting every threshold and zero-tolerance rule. Application request counters do not enforce provider spend. No separate one-time benchmark spending allowance is approved; its amount is an owner decision if needed. | Blocked on implementation and operational verification |
 | Deployment & Operations | Hosting, secrets, migration release procedure, and operational limits after current plan and recurring-cost review. | Not started; approval required for material cost |
 
 ## Next work and dependencies
@@ -72,19 +77,26 @@ capabilities or planned work outside those milestones.
    issues or pull requests after #59 completed the A2UI milestone. No new
    implementation issue is created until an actionable, unblocked scope is
    approved.
-2. **Live AI provider activation is blocked on owner decisions.** Before
-   proposing a separately scoped activation issue, obtain explicit approval
-   for each workflow's transmitted fields and user notice, verify current
-   terms and provider controls/region, set hard spend and bounded
-   request/token limits, and approve a synthetic answer-evaluation quality
-   threshold and budget. Do not treat the provider selection, adapter
-   implementation, or environment flags as permission to transmit.
+2. **Live AI provider activation remains blocked on implementation and
+   operational verification.** The owner decisions on minimized payloads,
+   required disclosure, the $5 maximum-target monthly budget, and synthetic
+   benchmark gates are recorded in
+   `spec/ai-provider-data-handling-decision.md`. Implement the disclosure and
+   fail-closed behavior; verify current terms, provider controls, model/
+   endpoint, and region; configure and verify the provider-side hard spending
+   limit with $1/$4 alerts; retain bounded request/token limits; and run the
+   synthetic benchmark before live use. Application-level request counters
+   are not a monthly spend cap. If benchmark execution requires a separate
+   paid allowance, obtain an owner decision on its amount before spending it.
+   Do not treat provider selection, adapter implementation, or environment
+   flags as permission to transmit.
 3. **Deployment and operations are not started.** Review current hosting
    limits and migration/release procedures, then obtain owner approval before
    adopting a paid service or materially increasing recurring cost.
 
-The Orchestrator should re-evaluate the backlog after the owner decisions or
-other approved work changes these blockers; do not mark a blocked item ready.
+The Orchestrator should re-evaluate the backlog after implementation,
+verification, or other approved work changes these blockers; do not mark a
+blocked item ready.
 
 ## Technical and safety boundaries
 
