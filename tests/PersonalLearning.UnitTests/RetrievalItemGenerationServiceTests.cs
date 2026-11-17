@@ -245,6 +245,24 @@ public sealed class RetrievalItemGenerationServiceTests
         Assert.Empty(generator.Requests);
     }
 
+    [Fact]
+    public async Task UngroundedAcceptedKnowledgeIsRejectedBeforeGeneratorInvocation()
+    {
+        var source = new LearningSource(UserId, SourceText);
+        var ungrounded = CreateConcept(
+            source.Id,
+            "Neural network",
+            "Evidence that is not in the source.",
+            accepted: true);
+        var generator = new FakeGenerator();
+        var service = CreateService(source, [ungrounded], generator, new FakeRetrievalItemRepository());
+
+        await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
+            service.GenerateAsync(source.Id, CancellationToken.None));
+
+        Assert.Empty(generator.Requests);
+    }
+
     private static RetrievalItemGenerationService CreateService(
         LearningSource? source,
         IReadOnlyList<KnowledgeConcept> concepts,

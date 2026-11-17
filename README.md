@@ -175,9 +175,10 @@ returns its persisted items, and
 require authentication; inaccessible and unknown sources/items return 404.
 
 The generator contract is version `1.4`. The generator selects an exercise type
-and approved concept IDs only, and must select an accepted relationship for a
-Connection item; it cannot supply free-form prompt, answer, rubric, or provenance
-text. The application builds prompts, reference answers, and rubrics from the
+and approved concept references only, and must select an accepted relationship
+for a Connection item; external providers receive per-request aliases rather
+than local concept or relationship IDs. The generator cannot supply free-form
+prompt, answer, rubric, or provenance text. The application builds prompts, reference answers, and rubrics from the
 currently accepted definitions, explanations, relationships, and application
 evidence. Application evidence is sent to generation only for accepted concepts,
 and must remain a valid source excerpt. An Application selection without it is
@@ -196,6 +197,56 @@ content is sent to an external provider. Generation is idempotent for an
 unchanged approved-concept-and-relationship snapshot, including application
 evidence; changed evidence produces a new generation snapshot. Persisted items
 remain linked to their source and concept evidence.
+
+### Gated OpenAI retrieval generation
+
+The source-linked browser workflow can list persisted retrieval items and
+request generation after knowledge review. The runtime adapter is unavailable
+by default. It remains so until the owner separately approves the exact fields
+below, a user notice, provider terms and region/retention controls, a provider
+account hard spend cap, and bounded request/token limits. Provider selection or
+setting environment variables is not itself approval. CI and local development
+must use fake providers only; do not make live calls or use real learning
+content or credentials in tests.
+
+When enabled after those checks, only accepted concept names, definitions,
+explanations, source evidence, optional accepted application evidence, and
+accepted relationship type/evidence and their concept links are projected to
+the provider. Per-request random aliases replace local concept and relationship
+IDs. The complete original source, source/database/account IDs, and other source
+metadata are not sent. The browser displays the same transmission boundary.
+The model returns only exercise type and aliases; the application resolves those
+aliases, validates all references against the approved snapshot, and constructs
+prompts, answers, rubrics, and provenance locally before persistence.
+
+Configure the API server only after the required approvals. Keep the feature
+disabled and approval flags false otherwise; never expose the key to the
+browser, logs, or source control.
+
+```text
+RetrievalItemGeneration__OpenAI__Enabled=true
+RetrievalItemGeneration__OpenAI__ApiKey=<server-side secret>
+RetrievalItemGeneration__OpenAI__DataTransmissionApproved=true
+RetrievalItemGeneration__OpenAI__ProviderControlsVerified=true
+RetrievalItemGeneration__OpenAI__MaxInputBytes=32768
+RetrievalItemGeneration__OpenAI__MaxOutputTokens=2048
+RetrievalItemGeneration__OpenAI__MaxRequestBytes=131072
+RetrievalItemGeneration__OpenAI__MaxResponseBytes=131072
+RetrievalItemGeneration__OpenAI__MaxRequestsPerProcess=100
+RetrievalItemGeneration__OpenAI__MaxRetries=1
+RetrievalItemGeneration__OpenAI__RequestTimeoutSeconds=30
+```
+
+Activation fails at startup if either approval, the provider-control
+acknowledgment, the server-side secret, or any bounded limit is missing or
+outside its supported range. The process request counter resets on restart and
+is not a monthly spend cap; configure and verify a hard provider-account
+billing cap before activation. `ProviderControlsVerified` is an operator
+assertion, not an automatic check of provider settings or current terms.
+Responses are untrusted: unknown aliases, malformed selections, unsupported
+types, and ungrounded or stale knowledge are rejected locally. Provider errors
+are sanitized and raw source/answer content is not logged. Retried requests may
+still incur provider charges.
 
 ## FSRS scheduling
 

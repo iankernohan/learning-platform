@@ -85,6 +85,7 @@ public sealed class RetrievalItemGenerationService(
                 relationship.Type,
                 relationship.Evidence))
             .ToArray();
+        validator.ValidateKnowledge(source.OriginalContent, approvedConcepts, approvedConnections);
         var contract = await generator.GenerateAsync(
             new RetrievalItemGenerationRequest(
                 source.Id,
