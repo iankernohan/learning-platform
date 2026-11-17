@@ -5,7 +5,8 @@ namespace PersonalLearning.Application.ReviewPreferences;
 
 public sealed class ReviewPreferencesService(
     ICurrentUser currentUser,
-    IReviewPreferencesRepository repository)
+    IReviewPreferencesRepository repository,
+    double defaultDesiredRetention = ReviewPreferencesRecord.DefaultDesiredRetention)
 {
     public const int MinimumTargetDurationMinutes = 1;
     public const int MaximumTargetDurationMinutes = 120;
@@ -16,11 +17,13 @@ public sealed class ReviewPreferencesService(
     public const double MinimumDesiredRetention = 0.7;
     public const double MaximumDesiredRetention = 0.99;
 
+    private readonly double _defaultDesiredRetention = ValidateDefaultDesiredRetention(defaultDesiredRetention);
+
     public async Task<ReviewPreferencesRecord> GetAsync(CancellationToken cancellationToken)
     {
         var userId = currentUser.Subject;
         return await repository.GetAsync(userId, cancellationToken)
-            ?? new ReviewPreferencesRecord(userId);
+            ?? new ReviewPreferencesRecord(userId, desiredRetention: _defaultDesiredRetention);
     }
 
     public async Task<ReviewPreferencesRecord> UpdateAsync(
@@ -47,6 +50,16 @@ public sealed class ReviewPreferencesService(
             desiredRetention);
         await repository.UpsertAsync(preferences, cancellationToken);
         return preferences;
+    }
+
+    private static double ValidateDefaultDesiredRetention(double desiredRetention)
+    {
+        if (!double.IsFinite(desiredRetention) || desiredRetention is <= 0 or >= 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(desiredRetention));
+        }
+
+        return desiredRetention;
     }
 }
 

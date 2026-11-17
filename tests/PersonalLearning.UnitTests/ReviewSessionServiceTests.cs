@@ -213,7 +213,9 @@ public sealed class ReviewSessionServiceTests
         new(
             new FakeCurrentUser("owner"),
             repository,
-            preferencesRepository ?? new FakeReviewPreferencesRepository(),
+            new ReviewPreferencesService(
+                new FakeCurrentUser("owner"),
+                preferencesRepository ?? new FakeReviewPreferencesRepository()),
             new ReviewSelectionPolicy(),
             evaluator,
             new AnswerEvaluationValidator(),

@@ -150,7 +150,11 @@ else
 }
 builder.Services.AddScoped<IRetrievalItemRepository, RetrievalItemRepository>();
 builder.Services.AddScoped<IReviewPreferencesRepository, ReviewPreferencesRepository>();
-builder.Services.AddScoped<ReviewPreferencesService>();
+builder.Services.AddScoped(serviceProvider => new ReviewPreferencesService(
+    serviceProvider.GetRequiredService<ICurrentUser>(),
+    serviceProvider.GetRequiredService<IReviewPreferencesRepository>(),
+    builder.Configuration.GetValue<double?>("Scheduling:DesiredRetention")
+        ?? FsrsSchedulingEngine.DefaultDesiredRetention));
 builder.Services.AddScoped<ISchedulingStateRepository, RetrievalItemSchedulingStateRepository>();
 builder.Services.AddScoped<RetrievalItemSchedulingService>();
 builder.Services.AddScoped<ReviewSelectionPolicy>();

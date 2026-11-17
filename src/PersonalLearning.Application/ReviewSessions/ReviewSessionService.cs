@@ -10,7 +10,7 @@ namespace PersonalLearning.Application.ReviewSessions;
 public sealed class ReviewSessionService(
     ICurrentUser currentUser,
     IReviewSessionRepository repository,
-    IReviewPreferencesRepository preferencesRepository,
+    ReviewPreferencesService preferencesService,
     ReviewSelectionPolicy selectionPolicy,
     IAnswerEvaluator answerEvaluator,
     AnswerEvaluationValidator evaluationValidator,
@@ -167,7 +167,6 @@ public sealed class ReviewSessionService(
         }
     }
 
-    private async Task<ReviewPreferencesRecord> GetPreferencesAsync(CancellationToken cancellationToken) =>
-        await preferencesRepository.GetAsync(currentUser.Subject, cancellationToken)
-        ?? new ReviewPreferencesRecord(currentUser.Subject);
+    private Task<ReviewPreferencesRecord> GetPreferencesAsync(CancellationToken cancellationToken) =>
+        preferencesService.GetAsync(cancellationToken);
 }

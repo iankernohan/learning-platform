@@ -106,6 +106,57 @@ public sealed class ReviewSessionsApiTests
     }
 
     [PostgresFact]
+    public async Task ConfiguredRetentionIsReturnedAndUsedWhenPreferencesAreUnsaved()
+    {
+        await using var factory = new ReviewApiFactory(
+            useUnavailableEvaluator: false,
+            desiredRetention: 0.8);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        var itemIds = await SeedItemsAsync(factory, "owner", count: 1);
+        SchedulingState previousState;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            previousState = (await dbContext.RetrievalItemSchedulingStates
+                .AsNoTracking()
+                .SingleAsync(state => state.RetrievalItemId == itemIds[0]))
+                .ToSchedulingState();
+        }
+
+        using var preferencesResponse = await owner.GetAsync("/api/v1/review-preferences");
+        using var preferences = JsonDocument.Parse(await preferencesResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, preferencesResponse.StatusCode);
+        Assert.Equal(0.8, preferences.RootElement.GetProperty("desiredRetention").GetDouble());
+
+        using var startedResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await startedResponse.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var current = started.RootElement.GetProperty("currentItem");
+        var sessionItemId = current.GetProperty("sessionItemId").GetGuid();
+        using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "A model learns patterns.");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        using var confirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Good");
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+
+        await using var resultScope = factory.Services.CreateAsyncScope();
+        var resultDbContext = resultScope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var log = await resultDbContext.ReviewLogs.SingleAsync(record =>
+            record.RetrievalItemId == itemIds[0]);
+        var loggedState = JsonSerializer.Deserialize<SchedulingState>(log.SchedulingStateJson, JsonOptions);
+        Assert.NotNull(loggedState);
+        var expectedState = new FsrsSchedulingEngine().Review(
+            previousState,
+            SchedulingRating.Good,
+            loggedState.LastReview!.Value,
+            desiredRetention: 0.8);
+        Assert.Equal(expectedState, loggedState);
+        Assert.Empty(await resultDbContext.ReviewPreferences.ToArrayAsync());
+    }
+
+    [PostgresFact]
     public async Task NewSessionsUsePreferenceLimitsWhileResumedSessionsAndReviewHistoryRemainStable()
     {
         await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
@@ -953,7 +1004,10 @@ public sealed class ReviewSessionsApiTests
     private static StringContent JsonContent<T>(T value) =>
         new(JsonSerializer.Serialize(value, JsonOptions), Encoding.UTF8, "application/json");
 
-    private sealed class ReviewApiFactory(bool useUnavailableEvaluator, string? followUpEvidence = null) :
+    private sealed class ReviewApiFactory(
+        bool useUnavailableEvaluator,
+        string? followUpEvidence = null,
+        double? desiredRetention = null) :
         WebApplicationFactory<Program>,
         IAsyncDisposable
     {
@@ -1009,6 +1063,12 @@ public sealed class ReviewSessionsApiTests
             builder.UseSetting("Authentication:Audience", Audience);
             builder.UseSetting("Authentication:SigningKey", Convert.ToBase64String(_signingKey));
             builder.UseSetting("ConnectionStrings:PersonalLearning", _testConnectionString);
+            if (desiredRetention is not null)
+            {
+                builder.UseSetting("Scheduling:DesiredRetention", desiredRetention.Value.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture));
+            }
+
             if (!useUnavailableEvaluator)
             {
                 builder.ConfigureTestServices(services =>

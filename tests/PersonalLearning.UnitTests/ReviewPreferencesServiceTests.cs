@@ -21,6 +21,21 @@ public sealed class ReviewPreferencesServiceTests
     }
 
     [Fact]
+    public async Task ConfiguredRetentionOverridesOnlyTheUnsavedDefault()
+    {
+        var repository = new FakeRepository();
+        var service = new ReviewPreferencesService(
+            new FakeCurrentUser("owner"),
+            repository,
+            defaultDesiredRetention: 0.82);
+
+        var preferences = await service.GetAsync(CancellationToken.None);
+
+        Assert.Equal(0.82, preferences.DesiredRetention);
+        Assert.Null(repository.Saved);
+    }
+
+    [Fact]
     public async Task ValidUpdatePersistsAllValuesForTheCurrentUser()
     {
         var repository = new FakeRepository();

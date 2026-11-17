@@ -272,6 +272,9 @@ FSRS card types are not part of the domain or API contracts.
 Confirmed daily-session reviews use the authenticated user's desired retention
 from review preferences for the next scheduling state; existing scheduling
 states and review-history snapshots are not recalculated when preferences change.
+For users without a saved preference, `Scheduling__DesiredRetention` supplies
+the effective retention returned by the preferences API and used for reviews;
+it defaults to 90%.
 
 Each retrieval item has one row in `retrieval_item_scheduling_states`. The
 application-owned state representation persists the card ID, state, learning
@@ -299,8 +302,9 @@ ahead of due items.
 
 `GET` and `PUT /api/v1/review-preferences` read or update the authenticated
 owner's settings. Owners without a saved record receive defaults: 10 target
-minutes, 20 due items per session, 5 new items per UTC day, and 90% desired
-retention. Updates are validated as a whole; accepted ranges are 1–120 target
+minutes, 20 due items per session, 5 new items per UTC day, and desired
+retention from `Scheduling__DesiredRetention` (90% unless configured).
+Updates are validated as a whole; accepted ranges are 1–120 target
 minutes, 1–100 due items per session, 0–50 new items per UTC day, and 70–99%
 desired retention. Preferences are stored in the additive
 `AddReviewPreferences` migration. Updating them does not alter an unfinished
