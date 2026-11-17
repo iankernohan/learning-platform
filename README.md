@@ -305,6 +305,64 @@ explicitly configured. Automated tests inject deterministic evaluators. The
 additive `AddReviewHistory` migration stores in-progress answers and append-only
 confirmed review records; it has not been applied to production.
 
+### Gated OpenAI answer evaluation
+
+The answer evaluator is unavailable by default. Keep it disabled unless the
+owner explicitly approves the exact answer/evidence fields and any user notice,
+verifies the current model, Responses endpoint terms, retention and region/data
+controls, and sets an account-level billing cap plus operational limits. A
+synthetic quality benchmark and its threshold/budget also require approval;
+provider selection or configuration flags alone are not authorization to
+transmit user content. Before live use, confirm current account and endpoint
+settings; `ProviderControlsVerified` is an operator assertion, not an automatic
+check.
+
+When and only when those approvals and checks are complete, configure the API
+server as follows. Keep the API key in the server's secret manager or protected
+environment variable, never in source control, frontend configuration, logs, or
+shell history:
+
+```text
+ReviewEvaluation__OpenAI__Enabled=true
+ReviewEvaluation__OpenAI__ApiKey=<server-side secret>
+ReviewEvaluation__OpenAI__DataTransmissionApproved=true
+ReviewEvaluation__OpenAI__ProviderControlsVerified=true
+ReviewEvaluation__OpenAI__MaxInputBytes=32768
+ReviewEvaluation__OpenAI__MaxOutputTokens=2048
+ReviewEvaluation__OpenAI__MaxRequestBytes=131072
+ReviewEvaluation__OpenAI__MaxResponseBytes=131072
+ReviewEvaluation__OpenAI__MaxRequestsPerProcess=100
+ReviewEvaluation__OpenAI__MaxRetries=1
+ReviewEvaluation__OpenAI__RequestTimeoutSeconds=30
+```
+
+Activation fails at startup if either approval acknowledgment, the server-side
+key, or a bounded limit is missing or outside its supported range. The fixed
+`gpt-6-luna` Responses API request sends the current question, reference answer,
+rubric, approved source evidence, and active answer; a purposeful follow-up also
+includes the previous answer and follow-up question. Account, session, retrieval,
+and review-history identifiers and other user/session data are not projected.
+The request uses strict JSON Schema output and `store: false`, with no tools or
+provider conversation state. The application validator remains authoritative
+for grounding and contract rules; provider refusals, malformed or invalid
+output, timeouts, cancellation, and request failures do not save an answer or
+change scheduling. Only transport failures and HTTP 408, 429, or 5xx responses
+are retried, within `MaxRetries`; failures are sanitized and raw prompts,
+answers, responses, and credentials are not logged. Cancellation or timeout
+cannot guarantee the provider did not process a request, and retries may incur
+charges. The process request counter resets on restart and is not a monthly
+spend cap. User-visible feedback must be an exact approved evidence excerpt;
+omission and misconception descriptions must be exact excerpts of their
+associated evidence. Unsupported narrative is rejected locally, even when the
+response also includes a valid quote. The API renders concise explanatory
+feedback deterministically from the validated correctness classification and
+grounded omission/misconception excerpts; provider-authored prose is not shown
+to the user. For a follow-up, the provider selects an evidence-used excerpt
+and the application renders the question from a fixed template; invented
+questions and ungrounded excerpts are rejected. Version 1.0 in-progress
+follow-up questions are not displayed or accepted after upgrading because
+their premises were not validated; the user can still confirm a rating.
+
 ## Checks
 
 From the repository root, run the same backend checks as CI:

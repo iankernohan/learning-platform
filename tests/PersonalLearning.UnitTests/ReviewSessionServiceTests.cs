@@ -63,7 +63,11 @@ public sealed class ReviewSessionServiceTests
             repository.Item.EvaluationJson!,
             EvaluationJsonOptions());
 
-        Assert.Equal("Can you explain why?", firstEvaluation!.FollowUpQuestion);
+        Assert.Equal("learns patterns from examples", firstEvaluation!.FollowUpEvidence);
+        var question = AnswerEvaluationFollowUpFormatter.Format(firstEvaluation);
+        Assert.Equal(
+            "How does this approved evidence relate to your answer: “learns patterns from examples”?",
+            question);
 
         await service.SubmitAnswerAsync(
             repository.Session.Id,
@@ -77,8 +81,11 @@ public sealed class ReviewSessionServiceTests
 
         Assert.Equal("Initial answer", repository.Item.Answer);
         Assert.Equal("Follow-up answer", repository.Item.FollowUpAnswer);
-        Assert.Null(finalEvaluation!.FollowUpQuestion);
+        Assert.Null(finalEvaluation!.FollowUpEvidence);
         Assert.Equal(2, evaluator.CallCount);
+        Assert.Equal(question, evaluator.LastInput!.FollowUpQuestion);
+        Assert.Equal("Initial answer", evaluator.LastInput.Answer);
+        Assert.Equal("Follow-up answer", evaluator.LastInput.FollowUpAnswer);
     }
 
     [Fact]
@@ -102,6 +109,73 @@ public sealed class ReviewSessionServiceTests
             CancellationToken.None);
 
         Assert.Equal(1, evaluator.CallCount);
+    }
+
+    [Fact]
+    public async Task InvalidEvaluationIsNotPersistedAndCannotChangeTheSchedule()
+    {
+        var evaluator = new FakeEvaluator(returnUngroundedEvidence: true);
+        var repository = new FakeReviewSessionRepository();
+        var schedulingEngine = new FakeSchedulingEngine();
+        var service = Service(repository, evaluator, schedulingEngine);
+
+        await Assert.ThrowsAsync<InvalidAnswerEvaluationException>(() =>
+            service.SubmitAnswerAsync(
+                repository.Session.Id,
+                repository.Item.Id,
+                "Answer with unsupported claims",
+                isFollowUp: false,
+                CancellationToken.None));
+
+        Assert.Null(repository.Item.Answer);
+        Assert.Null(repository.Item.EvaluationJson);
+        Assert.Null(repository.ConfirmedRating);
+        Assert.Equal(0, schedulingEngine.ReviewCalls);
+    }
+
+    [Fact]
+    public async Task UngroundedFollowUpIsNotPersistedAndCannotChangeTheSchedule()
+    {
+        var evaluator = new FakeEvaluator(requestFollowUp: true, returnUngroundedFollowUp: true);
+        var repository = new FakeReviewSessionRepository();
+        var schedulingEngine = new FakeSchedulingEngine();
+        var service = Service(repository, evaluator, schedulingEngine);
+
+        await Assert.ThrowsAsync<InvalidAnswerEvaluationException>(() =>
+            service.SubmitAnswerAsync(
+                repository.Session.Id,
+                repository.Item.Id,
+                "My answer",
+                isFollowUp: false,
+                CancellationToken.None));
+
+        Assert.Null(repository.Item.Answer);
+        Assert.Null(repository.Item.EvaluationJson);
+        Assert.Null(repository.ConfirmedRating);
+        Assert.Equal(0, schedulingEngine.ReviewCalls);
+    }
+
+    [Fact]
+    public async Task LegacyUnvalidatedFollowUpCannotBeSubmitted()
+    {
+        var repository = new FakeReviewSessionRepository();
+        repository.Item.SetEvaluation(
+            "Initial answer",
+            null,
+            """{"contractVersion":"1.0","correctness":"Correct","omissions":[],"misconceptions":[],"evidenceUsed":["learns patterns from examples"],"feedback":"learns patterns from examples","suggestedRating":"Good","confidence":0.8,"followUpQuestion":"Why are networks conscious?","followUpPurposeful":true}""");
+        var evaluator = new FakeEvaluator();
+        var service = Service(repository, evaluator, new FakeSchedulingEngine());
+
+        await Assert.ThrowsAsync<ReviewSessionConflictException>(() =>
+            service.SubmitAnswerAsync(
+                repository.Session.Id,
+                repository.Item.Id,
+                "Follow-up answer",
+                isFollowUp: true,
+                CancellationToken.None));
+
+        Assert.Equal(0, evaluator.CallCount);
+        Assert.Null(repository.Item.FollowUpAnswer);
     }
 
     private static ReviewSessionService Service(
@@ -128,28 +202,35 @@ public sealed class ReviewSessionServiceTests
         public string Subject { get; } = subject;
     }
 
-    private sealed class FakeEvaluator(bool requestFollowUp = false) : IAnswerEvaluator
+    private sealed class FakeEvaluator(
+        bool requestFollowUp = false,
+        bool returnUngroundedEvidence = false,
+        bool returnUngroundedFollowUp = false) : IAnswerEvaluator
     {
         public int CallCount { get; private set; }
+        public AnswerEvaluationInput? LastInput { get; private set; }
 
         public Task<AnswerEvaluationResult> EvaluateAsync(
             AnswerEvaluationInput input,
             CancellationToken cancellationToken)
         {
             CallCount++;
+            LastInput = input;
             var answerEvidence = input.FollowUpAnswer is null
                 ? null
-                : new AnswerEvaluationFinding("The follow-up addressed the point.", "learns patterns from examples");
+                : new AnswerEvaluationFinding("learns patterns from examples", "learns patterns from examples");
             return Task.FromResult(new AnswerEvaluationResult(
                 AnswerEvaluationValidator.CurrentContractVersion,
                 AnswerCorrectness.PartiallyCorrect,
                 [],
                 answerEvidence is null ? [] : [answerEvidence],
-                ["learns patterns from examples"],
-                "The answer is partly correct.",
+                returnUngroundedEvidence ? ["unsupported evidence"] : ["learns patterns from examples"],
+                "learns patterns from examples",
                 SchedulingRating.Good,
                 0.8,
-                requestFollowUp && input.FollowUpAnswer is null ? "Can you explain why?" : null,
+                requestFollowUp && input.FollowUpAnswer is null
+                    ? returnUngroundedFollowUp ? "Why are networks conscious?" : "learns patterns from examples"
+                    : null,
                 requestFollowUp && input.FollowUpAnswer is null));
         }
     }

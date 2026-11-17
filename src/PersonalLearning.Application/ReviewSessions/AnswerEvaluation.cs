@@ -20,7 +20,7 @@ public sealed record AnswerEvaluationResult(
     string Feedback,
     SchedulingRating SuggestedRating,
     double Confidence,
-    string? FollowUpQuestion,
+    string? FollowUpEvidence,
     bool FollowUpPurposeful);
 
 public sealed record AnswerEvaluationInput(

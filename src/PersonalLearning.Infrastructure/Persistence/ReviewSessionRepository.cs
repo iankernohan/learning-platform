@@ -323,7 +323,7 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
                 item.EvaluationJson,
                 JsonOptions);
             if (evaluation is null ||
-                (evaluation.FollowUpQuestion is not null && item.FollowUpAnswer is null))
+                (AnswerEvaluationFollowUpFormatter.Format(evaluation) is not null && item.FollowUpAnswer is null))
             {
                 await transaction.CommitAsync(cancellationToken);
                 return ReviewConfirmationResult.Conflict;

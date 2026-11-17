@@ -56,6 +56,7 @@ public sealed class ReviewSessionService(
         }
 
         var previousEvaluation = Deserialize(context.EvaluationJson);
+        var followUpQuestion = AnswerEvaluationFollowUpFormatter.Format(previousEvaluation);
         if (!isFollowUp && context.Answer is not null)
         {
             if (context.Answer != answer)
@@ -67,7 +68,7 @@ public sealed class ReviewSessionService(
         }
 
         if (isFollowUp &&
-            (previousEvaluation?.FollowUpQuestion is null || context.Answer is null))
+            (followUpQuestion is null || context.Answer is null))
         {
             throw new ReviewSessionConflictException();
         }
@@ -88,7 +89,7 @@ public sealed class ReviewSessionService(
             context.ReferenceAnswer,
             context.EvaluationRubric,
             context.SourceEvidence,
-            isFollowUp ? previousEvaluation!.FollowUpQuestion : null,
+            isFollowUp ? followUpQuestion : null,
             isFollowUp ? answer : null);
         var evaluated = await answerEvaluator.EvaluateAsync(input, cancellationToken);
         var result = evaluationValidator.Validate(evaluated, input, allowFollowUp: !isFollowUp);

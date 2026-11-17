@@ -42,6 +42,35 @@ public sealed class AnswerEvaluationValidatorTests
             () => _validator.Validate(result, _input, allowFollowUp: true));
     }
 
+    [Fact]
+    public void RejectsUnsupportedFeedbackEvenWhenItContainsAValidQuote()
+    {
+        var result = ValidResult() with
+        {
+            Feedback = "A neural network learns patterns from examples, therefore it is conscious."
+        };
+
+        Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, _input, allowFollowUp: true));
+    }
+
+    [Fact]
+    public void RejectsUnsupportedFindingDescriptionEvenWhenFindingEvidenceIsValid()
+    {
+        var result = ValidResult() with
+        {
+            Omissions =
+            [
+                new AnswerEvaluationFinding(
+                    "You omitted this because neural networks are conscious.",
+                    "A neural network learns patterns from examples.")
+            ]
+        };
+
+        Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, _input, allowFollowUp: true));
+    }
+
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
@@ -58,7 +87,11 @@ public sealed class AnswerEvaluationValidatorTests
     [Fact]
     public void RejectsFollowUpWhenOneHasAlreadyBeenAsked()
     {
-        var result = ValidResult() with { FollowUpQuestion = "How does it learn?" };
+        var result = ValidResult() with
+        {
+            FollowUpEvidence = "A neural network learns patterns from examples.",
+            FollowUpPurposeful = true
+        };
 
         Assert.Throws<InvalidAnswerEvaluationException>(
             () => _validator.Validate(result, _input, allowFollowUp: false));
@@ -67,20 +100,77 @@ public sealed class AnswerEvaluationValidatorTests
     [Fact]
     public void RejectsFollowUpThatIsNotMarkedPurposeful()
     {
-        var result = ValidResult() with { FollowUpQuestion = "How does it learn?" };
+        var result = ValidResult() with { FollowUpEvidence = "A neural network learns patterns from examples." };
 
         Assert.Throws<InvalidAnswerEvaluationException>(
             () => _validator.Validate(result, _input, allowFollowUp: true));
+    }
+
+    [Fact]
+    public void RejectsUngroundedQuestionEvenWithValidEvidence()
+    {
+        var result = ValidResult() with
+        {
+            FollowUpEvidence = "Why are neural networks conscious?",
+            FollowUpPurposeful = true
+        };
+
+        Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, _input, allowFollowUp: true));
+    }
+
+    [Fact]
+    public void RejectsUngroundedFollowUpEvenWhenListedAsEvidenceUsed()
+    {
+        var result = ValidResult() with
+        {
+            EvidenceUsed = ["A neural network learns patterns from examples.", "Why are neural networks conscious?"],
+            FollowUpEvidence = "Why are neural networks conscious?",
+            FollowUpPurposeful = true
+        };
+
+        Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, _input, allowFollowUp: true));
+    }
+
+    [Fact]
+    public void RejectsFollowUpEvidenceNotIncludedInEvidenceUsed()
+    {
+        var result = ValidResult() with
+        {
+            FollowUpEvidence = "learns patterns from examples",
+            FollowUpPurposeful = true
+        };
+
+        Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, _input, allowFollowUp: true));
+    }
+
+    [Fact]
+    public void AcceptsEvidenceAndRendersDeterministicFollowUp()
+    {
+        var result = ValidResult() with
+        {
+            FollowUpEvidence = "A neural network learns patterns from examples.",
+            FollowUpPurposeful = true
+        };
+
+        var validated = _validator.Validate(result, _input, allowFollowUp: true);
+
+        Assert.Equal(
+            "How does this approved evidence relate to your answer: “A neural network learns patterns from examples.”?",
+            AnswerEvaluationFollowUpFormatter.Format(validated));
+        Assert.Null(AnswerEvaluationFollowUpFormatter.Format(validated with { ContractVersion = "1.0" }));
     }
 
     private static AnswerEvaluationResult ValidResult() =>
         new(
             AnswerEvaluationValidator.CurrentContractVersion,
             AnswerCorrectness.PartiallyCorrect,
-            [new AnswerEvaluationFinding("You omitted the examples.", "learns patterns from examples")],
+            [new AnswerEvaluationFinding("learns patterns from examples", "learns patterns from examples")],
             [],
             ["A neural network learns patterns from examples."],
-            "You identified pattern learning; add how examples are used.",
+            "A neural network learns patterns from examples.",
             SchedulingRating.Good,
             0.9,
             null,

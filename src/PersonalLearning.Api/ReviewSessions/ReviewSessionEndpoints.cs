@@ -83,6 +83,12 @@ public static class ReviewSessionEndpoints
                 "The evaluation could not be validated. No review was recorded; please try again.",
                 statusCode: StatusCodes.Status502BadGateway);
         }
+        catch (AnswerEvaluationProviderException)
+        {
+            return TypedResults.Problem(
+                "Answer evaluation failed. No review was recorded; please try again.",
+                statusCode: StatusCodes.Status502BadGateway);
+        }
         catch (ReviewSessionConflictException)
         {
             return TypedResults.Conflict(new { message = "This review item is no longer current. Resume the session to continue." });
@@ -184,15 +190,22 @@ public static class ReviewSessionEndpoints
                 orderedItems.Length));
     }
 
-    private static AnswerEvaluationResponse ToResponse(AnswerEvaluationResult evaluation) =>
-        new(
+    private static AnswerEvaluationResponse ToResponse(AnswerEvaluationResult evaluation)
+    {
+        var followUpQuestion = AnswerEvaluationFollowUpFormatter.Format(evaluation);
+        return new(
             evaluation.Correctness.ToString(),
-            evaluation.Omissions,
-            evaluation.Misconceptions,
+            AnswerEvaluationFeedbackFormatter.FormatFindings(
+                evaluation.Omissions,
+                "Important point to include"),
+            AnswerEvaluationFeedbackFormatter.FormatFindings(
+                evaluation.Misconceptions,
+                "Review this misconception against the approved material"),
             evaluation.EvidenceUsed,
-            evaluation.Feedback,
+            AnswerEvaluationFeedbackFormatter.FormatFeedback(evaluation),
             evaluation.SuggestedRating.ToString(),
             evaluation.Confidence,
-            evaluation.FollowUpQuestion,
-            evaluation.FollowUpPurposeful);
+            followUpQuestion,
+            followUpQuestion is not null);
+    }
 }
