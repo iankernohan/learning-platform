@@ -194,7 +194,7 @@ evidence that a control or model is unavailable.
 
 | Public documentation finding | Official source |
 |---|---|
-| Project hard limits apply to traffic billed to that project; organization limits apply across projects. Requests affected by an exceeded tracked-spend threshold fail with HTTP 429. Enforcement is not instantaneous, so slight overspending is possible. Alerts are notifications, not enforcement; project owners receive project spending alerts. | [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) |
+| Project hard limits apply to traffic billed to that project; organization limits apply across projects. Requests affected by an exceeded tracked-spend threshold fail with HTTP 429. Enforcement is not instantaneous, so slight overspending is possible. Alerts are notifications, not enforcement; project owners receive project spending alerts. The billing-period boundary and exact usage aggregation for this account are not established by the research available in this session. | [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) |
 | GPT-6 Luna documents support for the Responses API and Structured Outputs. Public model support does not establish that the model is enabled or available to this project. | [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create), [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) |
 | API data is not used for training by default unless the customer opts in. Default abuse-monitoring retention is up to 30 days. Responses API application state is normally retained for 30 days when stored; `store: false` avoids normal application-state retention but does not remove abuse-monitoring retention. | [Data controls](https://developers.openai.com/api/docs/guides/your-data), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create) |
 | Data residency is configured at the project level. A user's location does not establish the project's selected region. | [Data residency](https://developers.openai.com/api/docs/guides/data-residency) |
@@ -212,6 +212,17 @@ OpenAI account email. These are owner-provided account details, not
 independently inspected settings. The owner explicitly accepts the residual
 risk of slight overspending caused by delayed hard-limit enforcement. The $5
 amount remains a maximum-target budget, not an absolute guaranteed ceiling.
+
+The exact billing-period boundary/reset for the $5 project limit and whether
+all usage billed to the project shares that limit (including synthetic
+benchmark usage) have not been independently verified. The public scope
+finding above says project limits apply to traffic billed to that project,
+but does not establish this account's period boundary or usage aggregation.
+The $5 prepaid credit balance is a separate reported value and must not be
+treated as proof of the monthly spend counter or its reset date. Owner
+follow-up is required to record the configured period and confirm the usage
+aggregation from current official documentation or sanitized account
+evidence. Do not run a benchmark until these details are confirmed.
 
 The $5 monthly budget includes synthetic benchmark usage; there is no separate
 benchmark allowance and no limit increase is approved (merged PR #68). No
