@@ -317,6 +317,17 @@ follow-up. The API returns concise feedback, source-grounded evidence, and any
 suggested rating. At most one follow-up is allowed, and a follow-up answer is
 only accepted when the evaluation requests one.
 
+`GET /api/v1/dashboard/progress` returns read-only, owner-scoped aggregates:
+source count; non-rejected concept count with accepted and needs-review
+(including clarification-requested) counts; active retrieval-item count; due
+(`Due <= server UTC now`) and overdue (due before the UTC day start) counts
+over active items; four Monday-based UTC weeks of stored evaluator correctness
+(`Correct` / evaluated, with reviewed and evaluated counts and a null accuracy
+when nothing was evaluated); and up to five concepts with the most confirmed
+`Again` ratings in the last 30 days (ties by name, then ID). Confirmed ratings
+are never folded into accuracy. It returns no source text, answers, or
+evaluation payloads and needs no migration.
+
 `POST /api/v1/review-sessions/{sessionId}/confirm` accepts the current
 `sessionItemId` and one of `Again`, `Hard`, `Good`, or `Easy`. The user must
 confirm or override the advisory suggestion. The server supplies the explicit
