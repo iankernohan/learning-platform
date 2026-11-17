@@ -7,7 +7,11 @@ public sealed class ReviewSelectionPolicy
     public const int MaximumDueItemsPerSession = 20;
     public const int MaximumNewItemsPerUtcDay = 5;
 
-    public IReadOnlyList<ReviewSelectionItem> Select(ReviewSelectionContext context, DateTimeOffset now)
+    public IReadOnlyList<ReviewSelectionItem> Select(
+        ReviewSelectionContext context,
+        DateTimeOffset now,
+        int maximumDueItemsPerSession = MaximumDueItemsPerSession,
+        int maximumNewItemsPerUtcDay = MaximumNewItemsPerUtcDay)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -19,12 +23,12 @@ public sealed class ReviewSelectionPolicy
             .GroupBy(candidate => candidate.SchedulingState.Due)
             .OrderBy(group => group.Key)
             .SelectMany(group => MixExerciseTypes(group, candidate => candidate.CreatedAt))
-            .Take(MaximumDueItemsPerSession)
+            .Take(maximumDueItemsPerSession)
             .Select(candidate => ToSelectionItem(candidate, isNew: false));
 
         var remainingNewItemCapacity = Math.Max(
             0,
-            MaximumNewItemsPerUtcDay - context.NewItemsPresentedToday.Count);
+            maximumNewItemsPerUtcDay - context.NewItemsPresentedToday.Count);
         var newItems = remainingNewItemCapacity == 0
             ? []
             : MixExerciseTypes(

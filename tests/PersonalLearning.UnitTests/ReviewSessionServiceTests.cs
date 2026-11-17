@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PersonalLearning.Application.Identity;
+using PersonalLearning.Application.ReviewPreferences;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Domain.RetrievalItems;
@@ -44,6 +45,32 @@ public sealed class ReviewSessionServiceTests
         Assert.Equal(SchedulingRating.Hard, repository.ConfirmedRating);
         Assert.Equal(1, schedulingEngine.ReviewCalls);
         Assert.Equal(Now, repository.ReviewedAt);
+    }
+
+    [Fact]
+    public async Task ConfirmedRatingUsesTheCurrentUsersDesiredRetention()
+    {
+        var repository = new FakeReviewSessionRepository();
+        var schedulingEngine = new FakeSchedulingEngine();
+        var preferencesRepository = new FakeReviewPreferencesRepository(
+            new ReviewPreferencesRecord("owner", desiredRetention: 0.8));
+        var service = Service(repository, new FakeEvaluator(), schedulingEngine, preferencesRepository);
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "My answer",
+            isFollowUp: false,
+            CancellationToken.None);
+
+        await service.ConfirmRatingAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            SchedulingRating.Good,
+            Now,
+            CancellationToken.None);
+
+        Assert.Equal(0.8, schedulingEngine.LastDesiredRetention);
+        Assert.Equal("owner", preferencesRepository.LastReadUserId);
     }
 
     [Fact]
@@ -181,10 +208,12 @@ public sealed class ReviewSessionServiceTests
     private static ReviewSessionService Service(
         FakeReviewSessionRepository repository,
         FakeEvaluator evaluator,
-        FakeSchedulingEngine schedulingEngine) =>
+        FakeSchedulingEngine schedulingEngine,
+        FakeReviewPreferencesRepository? preferencesRepository = null) =>
         new(
             new FakeCurrentUser("owner"),
             repository,
+            preferencesRepository ?? new FakeReviewPreferencesRepository(),
             new ReviewSelectionPolicy(),
             evaluator,
             new AnswerEvaluationValidator(),
@@ -238,15 +267,36 @@ public sealed class ReviewSessionServiceTests
     private sealed class FakeSchedulingEngine : ISchedulingEngine
     {
         public int ReviewCalls { get; private set; }
+        public double? LastDesiredRetention { get; private set; }
 
         public SchedulingState Initialize(Guid cardId, DateTimeOffset createdAt) =>
             new(cardId, SchedulingCardState.New, null, null, null, createdAt, null);
 
-        public SchedulingState Review(SchedulingState state, SchedulingRating rating, DateTimeOffset reviewedAt)
+        public SchedulingState Review(
+            SchedulingState state,
+            SchedulingRating rating,
+            DateTimeOffset reviewedAt,
+            double? desiredRetention = null)
         {
             ReviewCalls++;
+            LastDesiredRetention = desiredRetention;
             return state with { LastReview = reviewedAt, Due = reviewedAt.AddDays(1) };
         }
+    }
+
+    private sealed class FakeReviewPreferencesRepository(ReviewPreferencesRecord? preferences = null) :
+        IReviewPreferencesRepository
+    {
+        public string? LastReadUserId { get; private set; }
+
+        public Task<ReviewPreferencesRecord?> GetAsync(string userId, CancellationToken cancellationToken)
+        {
+            LastReadUserId = userId;
+            return Task.FromResult(preferences);
+        }
+
+        public Task UpsertAsync(ReviewPreferencesRecord value, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     private sealed class FakeReviewSessionRepository : IReviewSessionRepository

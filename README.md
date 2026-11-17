@@ -269,6 +269,9 @@ and `SchedulingRating` types. The Infrastructure adapter uses `Fsrs.Sharp`
 the library. The adapter is deterministic (fuzzing is disabled); its default
 desired retention is 90%, configurable with `Scheduling__DesiredRetention`.
 FSRS card types are not part of the domain or API contracts.
+Confirmed daily-session reviews use the authenticated user's desired retention
+from review preferences for the next scheduling state; existing scheduling
+states and review-history snapshots are not recalculated when preferences change.
 
 Each retrieval item has one row in `retrieval_item_scheduling_states`. The
 application-owned state representation persists the card ID, state, learning
@@ -288,11 +291,20 @@ the question prompt and exercise type, but not the reference answer.
 
 Selection uses the persisted FSRS due time without changing scheduling state.
 Due and overdue items (`Due <= server UTC now`) are presented first, oldest due
-time first, up to 20 per session. Up to 5 never-reviewed `New` items may be
-added per UTC calendar day across sessions; repeated starts resume the same
-selection and do not consume the limit again. Exercise types are mixed where
-possible without moving new items ahead of due items. The UTC boundary and
-limits are initial defaults; workload preferences are not yet configurable.
+time first, up to the owner's configured per-session maximum. Never-reviewed
+`New` items may be added up to the configured per-UTC-day maximum across
+sessions; repeated starts resume the same selection and do not consume the
+limit again. Exercise types are mixed where possible without moving new items
+ahead of due items.
+
+`GET` and `PUT /api/v1/review-preferences` read or update the authenticated
+owner's settings. Owners without a saved record receive defaults: 10 target
+minutes, 20 due items per session, 5 new items per UTC day, and 90% desired
+retention. Updates are validated as a whole; accepted ranges are 1–120 target
+minutes, 1–100 due items per session, 0–50 new items per UTC day, and 70–99%
+desired retention. Preferences are stored in the additive
+`AddReviewPreferences` migration. Updating them does not alter an unfinished
+session's selected items or rewrite existing scheduling and review history.
 Starting when no items are available returns 204. Answer submission and session
 advancement are available through `POST /api/v1/review-sessions/{sessionId}/answers`,
 which accepts the current

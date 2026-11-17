@@ -42,7 +42,11 @@ public sealed class FsrsSchedulingEngine : ISchedulingEngine
             null));
     }
 
-    public SchedulingState Review(SchedulingState state, SchedulingRating rating, DateTimeOffset reviewedAt)
+    public SchedulingState Review(
+        SchedulingState state,
+        SchedulingRating rating,
+        DateTimeOffset reviewedAt,
+        double? desiredRetention = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         if (!Enum.IsDefined(rating))
@@ -50,10 +54,27 @@ public sealed class FsrsSchedulingEngine : ISchedulingEngine
             throw new ArgumentOutOfRangeException(nameof(rating));
         }
 
-        return FromCard(_scheduler.ReviewCard(
+        var scheduler = desiredRetention is null
+            ? _scheduler
+            : CreateScheduler(desiredRetention.Value);
+        return FromCard(scheduler.ReviewCard(
             ToCard(state),
             MapRating(rating),
             reviewedAt.ToUniversalTime()).Card);
+    }
+
+    private static Scheduler CreateScheduler(double desiredRetention)
+    {
+        if (!double.IsFinite(desiredRetention) || desiredRetention is <= 0 or >= 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(desiredRetention));
+        }
+
+        return new Scheduler(new FsrsConfig
+        {
+            DesiredRetention = desiredRetention,
+            EnableFuzzing = false
+        });
     }
 
     private static Card ToCard(SchedulingState state)

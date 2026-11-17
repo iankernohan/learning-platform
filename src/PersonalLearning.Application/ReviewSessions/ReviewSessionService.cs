@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PersonalLearning.Application.Identity;
+using PersonalLearning.Application.ReviewPreferences;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Domain.ReviewSessions;
 
@@ -9,6 +10,7 @@ namespace PersonalLearning.Application.ReviewSessions;
 public sealed class ReviewSessionService(
     ICurrentUser currentUser,
     IReviewSessionRepository repository,
+    IReviewPreferencesRepository preferencesRepository,
     ReviewSelectionPolicy selectionPolicy,
     IAnswerEvaluator answerEvaluator,
     AnswerEvaluationValidator evaluationValidator,
@@ -19,14 +21,21 @@ public sealed class ReviewSessionService(
         Converters = { new JsonStringEnumConverter() }
     };
 
-    public Task<ReviewSession?> StartOrResumeDailyAsync(
+    public async Task<ReviewSession?> StartOrResumeDailyAsync(
         DateTimeOffset now,
-        CancellationToken cancellationToken) =>
-        repository.StartOrResumeAsync(
+        CancellationToken cancellationToken)
+    {
+        var preferences = await GetPreferencesAsync(cancellationToken);
+        return await repository.StartOrResumeAsync(
             currentUser.Subject,
             now,
-            context => selectionPolicy.Select(context, now),
+            context => selectionPolicy.Select(
+                context,
+                now,
+                preferences.MaximumDueItemsPerSession,
+                preferences.MaximumNewItemsPerUtcDay),
             cancellationToken);
+    }
 
     public Task<ReviewSession?> GetAsync(Guid sessionId, CancellationToken cancellationToken) =>
         repository.GetByIdAndUserAsync(sessionId, currentUser.Subject, cancellationToken);
@@ -130,13 +139,14 @@ public sealed class ReviewSessionService(
             throw new ArgumentOutOfRangeException(nameof(rating));
         }
 
+        var preferences = await GetPreferencesAsync(cancellationToken);
         return await repository.ConfirmCurrentItemAsync(
             sessionId,
             currentUser.Subject,
             sessionItemId,
             rating,
             reviewedAt,
-            state => schedulingEngine.Review(state, rating, reviewedAt),
+            state => schedulingEngine.Review(state, rating, reviewedAt, preferences.DesiredRetention),
             cancellationToken);
     }
 
@@ -156,4 +166,8 @@ public sealed class ReviewSessionService(
             throw new ArgumentException("The answer is too long.", nameof(answer));
         }
     }
+
+    private async Task<ReviewPreferencesRecord> GetPreferencesAsync(CancellationToken cancellationToken) =>
+        await preferencesRepository.GetAsync(currentUser.Subject, cancellationToken)
+        ?? new ReviewPreferencesRecord(currentUser.Subject);
 }

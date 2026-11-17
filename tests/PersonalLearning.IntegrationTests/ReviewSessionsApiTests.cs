@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -26,8 +27,192 @@ namespace PersonalLearning.IntegrationTests;
 [Collection(IntegrationTestCollections.Name)]
 public sealed class ReviewSessionsApiTests
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
     private const string SourceText = "A neural network learns patterns from examples.";
+
+    [PostgresFact]
+    public async Task PreferencesUseDefaultsPersistPerOwnerAndRejectInvalidUpdatesAtomically()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        using var otherUser = factory.CreateClient();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        otherUser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("other-user"));
+
+        using var anonymous = await factory.CreateClient().GetAsync("/api/v1/review-preferences");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        using var defaultsResponse = await owner.GetAsync("/api/v1/review-preferences");
+        using var defaults = JsonDocument.Parse(await defaultsResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, defaultsResponse.StatusCode);
+        Assert.Equal(10, defaults.RootElement.GetProperty("targetDurationMinutes").GetInt32());
+        Assert.Equal(20, defaults.RootElement.GetProperty("maximumDueItemsPerSession").GetInt32());
+        Assert.Equal(5, defaults.RootElement.GetProperty("maximumNewItemsPerUtcDay").GetInt32());
+        Assert.Equal(0.9, defaults.RootElement.GetProperty("desiredRetention").GetDouble());
+
+        using var update = await owner.PutAsync(
+            "/api/v1/review-preferences",
+            JsonContent(new
+            {
+                targetDurationMinutes = 30,
+                maximumDueItemsPerSession = 12,
+                maximumNewItemsPerUtcDay = 3,
+                desiredRetention = 0.8
+            }));
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        using var invalidUpdate = await owner.PutAsync(
+            "/api/v1/review-preferences",
+            JsonContent(new
+            {
+                targetDurationMinutes = 60,
+                maximumDueItemsPerSession = 0,
+                maximumNewItemsPerUtcDay = 1,
+                desiredRetention = 0.85
+            }));
+        Assert.Equal(HttpStatusCode.BadRequest, invalidUpdate.StatusCode);
+        using var nullUpdate = await owner.PutAsync(
+            "/api/v1/review-preferences",
+            JsonContent((object?)null));
+        Assert.Equal(HttpStatusCode.BadRequest, nullUpdate.StatusCode);
+
+        using var ownerRead = await owner.GetAsync("/api/v1/review-preferences");
+        using var saved = JsonDocument.Parse(await ownerRead.Content.ReadAsStringAsync());
+        Assert.Equal(30, saved.RootElement.GetProperty("targetDurationMinutes").GetInt32());
+        Assert.Equal(12, saved.RootElement.GetProperty("maximumDueItemsPerSession").GetInt32());
+        Assert.Equal(3, saved.RootElement.GetProperty("maximumNewItemsPerUtcDay").GetInt32());
+        Assert.Equal(0.8, saved.RootElement.GetProperty("desiredRetention").GetDouble());
+
+        using var otherRead = await otherUser.GetAsync("/api/v1/review-preferences");
+        using var otherDefaults = JsonDocument.Parse(await otherRead.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, otherRead.StatusCode);
+        Assert.Equal(10, otherDefaults.RootElement.GetProperty("targetDurationMinutes").GetInt32());
+        Assert.Equal(20, otherDefaults.RootElement.GetProperty("maximumDueItemsPerSession").GetInt32());
+        Assert.Equal(5, otherDefaults.RootElement.GetProperty("maximumNewItemsPerUtcDay").GetInt32());
+        Assert.Equal(0.9, otherDefaults.RootElement.GetProperty("desiredRetention").GetDouble());
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var savedPreference = await dbContext.ReviewPreferences.SingleAsync();
+        Assert.Equal("owner", savedPreference.UserId);
+        Assert.Equal(30, savedPreference.TargetDurationMinutes);
+    }
+
+    [PostgresFact]
+    public async Task NewSessionsUsePreferenceLimitsWhileResumedSessionsAndReviewHistoryRemainStable()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        var itemIds = await SeedItemsAsync(factory, "owner", count: 8);
+        await SetDueItemsAsync(factory, itemIds.Take(4).ToArray());
+        await UpdatePreferencesAsync(owner, targetDuration: 10, maximumDue: 2, maximumNew: 1, retention: 0.8);
+
+        using var startedResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await startedResponse.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        Guid[] selectedRetrievalItemIds;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var items = await dbContext.ReviewSessionItems
+                .AsNoTracking()
+                .Where(item => item.SessionId == sessionId)
+                .OrderBy(item => item.Order)
+                .ToArrayAsync();
+            Assert.Equal(3, items.Length);
+            Assert.Equal(2, items.Count(item => !item.IsNew));
+            Assert.Single(items, item => item.IsNew);
+            selectedRetrievalItemIds = items.Select(item => item.RetrievalItemId).ToArray();
+        }
+
+        await UpdatePreferencesAsync(owner, targetDuration: 20, maximumDue: 4, maximumNew: 3, retention: 0.8);
+        using var resumedResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var resumed = JsonDocument.Parse(await resumedResponse.Content.ReadAsStringAsync());
+        Assert.Equal(sessionId, resumed.RootElement.GetProperty("id").GetGuid());
+        Assert.Equal(
+            selectedRetrievalItemIds[0],
+            resumed.RootElement.GetProperty("currentItem").GetProperty("retrievalItemId").GetGuid());
+
+        SchedulingState previousState;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var firstItemId = selectedRetrievalItemIds[0];
+            previousState = (await dbContext.RetrievalItemSchedulingStates
+                .AsNoTracking()
+                .SingleAsync(state => state.RetrievalItemId == firstItemId))
+                .ToSchedulingState();
+        }
+
+        foreach (var retrievalItemId in selectedRetrievalItemIds)
+        {
+            using var currentResponse = await owner.GetAsync($"/api/v1/review-sessions/{sessionId}");
+            using var currentSession = JsonDocument.Parse(await currentResponse.Content.ReadAsStringAsync());
+            var current = currentSession.RootElement.GetProperty("currentItem");
+            var sessionItemId = current.GetProperty("sessionItemId").GetGuid();
+            Assert.Equal(retrievalItemId, current.GetProperty("retrievalItemId").GetGuid());
+            using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "A model learns patterns.");
+            Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+            using var confirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Good");
+            Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+        }
+
+        await UpdatePreferencesAsync(owner, targetDuration: 20, maximumDue: 4, maximumNew: 3, retention: 0.85);
+        using var nextResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var next = JsonDocument.Parse(await nextResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
+        var nextSessionId = next.RootElement.GetProperty("id").GetGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var nextItems = await dbContext.ReviewSessionItems
+                .AsNoTracking()
+                .Where(item => item.SessionId == nextSessionId)
+                .ToArrayAsync();
+            Assert.Equal(2, nextItems.Count(item => item.IsNew));
+
+            var updatedState = (await dbContext.RetrievalItemSchedulingStates
+                .AsNoTracking()
+                .SingleAsync(state => state.RetrievalItemId == selectedRetrievalItemIds[0]))
+                .ToSchedulingState();
+            var log = await dbContext.ReviewLogs.SingleAsync(log =>
+                log.RetrievalItemId == selectedRetrievalItemIds[0]);
+            var expected = new FsrsSchedulingEngine().Review(
+                previousState,
+                SchedulingRating.Good,
+                log.ReviewedAt,
+                desiredRetention: 0.8);
+            var loggedState = JsonSerializer.Deserialize<SchedulingState>(log.SchedulingStateJson);
+            Assert.NotNull(loggedState);
+            Assert.Equal(expected, loggedState);
+            Assert.Equal(loggedState.State, updatedState.State);
+            Assert.Equal(loggedState.Stability, updatedState.Stability);
+            Assert.Equal(loggedState.Difficulty, updatedState.Difficulty);
+            Assert.InRange(
+                (loggedState.Due - updatedState.Due).Duration(),
+                TimeSpan.Zero,
+                TimeSpan.FromMilliseconds(1));
+            Assert.NotEqual(
+                new FsrsSchedulingEngine().Review(
+                    previousState,
+                    SchedulingRating.Good,
+                    log.ReviewedAt,
+                    desiredRetention: 0.85).Due,
+                expected.Due);
+            Assert.Equal("Good", log.ConfirmedRating);
+            Assert.Equal(3, await dbContext.ReviewLogs.CountAsync());
+        }
+    }
 
     [PostgresFact]
     public async Task AnswerConfirmationIsOwnedIdempotentAndLeavesUnfinishedItemsDue()
@@ -639,6 +824,49 @@ public sealed class ReviewSessionsApiTests
             new FsrsSchedulingEngine().Initialize(item.Id, createdAt))));
         await dbContext.SaveChangesAsync();
         return retrievalItems.Select(item => item.Id).ToArray();
+    }
+
+    private static async Task SetDueItemsAsync(ReviewApiFactory factory, Guid[] retrievalItemIds)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var due = DateTimeOffset.UtcNow.AddDays(-1);
+        var lastReview = due.AddDays(-9);
+        var states = await dbContext.RetrievalItemSchedulingStates
+            .Where(state => retrievalItemIds.Contains(state.RetrievalItemId))
+            .ToArrayAsync();
+        foreach (var state in states)
+        {
+            state.SetState(new SchedulingState(
+                state.CardId,
+                SchedulingCardState.Review,
+                null,
+                10,
+                5,
+                due,
+                lastReview));
+        }
+
+        await dbContext.SaveChangesAsync();
+    }
+
+    private static async Task UpdatePreferencesAsync(
+        HttpClient client,
+        int targetDuration,
+        int maximumDue,
+        int maximumNew,
+        double retention)
+    {
+        using var response = await client.PutAsync(
+            "/api/v1/review-preferences",
+            JsonContent(new
+            {
+                targetDurationMinutes = targetDuration,
+                maximumDueItemsPerSession = maximumDue,
+                maximumNewItemsPerUtcDay = maximumNew,
+                desiredRetention = retention
+            }));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     private static async Task<Guid> SeedConnectedItemAsync(ReviewApiFactory factory, string userId)
