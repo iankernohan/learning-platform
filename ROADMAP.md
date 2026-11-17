@@ -38,25 +38,27 @@ and synthetic benchmark release gates. These decisions do not enable calls or
 authorize credentials, deployment, or transmission of user content. Before
 live use, implement and verify disclosure and fail-closed behavior; verify
 current terms, provider controls, model/endpoint, and region; verify the
-owner-reported project limit and alert settings, including enforcement timing
-and overspend risk; obtain the owner's explicit risk decision; and pass the
-benchmark. Application request counters are not provider-side spending
-enforcement. On 2026-11-17, the owner reported setting the dedicated project's
-$5 monthly limit, enabling hard-limit enforcement, configuring $1/$4 alerts,
-buying $5 in prepaid credits, disabling automatic reloads, and generating an
-owner-controlled key. The owner additionally confirmed Global project
-geography, all models enabled in Model Usage, and $5 remaining prepaid
-balance. Both alerts are configured for the expected owner email, but
-alert-specific delivery is unverified (that address has received other OpenAI
-account email). The owner accepts the possibility of slight overspending due
-to enforcement lag; these account details are owner-reported, not independently
-inspected. Do not treat the $5 target as an absolute ceiling. No key
-provisioning, paid benchmark, provider activation, or deployment is authorized;
-benchmark use shares the existing $5 monthly budget with no additional
-allowance or limit increase and requires separate explicit owner authorization.
-The synthetic
-benchmark has not yet been run. Stop and report estimated additional cost if
-it cannot be completed within the budget. See
+applicable spend limit, billing period, shared usage and alert settings,
+including enforcement timing and overspend risk; and pass the benchmark.
+Application request counters are not provider-side spending enforcement. On
+2026-11-17, the owner reported creating the dedicated project, configuring
+$1/$4 alerts, buying $5 in prepaid credits, disabling automatic reloads, and
+generating an owner-controlled key. The owner corrected the limit scope: the
+only configured $5 budget is organization-level, with no reset configured;
+there is no separate $5 monthly project limit. OpenAI documentation says
+organization limits apply across projects, so other organization projects
+can share that budget. Actual organization usage and available limit were not
+verified; prepaid credit balance does not establish spend-limit headroom.
+The owner additionally confirmed Global project geography, all models enabled
+in Model Usage, and $5 remaining prepaid balance. Both alerts are configured
+for the expected owner email, but alert-specific delivery is unverified. The
+owner accepts the possibility of slight overspending due to enforcement lag;
+the $5 target is not an absolute ceiling. No key provisioning, paid benchmark,
+provider activation, or deployment is authorized. Benchmark usage remains
+within the approved $5 monthly maximum-target from merged PR #68, but no
+additional allowance or limit increase is approved; execution requires
+separate explicit owner authorization and verified budget headroom. The
+synthetic benchmark has not yet been run. See
 `spec/ai-provider-data-handling-decision.md`.
 
 The progress dashboard, full-lifecycle integration coverage, and A2UI

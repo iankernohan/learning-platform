@@ -194,41 +194,42 @@ evidence that a control or model is unavailable.
 
 | Public documentation finding | Official source |
 |---|---|
-| Project hard limits apply to traffic billed to that project; organization limits apply across projects. Requests affected by an exceeded tracked-spend threshold fail with HTTP 429. Enforcement is not instantaneous, so slight overspending is possible. Alerts are notifications, not enforcement; project owners receive project spending alerts. The billing-period boundary and exact usage aggregation for this account are not established by the research available in this session. | [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) |
+| Project hard limits apply to traffic billed to that project; organization limits apply across projects. Requests affected by an exceeded tracked-spend threshold fail with HTTP 429. Enforcement is not instantaneous, so slight overspending is possible. Alerts are notifications, not enforcement; project owners receive project spending alerts. | [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) |
 | GPT-6 Luna documents support for the Responses API and Structured Outputs. Public model support does not establish that the model is enabled or available to this project. | [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create), [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) |
 | API data is not used for training by default unless the customer opts in. Default abuse-monitoring retention is up to 30 days. Responses API application state is normally retained for 30 days when stored; `store: false` avoids normal application-state retention but does not remove abuse-monitoring retention. | [Data controls](https://developers.openai.com/api/docs/guides/your-data), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create) |
 | Data residency is configured at the project level. A user's location does not establish the project's selected region. | [Data residency](https://developers.openai.com/api/docs/guides/data-residency) |
 
 ### Account-specific status
 
-The owner reports that the dedicated project, $5 monthly limit, hard-limit
-setting, $1/$4 alert thresholds, $5 prepaid credit purchase, disabled
-automatic reloads, and owner-controlled API key are in place. No key was
-requested, retrieved, or used. The owner confirmed the project geography is
-Global, all models are enabled in Model Usage, and the remaining prepaid
-balance is $5. Both alerts are configured for the expected owner email; alert
-delivery has not been verified, although that address has received other
-OpenAI account email. These are owner-provided account details, not
-independently inspected settings. The owner explicitly accepts the residual
-risk of slight overspending caused by delayed hard-limit enforcement. The $5
-amount remains a maximum-target budget, not an absolute guaranteed ceiling.
+The owner reports that the dedicated project, $1/$4 alert thresholds, $5
+prepaid credit purchase, disabled automatic reloads, and owner-controlled API
+key are in place. The owner corrected the earlier limit description: the only
+configured $5 budget is organization-level, with no reset configured; there is
+no separate $5 monthly hard limit on the dedicated project. The $5 amount
+therefore must not be described as a monthly cap or as a project-specific
+limit. The owner confirmed the project geography is Global, all models are
+enabled in Model Usage, and the remaining prepaid balance is $5. Both alerts
+are configured for the expected owner email; delivery has not been verified,
+although that address has received other OpenAI account email. These are
+owner-provided account details, not independently inspected settings.
 
-The exact billing-period boundary/reset for the $5 project limit and whether
-all usage billed to the project shares that limit (including synthetic
-benchmark usage) have not been independently verified. The public scope
-finding above says project limits apply to traffic billed to that project,
-but does not establish this account's period boundary or usage aggregation.
-The $5 prepaid credit balance is a separate reported value and must not be
-treated as proof of the monthly spend counter or its reset date. Owner
-follow-up is required to record the configured period and confirm the usage
-aggregation from current official documentation or sanitized account
-evidence. Do not run a benchmark until these details are confirmed.
+The public spend-limit description says organization limits apply across
+projects. Thus usage billed to other projects in the organization can share
+the reported organization-level budget; actual tracked organization spend and
+the amount currently available under that budget have not been verified. The
+separate $5 prepaid credit balance is not evidence of remaining organization
+budget. The owner accepted the residual risk of slight overspending caused by
+enforcement lag. That acceptance does not resolve the missing project-level
+monthly limit, establish a monthly reset, or authorize changing organization
+settings.
 
-The $5 monthly budget includes synthetic benchmark usage; there is no separate
-benchmark allowance and no limit increase is approved (merged PR #68). No
-credential provisioning or paid benchmark execution is authorized. The
-benchmark requires a separate explicit owner authorization, and no paid
-inference, provider activation, or deployment is authorized by this record.
+The previously approved $5 monthly maximum-target remains the benchmark budget
+decision in merged PR #68, but the currently reported organization-level
+budget with no reset is not evidence of a $5 monthly project cap. Do not run
+the benchmark until the owner verifies the applicable limit, period, shared
+organization usage and available budget, and separately authorizes execution.
+No credential provisioning, paid benchmark execution, provider activation, or
+deployment is authorized.
 
 ## Public sources (accessed 2026-11-16)
 
