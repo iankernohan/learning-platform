@@ -35,6 +35,102 @@ public sealed class RetrievalItemRepository(
             .SingleOrDefaultAsync(item => item.Id == itemId && item.UserId == userId, cancellationToken);
     }
 
+    public Task<RetrievalItemMutationResult> UpdateIfNotInUnfinishedSessionAsync(
+        Guid itemId,
+        string userId,
+        string prompt,
+        RetrievalExerciseType exerciseType,
+        string referenceAnswer,
+        string evaluationRubric,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        return MutateIfNotInUnfinishedSessionAsync(
+            itemId,
+            userId,
+            item =>
+            {
+                if (!item.SupportsExerciseType(exerciseType))
+                {
+                    return RetrievalItemMutationResult.InvalidExerciseType;
+                }
+
+                item.Update(prompt, exerciseType, referenceAnswer, evaluationRubric, now);
+                return RetrievalItemMutationResult.Updated;
+            },
+            cancellationToken);
+    }
+
+    public Task<RetrievalItemMutationResult> SetActiveIfNotInUnfinishedSessionAsync(
+        Guid itemId,
+        string userId,
+        bool isActive,
+        DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        MutateIfNotInUnfinishedSessionAsync(
+            itemId,
+            userId,
+            item =>
+            {
+                item.SetActive(isActive, now);
+                return RetrievalItemMutationResult.Updated;
+            },
+            cancellationToken);
+
+    private async Task<RetrievalItemMutationResult> MutateIfNotInUnfinishedSessionAsync(
+        Guid itemId,
+        string userId,
+        Func<RetrievalItem, RetrievalItemMutationResult> mutate,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({userId}, 0))",
+                cancellationToken);
+            var item = await dbContext.RetrievalItems
+                .Include(retrievalItem => retrievalItem.ConceptLinks)
+                .SingleOrDefaultAsync(
+                    retrievalItem => retrievalItem.Id == itemId && retrievalItem.UserId == userId,
+                    cancellationToken);
+            if (item is null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return RetrievalItemMutationResult.NotFound;
+            }
+
+            var isInUnfinishedSession = await dbContext.ReviewSessions
+                .AnyAsync(
+                    session => session.UserId == userId &&
+                               session.CompletedAt == null &&
+                               session.Items.Any(sessionItem => sessionItem.RetrievalItemId == itemId),
+                    cancellationToken);
+            if (isInUnfinishedSession)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return RetrievalItemMutationResult.UnfinishedSessionConflict;
+            }
+
+            var result = mutate(item);
+            if (result != RetrievalItemMutationResult.Updated)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return result;
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
     public async Task<IReadOnlyList<RetrievalItem>?> FindGenerationAsync(
         Guid sourceId,
         string userId,

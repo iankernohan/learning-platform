@@ -438,6 +438,25 @@ public sealed class RetrievalItemGenerationServiceTests
 
         public int SaveCount { get; private set; }
 
+        public Task<RetrievalItemMutationResult> UpdateIfNotInUnfinishedSessionAsync(
+            Guid itemId,
+            string userId,
+            string prompt,
+            RetrievalExerciseType exerciseType,
+            string referenceAnswer,
+            string evaluationRubric,
+            DateTimeOffset now,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(RetrievalItemMutationResult.NotFound);
+
+        public Task<RetrievalItemMutationResult> SetActiveIfNotInUnfinishedSessionAsync(
+            Guid itemId,
+            string userId,
+            bool isActive,
+            DateTimeOffset now,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(RetrievalItemMutationResult.NotFound);
+
         public Task<IReadOnlyList<RetrievalItem>?> FindGenerationAsync(
             Guid sourceId,
             string userId,

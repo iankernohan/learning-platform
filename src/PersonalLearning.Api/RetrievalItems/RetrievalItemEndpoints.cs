@@ -13,8 +13,75 @@ public static class RetrievalItemEndpoints
 
         var items = api.MapGroup("/retrieval-items");
         items.MapGet("/{itemId:guid}", GetByIdAsync);
+        items.MapPatch("/{itemId:guid}", UpdateAsync);
+        items.MapPost("/{itemId:guid}/deactivate", (Guid itemId, RetrievalItemManagementService service, CancellationToken token) =>
+            SetActiveAsync(itemId, false, service, token));
+        items.MapPost("/{itemId:guid}/reactivate", (Guid itemId, RetrievalItemManagementService service, CancellationToken token) =>
+            SetActiveAsync(itemId, true, service, token));
         return api;
     }
+
+    private static async Task<IResult> UpdateAsync(
+        Guid itemId,
+        UpdateRetrievalItemRequest? request,
+        RetrievalItemManagementService service,
+        CancellationToken cancellationToken)
+    {
+        if (request is null ||
+            string.IsNullOrWhiteSpace(request.Prompt) ||
+            request.Prompt.Length > RetrievalItem.MaximumPromptLength ||
+            !Enum.TryParse<RetrievalExerciseType>(request.ExerciseType, ignoreCase: false, out var exerciseType) ||
+            !Enum.IsDefined(exerciseType) ||
+            Enum.GetName(exerciseType) != request.ExerciseType ||
+            string.IsNullOrWhiteSpace(request.ReferenceAnswer) ||
+            request.ReferenceAnswer.Length > RetrievalItem.MaximumReferenceAnswerLength ||
+            string.IsNullOrWhiteSpace(request.EvaluationRubric) ||
+            request.EvaluationRubric.Length > RetrievalItem.MaximumEvaluationRubricLength)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["retrievalItem"] = ["Retrieval item fields are invalid."]
+            });
+        }
+
+        var result = await service.UpdateAsync(
+            itemId,
+            request.Prompt,
+            exerciseType,
+            request.ReferenceAnswer,
+            request.EvaluationRubric,
+            cancellationToken);
+        return ToMutationResult(result);
+    }
+
+    private static async Task<IResult> SetActiveAsync(
+        Guid itemId,
+        bool isActive,
+        RetrievalItemManagementService service,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.SetActiveAsync(itemId, isActive, cancellationToken);
+        return ToMutationResult(result);
+    }
+
+    private static IResult ToMutationResult(RetrievalItemMutationResult result) =>
+        result switch
+        {
+            RetrievalItemMutationResult.Updated => TypedResults.NoContent(),
+            RetrievalItemMutationResult.NotFound => TypedResults.NotFound(),
+            RetrievalItemMutationResult.UnfinishedSessionConflict => TypedResults.Problem(
+                "This retrieval item is in an unfinished review session. Complete the session before editing or changing its status.",
+                statusCode: StatusCodes.Status409Conflict),
+            RetrievalItemMutationResult.InvalidExerciseType => TypedResults.ValidationProblem(
+                new Dictionary<string, string[]>
+                {
+                    ["exerciseType"] =
+                    [
+                        "The exercise type must match the item's relationship provenance."
+                    ]
+                }),
+            _ => throw new ArgumentOutOfRangeException(nameof(result))
+        };
 
     private static async Task<IResult> GenerateAsync(
         Guid sourceId,

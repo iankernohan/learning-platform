@@ -22,11 +22,27 @@ export interface RetrievalItem {
   updatedAt: string
 }
 
-async function request<T>(token: string, url: string, method = 'GET'): Promise<T> {
+export interface RetrievalItemUpdate {
+  prompt: string
+  exerciseType: string
+  referenceAnswer: string
+  evaluationRubric: string
+}
+
+async function request<T>(
+  token: string,
+  url: string,
+  method = 'GET',
+  body?: unknown,
+): Promise<T> {
   const response = await fetch(url, {
     method,
     cache: 'no-store',
-    headers: { Authorization: 'Bearer ' + token },
+    headers: {
+      Authorization: 'Bearer ' + token,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
 
   if (!response.ok) {
@@ -34,23 +50,28 @@ async function request<T>(token: string, url: string, method = 'GET'): Promise<T
       throw new Error('Your session was not accepted. Sign out and sign in again.')
     }
     if (response.status === 404) {
-      throw new Error('This source is no longer available.')
+      throw new Error('This source or retrieval item is no longer available.')
     }
     if (response.status === 503) {
       throw new Error('Retrieval generation is unavailable until an approved provider is configured.')
     }
 
     const problem = await response.json().catch(() => null)
+    if (response.status === 400 && problem?.errors) {
+      const errors = Object.values(problem.errors as Record<string, string[]>).flat()
+      throw new Error(errors.join(' ') || 'Check the retrieval item fields and try again.')
+    }
     if (response.status === 422) {
       throw new Error(problem?.detail ?? 'The approved knowledge or generated items did not pass validation.')
     }
     if (response.status === 409) {
-      throw new Error(problem?.detail ?? 'Approved knowledge changed during generation. Retry the request.')
+      throw new Error(problem?.detail ?? 'This retrieval item is in an unfinished review session. Complete the session before changing it.')
     }
     if (typeof problem?.detail === 'string') throw new Error(problem.detail)
     throw new Error('The retrieval API could not complete the request. Please try again.')
   }
 
+  if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
 
@@ -60,4 +81,20 @@ export function listRetrievalItems(token: string, sourceId: string): Promise<Ret
 
 export function generateRetrievalItems(token: string, sourceId: string): Promise<RetrievalItem[]> {
   return request(token, `/api/v1/sources/${sourceId}/retrieval-items`, 'POST')
+}
+
+export function updateRetrievalItem(
+  token: string,
+  itemId: string,
+  update: RetrievalItemUpdate,
+): Promise<void> {
+  return request(token, `/api/v1/retrieval-items/${itemId}`, 'PATCH', update)
+}
+
+export function deactivateRetrievalItem(token: string, itemId: string): Promise<void> {
+  return request(token, `/api/v1/retrieval-items/${itemId}/deactivate`, 'POST')
+}
+
+export function reactivateRetrievalItem(token: string, itemId: string): Promise<void> {
+  return request(token, `/api/v1/retrieval-items/${itemId}/reactivate`, 'POST')
 }

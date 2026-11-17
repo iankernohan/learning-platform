@@ -181,7 +181,9 @@ public sealed class RetrievalItemGenerationValidator
         var prompt = CreatePrompt(type, concepts, connection);
         var answer = CreateReferenceAnswer(type, concepts, connection);
         var rubric = CreateEvaluationRubric(type, concepts);
-        return IsText(prompt, 2_000) && IsText(answer, 4_000) && IsText(rubric, 4_000);
+        return IsText(prompt, RetrievalItem.MaximumPromptLength) &&
+            IsText(answer, RetrievalItem.MaximumReferenceAnswerLength) &&
+            IsText(rubric, RetrievalItem.MaximumEvaluationRubricLength);
     }
 
     private static string GetApplicationEvidence(IReadOnlyList<ApprovedRetrievalConcept> concepts)

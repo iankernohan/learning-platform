@@ -277,6 +277,330 @@ public sealed class ReviewSessionsApiTests
         Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
     }
 
+    [PostgresFact]
+    public async Task RetrievalItemEditingAndActivationAreOwnerScopedAndPreserveScheduleAndHistory()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        var itemId = await SeedConnectedItemAsync(factory, "owner");
+
+        using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var current = started.RootElement.GetProperty("currentItem");
+        var sessionItemId = current.GetProperty("sessionItemId").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        Assert.Equal(itemId, current.GetProperty("retrievalItemId").GetGuid());
+        using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "A neural network learns patterns.");
+        using var confirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Good");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+
+        await using var beforeScope = factory.Services.CreateAsyncScope();
+        var beforeDbContext = beforeScope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var itemBefore = await beforeDbContext.RetrievalItems
+            .AsNoTracking()
+            .Include(item => item.ConceptLinks)
+            .SingleAsync(item => item.Id == itemId);
+        var stateBefore = await beforeDbContext.RetrievalItemSchedulingStates
+            .AsNoTracking()
+            .SingleAsync(state => state.RetrievalItemId == itemId);
+        var historyBefore = await beforeDbContext.ReviewLogs
+            .AsNoTracking()
+            .SingleAsync(log => log.RetrievalItemId == itemId);
+        var expectedState = stateBefore.ToSchedulingState();
+
+        using var update = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{itemId}",
+            JsonContent(new
+            {
+                prompt = "Explain how neural networks use patterns.",
+                exerciseType = "Connection",
+                referenceAnswer = "It learns patterns from examples.",
+                evaluationRubric = "Credit an accurate explanation."
+            }));
+        using var invalidLength = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{itemId}",
+            JsonContent(new
+            {
+                prompt = new string('p', 2_001),
+                exerciseType = "Connection",
+                referenceAnswer = "Valid answer.",
+                evaluationRubric = "Valid rubric."
+            }));
+        using var invalidType = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{itemId}",
+            JsonContent(new
+            {
+                prompt = "Invalid type update.",
+                exerciseType = "Recall",
+                referenceAnswer = "Valid answer.",
+                evaluationRubric = "Valid rubric."
+            }));
+        using var missingText = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{itemId}",
+            JsonContent(new
+            {
+                prompt = "Invalid text update.",
+                exerciseType = "Connection",
+                referenceAnswer = " ",
+                evaluationRubric = "Valid rubric."
+            }));
+
+        using var otherUser = factory.CreateClient();
+        otherUser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("other-user"));
+        using var crossUserUpdate = await otherUser.PatchAsync(
+            $"/api/v1/retrieval-items/{itemId}",
+            JsonContent(new
+            {
+                prompt = "Unauthorized.",
+                exerciseType = "Recall",
+                referenceAnswer = "Unauthorized.",
+                evaluationRubric = "Unauthorized."
+            }));
+        using var crossUserDeactivate = await otherUser.PostAsync(
+            $"/api/v1/retrieval-items/{itemId}/deactivate",
+            null);
+        using var missingUpdate = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{Guid.NewGuid()}",
+            JsonContent(new
+            {
+                prompt = "Missing.",
+                exerciseType = "Recall",
+                referenceAnswer = "Missing.",
+                evaluationRubric = "Missing."
+            }));
+        using var missingReactivate = await owner.PostAsync(
+            $"/api/v1/retrieval-items/{Guid.NewGuid()}/reactivate",
+            null);
+
+        using var deactivate = await owner.PostAsync(
+            $"/api/v1/retrieval-items/{itemId}/deactivate",
+            null);
+        using var inactiveResponse = await owner.GetAsync($"/api/v1/retrieval-items/{itemId}");
+        using var inactive = JsonDocument.Parse(await inactiveResponse.Content.ReadAsStringAsync());
+        using var reactivate = await owner.PostAsync(
+            $"/api/v1/retrieval-items/{itemId}/reactivate",
+            null);
+        using var persistedResponse = await owner.GetAsync($"/api/v1/retrieval-items/{itemId}");
+        using var persisted = JsonDocument.Parse(await persistedResponse.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidLength.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidType.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, missingText.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, crossUserUpdate.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, crossUserDeactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missingUpdate.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missingReactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, deactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, inactiveResponse.StatusCode);
+        Assert.False(inactive.RootElement.GetProperty("isActive").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent, reactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, persistedResponse.StatusCode);
+        Assert.Equal("Explain how neural networks use patterns.", persisted.RootElement.GetProperty("prompt").GetString());
+        Assert.Equal("Connection", persisted.RootElement.GetProperty("exerciseType").GetString());
+        Assert.Equal("It learns patterns from examples.", persisted.RootElement.GetProperty("referenceAnswer").GetString());
+        Assert.Equal("Credit an accurate explanation.", persisted.RootElement.GetProperty("evaluationRubric").GetString());
+        Assert.True(persisted.RootElement.GetProperty("isActive").GetBoolean());
+        Assert.Equal(itemBefore.Id, persisted.RootElement.GetProperty("id").GetGuid());
+        Assert.Equal(itemBefore.SourceId, persisted.RootElement.GetProperty("sourceId").GetGuid());
+        Assert.Equal(itemBefore.CreatedAt, persisted.RootElement.GetProperty("createdAt").GetDateTimeOffset());
+        var persistedConcepts = persisted.RootElement.GetProperty("concepts").EnumerateArray().ToArray();
+        Assert.Equal(itemBefore.ConceptLinks.Count, persistedConcepts.Length);
+        Assert.Equal(
+            itemBefore.ConceptLinks.Select(link => link.ConceptId).Order(),
+            persistedConcepts.Select(link => link.GetProperty("conceptId").GetGuid()).Order());
+        Assert.Equal(
+            itemBefore.ConceptLinks.Select(link => link.Evidence).Order(),
+            persistedConcepts.Select(link => link.GetProperty("evidence").GetString()).Order());
+        Assert.Equal(
+            itemBefore.RelationshipId,
+            persisted.RootElement.GetProperty("relationship").GetProperty("relationshipId").GetGuid());
+        Assert.Equal(
+            itemBefore.RelationshipEvidence,
+            persisted.RootElement.GetProperty("relationship").GetProperty("evidence").GetString());
+
+        await using var afterScope = factory.Services.CreateAsyncScope();
+        var afterDbContext = afterScope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var itemAfter = await afterDbContext.RetrievalItems
+            .AsNoTracking()
+            .Include(item => item.ConceptLinks)
+            .SingleAsync(item => item.Id == itemId);
+        var stateAfter = await afterDbContext.RetrievalItemSchedulingStates
+            .AsNoTracking()
+            .SingleAsync(state => state.RetrievalItemId == itemId);
+        var historyAfter = await afterDbContext.ReviewLogs
+            .AsNoTracking()
+            .SingleAsync(log => log.RetrievalItemId == itemId);
+        Assert.Equal(expectedState, stateAfter.ToSchedulingState());
+        Assert.Equal(itemBefore.KnowledgeFingerprint, itemAfter.KnowledgeFingerprint);
+        Assert.Equal(itemBefore.GenerationOrdinal, itemAfter.GenerationOrdinal);
+        Assert.Equal(itemBefore.RelationshipId, itemAfter.RelationshipId);
+        Assert.Equal(itemBefore.RelationshipEvidence, itemAfter.RelationshipEvidence);
+        Assert.Equal(
+            itemBefore.ConceptLinks.Select(link => link.ConceptId).Order(),
+            itemAfter.ConceptLinks.Select(link => link.ConceptId).Order());
+        Assert.Equal(
+            itemBefore.ConceptLinks.Select(link => link.Evidence).Order(),
+            itemAfter.ConceptLinks.Select(link => link.Evidence).Order());
+        Assert.Equal(historyBefore.Id, historyAfter.Id);
+        Assert.Equal(historyBefore.Prompt, historyAfter.Prompt);
+        Assert.Equal(historyBefore.ExerciseType, historyAfter.ExerciseType);
+        Assert.Equal(historyBefore.Answer, historyAfter.Answer);
+        Assert.Equal(historyBefore.EvaluationJson, historyAfter.EvaluationJson);
+        Assert.Equal(historyBefore.SchedulingStateJson, historyAfter.SchedulingStateJson);
+    }
+
+    [PostgresFact]
+    public async Task InactiveItemsAreNotSelectedAndReactivatedNewItemsRemainEligible()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        var itemIds = await SeedItemsAsync(factory, "owner", count: 2);
+
+        using var deactivate = await owner.PostAsync(
+            $"/api/v1/retrieval-items/{itemIds[0]}/deactivate",
+            null);
+        using var firstStart = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var firstSession = JsonDocument.Parse(await firstStart.Content.ReadAsStringAsync());
+        var firstCurrentItem = firstSession.RootElement.GetProperty("currentItem");
+        Assert.Equal(HttpStatusCode.NoContent, deactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, firstStart.StatusCode);
+        Assert.Equal(1, firstSession.RootElement.GetProperty("progress").GetProperty("totalItems").GetInt32());
+        Assert.Equal(itemIds[1], firstCurrentItem.GetProperty("retrievalItemId").GetGuid());
+
+        var sessionId = firstSession.RootElement.GetProperty("id").GetGuid();
+        var sessionItemId = firstCurrentItem.GetProperty("sessionItemId").GetGuid();
+        using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "A neural network learns patterns.");
+        using var confirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Good");
+        using var reactivate = await owner.PostAsync(
+            $"/api/v1/retrieval-items/{itemIds[0]}/reactivate",
+            null);
+        using var secondStart = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var secondSession = JsonDocument.Parse(await secondStart.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, reactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, secondStart.StatusCode);
+        Assert.Equal(1, secondSession.RootElement.GetProperty("progress").GetProperty("totalItems").GetInt32());
+        Assert.Equal(
+            itemIds[0],
+            secondSession.RootElement.GetProperty("currentItem").GetProperty("retrievalItemId").GetGuid());
+    }
+
+    [PostgresFact]
+    public async Task EditingOrDeactivatingAnItemInAnUnfinishedSessionConflictsUntilSessionCompletion()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        var itemId = Assert.Single(await SeedItemsAsync(factory, "owner", count: 1));
+
+        using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var current = started.RootElement.GetProperty("currentItem");
+        var sessionItemId = current.GetProperty("sessionItemId").GetGuid();
+        using var updateDuringSession = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{itemId}",
+            JsonContent(new
+            {
+                prompt = "Changed while reviewing.",
+                exerciseType = "Explanation",
+                referenceAnswer = "Changed answer.",
+                evaluationRubric = "Changed rubric."
+            }));
+        using var deactivateDuringSession = await owner.PostAsync(
+            $"/api/v1/retrieval-items/{itemId}/deactivate",
+            null);
+        var conflictDetail = await updateDuringSession.Content.ReadAsStringAsync();
+        using var getDuringSession = await owner.GetAsync($"/api/v1/retrieval-items/{itemId}");
+        using var unchanged = JsonDocument.Parse(await getDuringSession.Content.ReadAsStringAsync());
+        using var resume = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var resumed = JsonDocument.Parse(await resume.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.Conflict, updateDuringSession.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, deactivateDuringSession.StatusCode);
+        Assert.Contains("unfinished review session", conflictDetail, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.OK, getDuringSession.StatusCode);
+        Assert.Equal("Question 0?", unchanged.RootElement.GetProperty("prompt").GetString());
+        Assert.True(unchanged.RootElement.GetProperty("isActive").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, resume.StatusCode);
+        Assert.Equal(sessionId, resumed.RootElement.GetProperty("id").GetGuid());
+        Assert.Equal(
+            sessionItemId,
+            resumed.RootElement.GetProperty("currentItem").GetProperty("sessionItemId").GetGuid());
+        Assert.Equal(
+            "Question 0?",
+            resumed.RootElement.GetProperty("currentItem").GetProperty("prompt").GetString());
+
+        using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "A neural network learns patterns.");
+        using var confirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Good");
+        using var updateAfterSession = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{itemId}",
+            JsonContent(new
+            {
+                prompt = "Updated after review.",
+                exerciseType = "Explanation",
+                referenceAnswer = "Updated answer.",
+                evaluationRubric = "Updated rubric."
+            }));
+        using var deactivateAfterSession = await owner.PostAsync(
+            $"/api/v1/retrieval-items/{itemId}/deactivate",
+            null);
+
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, updateAfterSession.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, deactivateAfterSession.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task ExerciseTypeMustMatchExistingRelationshipProvenance()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        var unconnectedItemId = Assert.Single(await SeedItemsAsync(factory, "owner", count: 1));
+        var connectedItemId = await SeedConnectedItemAsync(factory, "owner");
+
+        using var addRelationshipToUnconnected = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{unconnectedItemId}",
+            JsonContent(new
+            {
+                prompt = "Invalid connection item.",
+                exerciseType = "Connection",
+                referenceAnswer = "Answer.",
+                evaluationRubric = "Rubric."
+            }));
+        using var removeRelationshipFromConnected = await owner.PatchAsync(
+            $"/api/v1/retrieval-items/{connectedItemId}",
+            JsonContent(new
+            {
+                prompt = "Invalid recall item.",
+                exerciseType = "Recall",
+                referenceAnswer = "Answer.",
+                evaluationRubric = "Rubric."
+            }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, addRelationshipToUnconnected.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, removeRelationshipFromConnected.StatusCode);
+    }
+
     private static async Task<Guid[]> SeedItemsAsync(ReviewApiFactory factory, string userId, int count)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -315,6 +639,69 @@ public sealed class ReviewSessionsApiTests
             new FsrsSchedulingEngine().Initialize(item.Id, createdAt))));
         await dbContext.SaveChangesAsync();
         return retrievalItems.Select(item => item.Id).ToArray();
+    }
+
+    private static async Task<Guid> SeedConnectedItemAsync(ReviewApiFactory factory, string userId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var createdAt = DateTimeOffset.UtcNow.AddDays(-2);
+        var source = new LearningSource(userId, SourceText);
+        var firstConcept = new KnowledgeConcept(
+            userId,
+            source.Id,
+            "Neural network",
+            "A network that learns patterns.",
+            null,
+            SourceText,
+            1,
+            [],
+            createdAt);
+        var secondConcept = new KnowledgeConcept(
+            userId,
+            source.Id,
+            "Patterns",
+            "Patterns are learned from examples.",
+            null,
+            SourceText,
+            1,
+            [],
+            createdAt);
+        firstConcept.SetReviewStatus(KnowledgeReviewStatus.Accepted, createdAt);
+        secondConcept.SetReviewStatus(KnowledgeReviewStatus.Accepted, createdAt);
+        var relationship = new KnowledgeRelationship(
+            userId,
+            source.Id,
+            firstConcept.Id,
+            secondConcept.Id,
+            KnowledgeRelationshipType.Uses,
+            SourceText,
+            1,
+            [],
+            createdAt);
+        relationship.SetReviewStatus(KnowledgeReviewStatus.Accepted, createdAt);
+        var item = new RetrievalItem(
+            userId,
+            source.Id,
+            "How are neural networks related to patterns?",
+            RetrievalExerciseType.Connection,
+            "A neural network uses learned patterns.",
+            "Credit an accurate explanation of the approved relationship.",
+            new string('b', 64),
+            0,
+            [
+                new RetrievalItemConcept(firstConcept.Id, SourceText),
+                new RetrievalItemConcept(secondConcept.Id, SourceText)
+            ],
+            createdAt,
+            relationship.Id,
+            SourceText);
+        dbContext.AddRange(source, firstConcept, secondConcept, relationship, item);
+        dbContext.Add(RetrievalItemSchedulingStateRecord.From(
+            item.Id,
+            new FsrsSchedulingEngine().Initialize(item.Id, createdAt)));
+        await dbContext.SaveChangesAsync();
+        return item.Id;
     }
 
     private static Task<HttpResponseMessage> ConfirmAsync(
