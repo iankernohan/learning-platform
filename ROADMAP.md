@@ -37,14 +37,22 @@ workflows, required user disclosure, a $5 maximum-target monthly API budget,
 and synthetic benchmark release gates. These decisions do not enable calls or
 authorize credentials, deployment, or transmission of user content. Before
 live use, implement and verify disclosure and fail-closed behavior; verify
-current terms, provider controls, model/endpoint, and region; configure and
-verify a provider-side hard spending limit with alerts at $1 and $4; and pass
-the benchmark. Application request counters are not provider-side spending
-enforcement. The synthetic benchmark has not yet been run. Its API usage
-shares the existing $5 monthly budget and the normal provider-side and
-application safeguards; there is no separate allowance. Do not increase
-spending limits; stop and report estimated additional cost if it cannot be
-completed within the budget. See
+current terms, provider controls, model/endpoint, and region; verify the
+owner-reported project limit and alert settings, including enforcement timing
+and overspend risk; obtain the owner's explicit risk decision; and pass the
+benchmark. Application request counters are not provider-side spending
+enforcement. On 2026-11-17, the owner reported setting the dedicated project's
+$5 monthly limit, enabling hard-limit enforcement, configuring $1/$4 alerts,
+buying $5 in prepaid credits, disabling automatic reloads, and generating an
+owner-controlled key. The account-specific project region, model availability,
+remaining credit balance, alert recipient/delivery, and the owner's acceptance
+of possible slight overspending due to enforcement lag are still unverified.
+Do not treat the $5 target as an absolute ceiling. No key provisioning, paid
+benchmark, provider activation, or deployment is authorized; benchmark use
+shares the existing $5 monthly budget with no additional allowance or limit
+increase and requires separate explicit owner authorization. The synthetic
+benchmark has not yet been run. Stop and report estimated additional cost if
+it cannot be completed within the budget. See
 `spec/ai-provider-data-handling-decision.md`.
 
 The progress dashboard, full-lifecycle integration coverage, and A2UI
