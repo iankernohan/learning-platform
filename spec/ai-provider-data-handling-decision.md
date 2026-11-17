@@ -158,20 +158,30 @@ tier, credit, or spend beyond that budget.
   boundaries and safeguards in this record.
 - **User disclosure:** Required, with onboarding/first-use disclosure
   preferred and contextual indication when content is transmitted.
-- **Monthly API budget:** $5 maximum target, with provider-side hard spending
-  enforcement and alerts at $1 and $4 recommended. This limit has **not** been
-  configured or verified.
+- **Monthly API budget:** The approved application and benchmark budget is a
+  $5 monthly maximum-target; this is not an absolute guaranteed ceiling. The
+  owner reports only an organization-level $5 budget with no reset is
+  configured; there is no separate $5 monthly hard limit on the dedicated
+  project. OpenAI's documented organization limit spans projects, while actual
+  organization spend and available headroom are unverified. The owner reports
+  $1/$4 alerts configured and accepts the risk of slight overspending due to
+  enforcement lag. Account settings are owner-attested, not independently
+  inspected.
 - **Synthetic benchmark:** Approved with the per-workflow minimum gates,
   blind-scoring method, synthetic-only restriction, and zero-tolerance
-  failures stated above. Benchmark usage is included in the existing $5 monthly
-  budget, with no separate allowance or increased spending limits; stop and
-  report estimated additional cost if it cannot be completed within budget.
+  failures stated above. Benchmark usage is included in the approved $5
+  monthly maximum-target from merged PR #68, with no separate allowance or
+  limit increase. The reported organization-level budget with no reset is not
+  evidence of that monthly project cap or available headroom. Verify applicable
+  limit scope, shared organization usage, and available budget, and obtain
+  separate explicit owner authorization before a benchmark run.
 
 These decisions do not authorize credential provisioning, paid activation,
 deployment, or transmission of user content. Provider configuration and
 current terms/controls must be verified, the disclosure must be implemented,
-the provider-side hard spending limit must be configured and verified, and the
-benchmark must pass before live processing of user content. The existing fail-closed
+the benchmark must pass before live processing of user content. Do not run
+the benchmark until the applicable spend limit, shared usage, and available
+budget are verified. The existing fail-closed
 runtime behavior remains in place until then.
 
 
