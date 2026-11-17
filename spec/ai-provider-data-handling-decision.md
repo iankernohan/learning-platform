@@ -158,30 +158,37 @@ tier, credit, or spend beyond that budget.
   boundaries and safeguards in this record.
 - **User disclosure:** Required, with onboarding/first-use disclosure
   preferred and contextual indication when content is transmitted.
-- **Monthly API budget:** $5 maximum target, with provider-side hard spending
-  enforcement and alerts at $1 and $4 recommended. On 2026-11-17, the owner
-  reported configuring a dedicated project with a $5 monthly limit, enabling
-  hard-limit enforcement, setting $1/$4 alerts, purchasing $5 in prepaid API
+- **Monthly API budget:** The approved application and benchmark budget is a
+  $5 monthly maximum-target; this is not an absolute guaranteed ceiling.
+  The owner initially reported a $5 monthly project limit, but later
+  corrected that report: the only configured budget is organization-level
+  $5 with no reset, and there is no separate $5 monthly hard limit on the
+  dedicated project. The earlier project-limit report is superseded by the
+  account-specific status below. OpenAI's documented organization limit spans
+  projects; actual organization spend and available headroom are unverified.
+  The owner reports setting $1/$4 alerts, purchasing $5 in prepaid API
   credits, disabling automatic reloads, and generating an owner-controlled
-  API key. These actions are owner-attested, not independently checked in the
-  account. The owner additionally confirmed Global data residency, all models
-  enabled in Model Usage, and a $5 remaining prepaid balance. Both alerts are
-  configured for the expected owner email, but delivery of those alerts has not
-  been verified; that address has received other OpenAI account email. The
-  owner accepted the residual risk of slight overspending due to enforcement
-  lag.
+  API key. The owner also confirmed Global data residency, all models enabled
+  in Model Usage, and a $5 remaining prepaid balance. Both alerts are
+  configured for the expected owner email, but delivery has not been verified.
+  These settings are owner-attested, not independently inspected. The owner
+  accepts the risk of slight overspending due to enforcement lag.
 - **Synthetic benchmark:** Approved with the per-workflow minimum gates,
   blind-scoring method, synthetic-only restriction, and zero-tolerance
-  failures stated above. Benchmark usage is included in the existing $5 monthly
-  budget, with no separate allowance or increased spending limits; stop and
-  report estimated additional cost if it cannot be completed within budget.
+  failures stated above. Benchmark usage is included in the approved $5
+  monthly maximum-target from merged PR #68, with no separate allowance or
+  limit increase. The reported organization-level budget with no reset is not
+  evidence of that monthly project cap or available headroom. Verify applicable
+  limit scope, shared organization usage, and available budget, and obtain
+  separate explicit owner authorization before a benchmark run.
 
 These decisions do not authorize credential provisioning, paid activation,
 deployment, or transmission of user content. Provider configuration and
 current terms/controls must be verified, the disclosure must be implemented,
 the benchmark must pass before live processing of user content, and the owner
-must separately authorize benchmark execution. The existing fail-closed
-runtime behavior remains in place until then.
+must separately authorize benchmark execution. Do not run a benchmark until
+the applicable spend limit, shared usage, and available budget are verified.
+The existing fail-closed runtime behavior remains in place until then.
 
 ## OpenAI controls and verification status — 2026-11-17
 
