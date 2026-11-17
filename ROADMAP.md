@@ -79,26 +79,26 @@ capabilities or planned work outside those milestones.
 
 ## Next work and dependencies
 
-1. **Disclosure and consent:** Implement and test informed user consent and
+1. **Disclosure and consent (#62):** Implement and test informed user consent and
    contextual disclosure, with backend enforcement and safe failure when
    consent or provider configuration is missing.
-2. **Provider safeguards:** The owner establishes a dedicated API project and
+2. **Provider safeguards (#64):** The owner establishes a dedicated API project and
    verifies the $5 limit and $1/$4 alerts, including actual enforcement and
    limitations. If a hard limit is unavailable or cannot be verified, stop
    and bring the limitation to the owner; alerts and application counters
    alone are not equivalent.
-3. **Adapter verification:** Verify the selected model, endpoint, terms, region,
+3. **Adapter verification (#65):** Verify the selected model, endpoint, terms, region,
    minimized payloads, local output validation, sanitized logging and bounded
    limits for extraction, retrieval generation and answer evaluation. Use
    fake clients for ordinary tests; no user content may be transmitted.
-4. **Synthetic benchmark:** Prepare fixed, pre-scored synthetic fixtures and
-   blind rubrics, then run only when the owner has authorized the operational
+4. **Synthetic benchmark (#63, then #66):** Prepare fixed, pre-scored synthetic
+   fixtures and blind rubrics, then run only when the owner has authorized the operational
    prerequisites and the verified controls and available budget permit it.
    Meet 9/10 extraction, 8/10 retrieval and 18/20 evaluation, with no
    zero-tolerance failures. Stop if the remaining monthly budget is
    insufficient; estimate and report the additional cost without increasing
    limits.
-5. **Controlled activation readiness:** Record evidence and every outstanding
+5. **Controlled activation readiness (#67):** Record evidence and every outstanding
    prerequisite; deployment, credential provisioning, and production
    activation remain separate owner decisions. Do not treat a readiness
    issue, adapter implementation, or environment flags as permission to
