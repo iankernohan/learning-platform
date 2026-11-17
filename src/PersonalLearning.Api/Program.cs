@@ -14,6 +14,7 @@ using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Infrastructure.Knowledge;
 using PersonalLearning.Infrastructure.Persistence;
+using PersonalLearning.Infrastructure.ReviewSessions;
 using PersonalLearning.Infrastructure.Scheduling;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -151,7 +152,36 @@ builder.Services.AddScoped<ReviewSelectionPolicy>();
 builder.Services.AddScoped<IReviewSessionRepository, ReviewSessionRepository>();
 builder.Services.AddScoped<ReviewSessionService>();
 builder.Services.AddScoped<AnswerEvaluationValidator>();
-builder.Services.AddSingleton<IAnswerEvaluator, UnavailableAnswerEvaluator>();
+var openAiAnswerEvaluationConfiguration = builder.Configuration.GetSection("ReviewEvaluation:OpenAI");
+if (openAiAnswerEvaluationConfiguration.GetValue<bool>("Enabled"))
+{
+    var openAiApiKey = openAiAnswerEvaluationConfiguration["ApiKey"] ?? string.Empty;
+    var openAiOptions = new OpenAiAnswerEvaluatorOptions(
+        openAiAnswerEvaluationConfiguration.GetValue<bool>("DataTransmissionApproved"),
+        openAiAnswerEvaluationConfiguration.GetValue<bool>("ProviderControlsVerified"),
+        openAiAnswerEvaluationConfiguration.GetValue<int?>("MaxInputBytes") ?? 0,
+        openAiAnswerEvaluationConfiguration.GetValue<int?>("MaxOutputTokens") ?? 0,
+        openAiAnswerEvaluationConfiguration.GetValue<int?>("MaxRequestBytes") ?? 0,
+        openAiAnswerEvaluationConfiguration.GetValue<int?>("MaxResponseBytes") ?? 0,
+        openAiAnswerEvaluationConfiguration.GetValue<int?>("MaxRequestsPerProcess") ?? 0,
+        openAiAnswerEvaluationConfiguration.GetValue<int?>("MaxRetries") ?? -1,
+        openAiAnswerEvaluationConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0);
+    openAiOptions.Validate(openAiApiKey);
+    builder.Services.AddHttpClient("OpenAIAnswerEvaluation", client =>
+    {
+        client.Timeout = Timeout.InfiniteTimeSpan;
+    });
+    builder.Services.AddSingleton<IAnswerEvaluator>(serviceProvider =>
+        new OpenAiAnswerEvaluator(
+            serviceProvider.GetRequiredService<IHttpClientFactory>()
+                .CreateClient("OpenAIAnswerEvaluation"),
+            openAiApiKey,
+            openAiOptions));
+}
+else
+{
+    builder.Services.AddSingleton<IAnswerEvaluator, UnavailableAnswerEvaluator>();
+}
 builder.Services.AddScoped<RetrievalItemGenerationValidator>();
 builder.Services.AddScoped<RetrievalItemGenerationService>();
 builder.Services.AddSingleton<IRetrievalItemGenerator, UnavailableRetrievalItemGenerator>();

@@ -83,6 +83,12 @@ public static class ReviewSessionEndpoints
                 "The evaluation could not be validated. No review was recorded; please try again.",
                 statusCode: StatusCodes.Status502BadGateway);
         }
+        catch (AnswerEvaluationProviderException)
+        {
+            return TypedResults.Problem(
+                "Answer evaluation failed. No review was recorded; please try again.",
+                statusCode: StatusCodes.Status502BadGateway);
+        }
         catch (ReviewSessionConflictException)
         {
             return TypedResults.Conflict(new { message = "This review item is no longer current. Resume the session to continue." });

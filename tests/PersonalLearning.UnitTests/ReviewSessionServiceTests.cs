@@ -104,6 +104,28 @@ public sealed class ReviewSessionServiceTests
         Assert.Equal(1, evaluator.CallCount);
     }
 
+    [Fact]
+    public async Task InvalidEvaluationIsNotPersistedAndCannotChangeTheSchedule()
+    {
+        var evaluator = new FakeEvaluator(returnUngroundedEvidence: true);
+        var repository = new FakeReviewSessionRepository();
+        var schedulingEngine = new FakeSchedulingEngine();
+        var service = Service(repository, evaluator, schedulingEngine);
+
+        await Assert.ThrowsAsync<InvalidAnswerEvaluationException>(() =>
+            service.SubmitAnswerAsync(
+                repository.Session.Id,
+                repository.Item.Id,
+                "Answer with unsupported claims",
+                isFollowUp: false,
+                CancellationToken.None));
+
+        Assert.Null(repository.Item.Answer);
+        Assert.Null(repository.Item.EvaluationJson);
+        Assert.Null(repository.ConfirmedRating);
+        Assert.Equal(0, schedulingEngine.ReviewCalls);
+    }
+
     private static ReviewSessionService Service(
         FakeReviewSessionRepository repository,
         FakeEvaluator evaluator,
@@ -128,7 +150,9 @@ public sealed class ReviewSessionServiceTests
         public string Subject { get; } = subject;
     }
 
-    private sealed class FakeEvaluator(bool requestFollowUp = false) : IAnswerEvaluator
+    private sealed class FakeEvaluator(
+        bool requestFollowUp = false,
+        bool returnUngroundedEvidence = false) : IAnswerEvaluator
     {
         public int CallCount { get; private set; }
 
@@ -145,7 +169,7 @@ public sealed class ReviewSessionServiceTests
                 AnswerCorrectness.PartiallyCorrect,
                 [],
                 answerEvidence is null ? [] : [answerEvidence],
-                ["learns patterns from examples"],
+                returnUngroundedEvidence ? ["unsupported evidence"] : ["learns patterns from examples"],
                 "The answer is partly correct.",
                 SchedulingRating.Good,
                 0.8,

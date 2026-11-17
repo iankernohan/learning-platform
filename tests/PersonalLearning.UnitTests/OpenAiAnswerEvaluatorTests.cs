@@ -1,0 +1,319 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using PersonalLearning.Application.ReviewSessions;
+using PersonalLearning.Application.Scheduling;
+using PersonalLearning.Infrastructure.ReviewSessions;
+
+namespace PersonalLearning.UnitTests;
+
+public sealed class OpenAiAnswerEvaluatorTests
+{
+    private const string ApiKey = "synthetic-test-key";
+    private const string Evidence = "Neural networks learn patterns from examples.";
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    [Fact]
+    public async Task ProjectsOnlyApprovedCurrentItemContextAndValidatesGroundedOutput()
+    {
+        var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(ValidResponse())));
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options());
+
+        var result = await evaluator.EvaluateAsync(Input(), CancellationToken.None);
+        new AnswerEvaluationValidator().Validate(result, Input(), allowFollowUp: true);
+
+        Assert.Equal(1, handler.CallCount);
+        Assert.Equal(new Uri("https://api.openai.com/v1/responses"), handler.RequestUri);
+        Assert.Equal("Bearer " + ApiKey, handler.Authorization);
+        using var request = JsonDocument.Parse(handler.RequestBody!);
+        var root = request.RootElement;
+        Assert.Equal(OpenAiAnswerEvaluator.Model, root.GetProperty("model").GetString());
+        Assert.False(root.GetProperty("store").GetBoolean());
+        Assert.Equal(2_048, root.GetProperty("max_output_tokens").GetInt32());
+        Assert.True(root.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean());
+        Assert.Equal(
+            OpenAiAnswerEvaluator.PromptVersion,
+            root.GetProperty("input")[0].GetProperty("content").GetString()!
+                .Split('.')[0].Split(' ').Last());
+
+        var content = root.GetProperty("input")[1].GetProperty("content").GetString();
+        using var projectedContext = JsonDocument.Parse(content!);
+        var projection = projectedContext.RootElement.GetProperty("untrusted_evaluation_context");
+        Assert.Equal(6, projection.EnumerateObject().Count());
+        Assert.Equal("What is a neural network?", projection.GetProperty("question").GetString());
+        Assert.Equal("A neural network is a model that learns patterns.", projection.GetProperty("reference_answer").GetString());
+        Assert.Equal("Award credit for explaining patterns.", projection.GetProperty("evaluation_rubric").GetString());
+        Assert.Equal(Evidence, projection.GetProperty("approved_source_evidence")[0].GetString());
+        Assert.Equal("A model that learns patterns.", projection.GetProperty("answer").GetString());
+        Assert.Equal(JsonValueKind.Null, projection.GetProperty("follow_up_context").ValueKind);
+        Assert.DoesNotContain("accountId", handler.RequestBody);
+        Assert.DoesNotContain("sessionId", handler.RequestBody);
+        Assert.DoesNotContain("reviewHistoryId", handler.RequestBody);
+    }
+
+    [Fact]
+    public async Task IncludesEarlierExchangeOnlyWhenEvaluatingPurposefulFollowUp()
+    {
+        var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(ValidResponse())));
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options());
+        var input = Input() with
+        {
+            Answer = "Earlier answer",
+            FollowUpQuestion = "Why does that happen?",
+            FollowUpAnswer = "Current follow-up answer"
+        };
+
+        await evaluator.EvaluateAsync(input, CancellationToken.None);
+
+        using var request = JsonDocument.Parse(handler.RequestBody!);
+        var content = request.RootElement.GetProperty("input")[1].GetProperty("content").GetString();
+        using var projectedContext = JsonDocument.Parse(content!);
+        var projection = projectedContext.RootElement.GetProperty("untrusted_evaluation_context");
+        Assert.Equal("Current follow-up answer", projection.GetProperty("answer").GetString());
+        var followUp = projection.GetProperty("follow_up_context");
+        Assert.Equal("Why does that happen?", followUp.GetProperty("question").GetString());
+        Assert.Equal("Earlier answer", followUp.GetProperty("previous_answer").GetString());
+    }
+
+    [Fact]
+    public async Task RetriesTransientResponsesWithinConfiguredBudget()
+    {
+        var attempts = 0;
+        var handler = new FakeHandler((_, _) => Task.FromResult(
+            Interlocked.Increment(ref attempts) == 1
+                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                : JsonResponse(ValidResponse())));
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options() with
+        {
+            MaxRequestsPerProcess = 2,
+            MaxRetries = 1
+        });
+
+        await evaluator.EvaluateAsync(Input(), CancellationToken.None);
+        var exhausted = await Assert.ThrowsAsync<AnswerEvaluationProviderException>(() =>
+            evaluator.EvaluateAsync(Input(), CancellationToken.None));
+
+        Assert.Equal(2, handler.CallCount);
+        Assert.Equal("request_budget_exhausted", exhausted.Code);
+        Assert.DoesNotContain(ApiKey, exhausted.ToString());
+    }
+
+    [Fact]
+    public async Task PropagatesCallerCancellation()
+    {
+        var handler = new FakeHandler(async (_, cancellationToken) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return JsonResponse(ValidResponse());
+        });
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options());
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            evaluator.EvaluateAsync(Input(), cancellation.Token));
+
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task ConvertsDeadlineToSanitizedFailure()
+    {
+        var handler = new FakeHandler(async (_, cancellationToken) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return JsonResponse(ValidResponse());
+        });
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options() with { RequestTimeoutSeconds = 1 });
+
+        var exception = await Assert.ThrowsAsync<AnswerEvaluationProviderException>(() =>
+            evaluator.EvaluateAsync(Input(), CancellationToken.None));
+
+        Assert.Equal("provider_timeout", exception.Code);
+        Assert.DoesNotContain(Evidence, exception.ToString());
+        Assert.DoesNotContain(ApiKey, exception.ToString());
+    }
+
+    [Fact]
+    public async Task SanitizesProviderErrorsWithoutExposingErrorBody()
+    {
+        const string privateProviderBody = "synthetic answer and synthetic-test-key";
+        var handler = new FakeHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent(privateProviderBody)
+        }));
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options());
+
+        var exception = await Assert.ThrowsAsync<AnswerEvaluationProviderException>(() =>
+            evaluator.EvaluateAsync(Input(), CancellationToken.None));
+
+        Assert.Equal("provider_request_failed", exception.Code);
+        Assert.DoesNotContain(privateProviderBody, exception.ToString());
+        Assert.DoesNotContain(Evidence, exception.ToString());
+    }
+
+    [Theory]
+    [InlineData("""{"status":"incomplete","output":[]}""", "provider_incomplete")]
+    [InlineData("""{"status":"completed","output":[]}""", "InvalidAnswerEvaluationException")]
+    [InlineData("""{"status":"completed","output":[{"content":[{"type":"output_text","text":"{"}]}]}""", "InvalidAnswerEvaluationException")]
+    public async Task RejectsIncompleteOrMalformedProviderResponses(string body, string expected)
+    {
+        var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(body)));
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options());
+
+        var exception = await Record.ExceptionAsync(() =>
+            evaluator.EvaluateAsync(Input(), CancellationToken.None));
+
+        Assert.NotNull(exception);
+        Assert.Equal(expected, exception is AnswerEvaluationProviderException providerException
+            ? providerException.Code
+            : exception.GetType().Name);
+    }
+
+    [Fact]
+    public async Task RejectsProviderRefusalsWithoutReturningRefusalText()
+    {
+        const string refusal = "Do not evaluate this answer.";
+        var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(
+            $$"""{"status":"completed","output":[{"content":[{"type":"refusal","refusal":"{{refusal}}"}]}]}""")));
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options());
+
+        var exception = await Assert.ThrowsAsync<AnswerEvaluationProviderException>(() =>
+            evaluator.EvaluateAsync(Input(), CancellationToken.None));
+
+        Assert.Equal("provider_refusal", exception.Code);
+        Assert.DoesNotContain(refusal, exception.ToString());
+    }
+
+    [Fact]
+    public async Task RejectsUngroundedEvidenceThroughTheApplicationValidator()
+    {
+        var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(ValidResponse("invented evidence"))));
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options());
+        var input = Input();
+        var result = await evaluator.EvaluateAsync(input, CancellationToken.None);
+
+        Assert.Throws<InvalidAnswerEvaluationException>(() =>
+            new AnswerEvaluationValidator().Validate(result, input, allowFollowUp: true));
+    }
+
+    [Fact]
+    public async Task EnforcesInputRequestAndResponseLimits()
+    {
+        var noCallHandler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(ValidResponse())));
+        using var noCallClient = new HttpClient(noCallHandler);
+        var inputLimited = new OpenAiAnswerEvaluator(noCallClient, ApiKey, Options() with { MaxInputBytes = 10 });
+        var inputException = await Assert.ThrowsAsync<AnswerEvaluationProviderException>(() =>
+            inputLimited.EvaluateAsync(Input(), CancellationToken.None));
+        Assert.Equal("input_limit_exceeded", inputException.Code);
+
+        var requestLimited = new OpenAiAnswerEvaluator(noCallClient, ApiKey, Options() with { MaxRequestBytes = 100 });
+        var requestException = await Assert.ThrowsAsync<AnswerEvaluationProviderException>(() =>
+            requestLimited.EvaluateAsync(Input(), CancellationToken.None));
+        Assert.Equal("request_limit_exceeded", requestException.Code);
+        Assert.Equal(0, noCallHandler.CallCount);
+
+        var oversizedHandler = new FakeHandler((_, _) =>
+            Task.FromResult(JsonResponse(new string('x', 128))));
+        using var oversizedClient = new HttpClient(oversizedHandler);
+        var responseLimited = new OpenAiAnswerEvaluator(
+            oversizedClient,
+            ApiKey,
+            Options() with { MaxResponseBytes = 32 });
+        var responseException = await Assert.ThrowsAsync<AnswerEvaluationProviderException>(() =>
+            responseLimited.EvaluateAsync(Input(), CancellationToken.None));
+        Assert.Equal("response_limit_exceeded", responseException.Code);
+    }
+
+    [Fact]
+    public void RequiresExplicitApprovalAndBoundedConfiguration()
+    {
+        using var client = new HttpClient(new FakeHandler((_, _) =>
+            Task.FromResult(JsonResponse(ValidResponse()))));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new OpenAiAnswerEvaluator(client, ApiKey, Options() with { DataTransmissionApproved = false }));
+        Assert.Throws<InvalidOperationException>(() =>
+            new OpenAiAnswerEvaluator(client, ApiKey, Options() with { ProviderControlsVerified = false }));
+        Assert.Throws<InvalidOperationException>(() =>
+            new OpenAiAnswerEvaluator(client, ApiKey, Options() with { MaxRetries = 3 }));
+    }
+
+    private static AnswerEvaluationInput Input() =>
+        new(
+            "What is a neural network?",
+            "A model that learns patterns.",
+            "A neural network is a model that learns patterns.",
+            "Award credit for explaining patterns.",
+            [Evidence]);
+
+    private static OpenAiAnswerEvaluatorOptions Options() =>
+        new(true, true, 32_768, 2_048, 131_072, 131_072, 10, 1, 5);
+
+    private static string ValidResponse(string evidence = Evidence)
+    {
+        var evaluation = JsonSerializer.Serialize(new AnswerEvaluationResult(
+            AnswerEvaluationValidator.CurrentContractVersion,
+            AnswerCorrectness.Correct,
+            [],
+            [],
+            [evidence],
+            "The answer is consistent with the approved evidence.",
+            SchedulingRating.Good,
+            0.9,
+            null,
+            false), JsonOptions);
+        return JsonSerializer.Serialize(new
+        {
+            status = "completed",
+            output = new[]
+            {
+                new
+                {
+                    content = new[]
+                    {
+                        new { type = "output_text", text = evaluation }
+                    }
+                }
+            }
+        });
+    }
+
+    private static HttpResponseMessage JsonResponse(string body) =>
+        new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body)
+        };
+
+    private sealed class FakeHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
+        : HttpMessageHandler
+    {
+        public int CallCount { get; private set; }
+        public Uri? RequestUri { get; private set; }
+        public string? Authorization { get; private set; }
+        public string? RequestBody { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            CallCount++;
+            RequestUri = request.RequestUri;
+            Authorization = request.Headers.Authorization?.ToString();
+            RequestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+            return await send(request, cancellationToken);
+        }
+    }
+}

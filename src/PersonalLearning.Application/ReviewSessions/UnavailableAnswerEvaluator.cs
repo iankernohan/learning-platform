@@ -11,6 +11,12 @@ public sealed class UnavailableAnswerEvaluator : IAnswerEvaluator
 public sealed class AnswerEvaluationUnavailableException() :
     Exception("Answer evaluation is unavailable.");
 
+public sealed class AnswerEvaluationProviderException(string code)
+    : Exception("The configured answer evaluation provider request failed.")
+{
+    public string Code { get; } = code;
+}
+
 public sealed class InvalidAnswerEvaluationException() :
     Exception("The answer evaluation could not be validated.");
 
