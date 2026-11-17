@@ -291,6 +291,12 @@ authenticated user's unfinished session. `GET /api/v1/review-sessions/{sessionId
 returns that session's current question and progress; unknown and other users'
 sessions return 404. Both endpoints require authentication. The response includes
 the question prompt and exercise type, but not the reference answer.
+Session responses also include an `a2ui` array containing an application-built
+A2UI v1.0 `createSurface` message. The frontend accepts only the versioned Basic
+Catalog subset (`Card`, `Column`, `Text`, `TextField`, `ChoicePicker`, and
+`Button`) with the `submitAnswer` and `confirmRating` actions; invalid or
+unsupported messages use the regular React review view. The A2UI surface only
+controls presentation: authenticated review endpoints remain authoritative.
 
 Selection uses the persisted FSRS due time without changing scheduling state.
 Due and overdue items (`Due <= server UTC now`) are presented first, oldest due

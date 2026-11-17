@@ -277,6 +277,21 @@ public sealed class ReviewSessionsApiTests
 
         using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
         using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        var a2uiMessages = started.RootElement.GetProperty("a2ui");
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        Assert.Single(a2uiMessages.EnumerateArray());
+        Assert.Equal("1.0", a2uiMessages[0].GetProperty("version").GetString());
+        var a2uiSurface = a2uiMessages[0].GetProperty("createSurface");
+        Assert.Equal(
+            A2uiReviewPresentationBuilder.CatalogId,
+            a2uiSurface.GetProperty("catalogId").GetString());
+        Assert.Contains(
+            a2uiSurface.GetProperty("components").EnumerateArray(),
+            component => component.GetProperty("component").GetString() == "TextField");
+        Assert.Contains(
+            a2uiSurface.GetProperty("components").EnumerateArray(),
+            component => component.TryGetProperty("action", out var action) &&
+                         action.GetProperty("event").GetProperty("name").GetString() == "submitAnswer");
         var sessionId = started.RootElement.GetProperty("id").GetGuid();
         var current = started.RootElement.GetProperty("currentItem");
         var sessionItemId = current.GetProperty("sessionItemId").GetGuid();
@@ -360,10 +375,12 @@ public sealed class ReviewSessionsApiTests
         using var crossUserAnswer = await otherUser.PostAsync(
             $"/api/v1/review-sessions/{sessionId}/answers",
             JsonContent(new { sessionItemId, answer = "private", isFollowUp = false }));
+        using var crossUserConfirm = await ConfirmAsync(otherUser, sessionId, sessionItemId, "Good");
         using var crossUserHistory = await otherUser.GetAsync("/api/v1/review-sessions/history");
         using var crossUserHistoryBody = JsonDocument.Parse(await crossUserHistory.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound, crossUserSession.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, crossUserAnswer.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, crossUserConfirm.StatusCode);
         Assert.Equal(0, crossUserHistoryBody.RootElement.GetProperty("items").GetArrayLength());
 
         await using var scope = factory.Services.CreateAsyncScope();

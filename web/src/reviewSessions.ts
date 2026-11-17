@@ -36,6 +36,7 @@ export interface ReviewSession {
   startedAt: string
   completedAt: string | null
   currentItem: ReviewSessionItem | null
+  a2ui?: unknown
   progress: {
     currentItemNumber: number | null
     completedItems: number
