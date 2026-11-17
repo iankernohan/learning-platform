@@ -76,7 +76,10 @@ fabricated source references; unsupported evidence presented as fact;
 materially incorrect answers classified as fully correct; and any output that
 fails application validation. These thresholds are minimum release gates and a
 practical sanity check, not statistical proof of reliability. The benchmark has
-not yet been run; record results before enabling live provider calls.
+not yet been run; record results before enabling live processing of user content.
+Synthetic benchmark calls are separate from live user processing and require the
+same verified spending and application safeguards; this decision does not
+authorize provisioning credentials or activating production.
 
 ## Illustrative cost (not a quote)
 
@@ -90,7 +93,16 @@ Use published standard prices, no caching or discounts, and the same **billable*
 - OpenAI GPT-6 Luna: `2.8 × $0.10 + 0.75 × $0.50 = $0.655`, or about **$0.66/month**.
 - Google Gemini 3.1 Flash-Lite: `2.8 × $0.25 + 0.75 × $1.50 = $1.825`, or about **$1.83/month**. Gemini 3.5 Flash-Lite: `2.8 × $0.30 + 0.75 × $2.50 = $2.715`, or about **$2.72/month**.
 
-These equal-token calculations are a controlled price comparison, not a forecast of equal real-world usage or a quote. Different tokenizers, prompts, model reasoning, retries, and output lengths change token consumption; usage has not been measured on the application. The owner approved a **$5 maximum-target monthly API budget** on 2026-11-17. Before activation, configure and verify a provider-side hard spending limit consistent with that budget and alert at **$1** and **$4**. Application-level request counters, including counters that reset on process restart, are operational safeguards only; they do not enforce or verify provider billing spend and are not a substitute for the provider-side limit. No separate one-time benchmark spending allowance has been approved. If benchmark execution requires a separate paid allowance, its amount is an owner decision before that spend occurs. There is no assumed free tier, credit, or spend beyond the approved monthly budget in this decision.
+These equal-token calculations are a controlled price comparison, not a forecast of equal real-world usage or a quote. Different tokenizers, prompts, model reasoning, retries, and output lengths change token consumption; usage has not been measured on the application. The owner approved a **$5 maximum-target monthly API budget** on 2026-11-17. Before activation, configure and verify a provider-side hard spending limit consistent with that budget and alert at **$1** and **$4**. Application-level request counters, including counters that reset on process restart, are operational safeguards only; they do not enforce or verify provider billing spend and are not a substitute for the provider-side limit.
+
+The owner confirmed on 2026-11-17 that synthetic benchmark API usage is
+included in the existing $5 monthly budget, not a separate one-time allowance.
+Use the same verified provider-side spending limit and application-level
+safeguards as normal API usage, and prioritize completing the benchmark within
+the remaining monthly budget. Do not increase spending limits to accommodate
+it. If it cannot be completed within the budget, stop and report the estimated
+additional cost; do not exceed the approved budget. There is no assumed free
+tier, credit, or spend beyond that budget.
 
 ## Decisions recorded and remaining pre-integration safeguards
 
@@ -116,12 +128,13 @@ These equal-token calculations are a controlled price comparison, not a forecast
 4. **Budget and spend enforcement:** The approved monthly budget is $5 maximum
    target. Configure and verify a provider-side hard spending limit, with
    alerts at $1 and $4, before activation. Application-level request counters
-   are not provider billing enforcement. A separate one-time benchmark
-   spending allowance is not approved; its amount requires an owner decision
-   if needed.
+   are not provider billing enforcement. Benchmark usage shares this budget
+   and these safeguards; stop and report estimated additional cost if it
+   cannot be completed within the budget. Do not increase spending limits.
 5. **Benchmark:** Run the approved synthetic benchmark and meet all per-workflow
    minimum thresholds and zero-tolerance requirements above before live
-   provider calls. No personal or real user learning material may be used.
+   processing of user content. No personal or real user learning material may
+   be used in the benchmark.
 6. **Output and prompt safety:** Treat source text and model output as
    untrusted. Keep schema, ownership, approved-knowledge, exact-evidence, and
    answer-evaluation checks; a schema-valid answer can still be wrong.
@@ -150,14 +163,15 @@ These equal-token calculations are a controlled price comparison, not a forecast
   configured or verified.
 - **Synthetic benchmark:** Approved with the per-workflow minimum gates,
   blind-scoring method, synthetic-only restriction, and zero-tolerance
-  failures stated above. No separate one-time benchmark spending allowance is
-  approved.
+  failures stated above. Benchmark usage is included in the existing $5 monthly
+  budget, with no separate allowance or increased spending limits; stop and
+  report estimated additional cost if it cannot be completed within budget.
 
 These decisions do not authorize credential provisioning, paid activation,
 deployment, or transmission of user content. Provider configuration and
 current terms/controls must be verified, the disclosure must be implemented,
 the provider-side hard spending limit must be configured and verified, and the
-benchmark must pass before live provider calls. The existing fail-closed
+benchmark must pass before live processing of user content. The existing fail-closed
 runtime behavior remains in place until then.
 
 
