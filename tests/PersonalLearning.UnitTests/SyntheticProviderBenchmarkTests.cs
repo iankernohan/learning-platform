@@ -287,6 +287,8 @@ public sealed class SyntheticProviderBenchmarkTests
         Assert.Equal(263_168, result.MaximumInputTokensPerAttempt);
         Assert.Equal(262_144, BenchmarkCostPreflight.MaximumRequestBytesPerAttempt);
         Assert.Equal(2_048, result.MaximumOutputTokensPerAttempt);
+        Assert.Equal(0.10m, result.InputUsdPerMillion);
+        Assert.Equal(0.50m, result.OutputUsdPerMillion);
         Assert.Equal(3.280896m, result.EstimatedMaximumCostUsd);
 
         var overRemainingBudget = BenchmarkCostPreflight.Evaluate(

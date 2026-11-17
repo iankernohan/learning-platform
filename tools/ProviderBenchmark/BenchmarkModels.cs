@@ -73,6 +73,8 @@ public sealed record CostPreflightResult(
     bool Allowed,
     string? StopReason,
     decimal EstimatedMaximumCostUsd,
+    decimal InputUsdPerMillion,
+    decimal OutputUsdPerMillion,
     decimal MonthlySpendUsd,
     decimal RemainingBudgetUsd,
     int LogicalCalls,

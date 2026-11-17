@@ -310,6 +310,8 @@ public static class BenchmarkCostPreflight
             false,
             null,
             estimate,
+            inputUsdPerMillion,
+            outputUsdPerMillion,
             monthlySpendUsd,
             remainingBudgetUsd,
             LogicalCallCount,

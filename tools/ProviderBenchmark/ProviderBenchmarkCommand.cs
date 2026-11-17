@@ -182,6 +182,8 @@ public static class ProviderBenchmarkCommand
         Console.WriteLine(
             $"preflight model=gpt-6-luna rates_verified_on={ratesVerifiedOn:yyyy-MM-dd} " +
             $"calls={result.LogicalCalls} max_attempts={result.MaximumAttempts} " +
+            $"input_usd_per_million={result.InputUsdPerMillion.ToString("0.########", CultureInfo.InvariantCulture)} " +
+            $"output_usd_per_million={result.OutputUsdPerMillion.ToString("0.########", CultureInfo.InvariantCulture)} " +
             $"input_tokens_per_attempt<={result.MaximumInputTokensPerAttempt} " +
             $"output_tokens_per_attempt<={result.MaximumOutputTokensPerAttempt} " +
             $"estimated_maximum_usd={result.EstimatedMaximumCostUsd.ToString("0.000000", CultureInfo.InvariantCulture)} " +
