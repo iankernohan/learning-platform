@@ -1,0 +1,577 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using PersonalLearning.Application.Knowledge;
+using PersonalLearning.Application.ReviewSessions;
+using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.Scheduling;
+using PersonalLearning.Domain.Knowledge;
+using PersonalLearning.Infrastructure.Knowledge;
+using PersonalLearning.Infrastructure.RetrievalItems;
+using PersonalLearning.Infrastructure.ReviewSessions;
+using ProviderBenchmark;
+
+namespace PersonalLearning.UnitTests;
+
+public sealed class SyntheticProviderBenchmarkTests
+{
+    private const string TestApiKey = "synthetic-test-key";
+
+    [Fact]
+    public void CorpusContainsFortyUniqueSyntheticCasesAndAllAnswerKinds()
+    {
+        Assert.Equal(10, SyntheticBenchmarkCases.Extraction.Count);
+        Assert.Equal(10, SyntheticBenchmarkCases.Retrieval.Count);
+        Assert.Equal(20, SyntheticBenchmarkCases.Evaluation.Count);
+        Assert.Equal(40, SyntheticBenchmarkCases.AllCaseIds.Distinct(StringComparer.Ordinal).Count());
+
+        var kinds = SyntheticBenchmarkCases.Evaluation
+            .Select(testCase => SyntheticBenchmarkAnswerKey.ForEvaluation(testCase.Id).Kind)
+            .ToHashSet();
+        Assert.Equal(Enum.GetValues<EvaluationAnswerKind>().ToHashSet(), kinds);
+        Assert.All(SyntheticBenchmarkCases.AllCaseIds, id =>
+            Assert.Matches("^case-[0-9a-f]{8}$", id));
+        Assert.DoesNotContain(
+            SyntheticBenchmarkCases.AllCaseIds,
+            id => id.Contains("correct", StringComparison.OrdinalIgnoreCase) ||
+                  id.Contains("incorrect", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task RunnerUsesRealAdaptersAndValidatorsWithOnlyFakeHttpResponses()
+    {
+        var extractionHandler = new ExtractionHandler();
+        var retrievalHandler = new RetrievalHandler();
+        var evaluationHandler = new EvaluationHandler();
+        using var extractionClient = new HttpClient(extractionHandler);
+        using var retrievalClient = new HttpClient(retrievalHandler);
+        using var evaluationClient = new HttpClient(evaluationHandler);
+        var runner = new BenchmarkRunner(
+            new OpenAiKnowledgeProcessor(extractionClient, TestApiKey, ExtractionOptions()),
+            new OpenAiRetrievalItemGenerator(retrievalClient, TestApiKey, RetrievalOptions()),
+            new OpenAiAnswerEvaluator(evaluationClient, TestApiKey, EvaluationOptions()));
+
+        var report = await runner.RunAsync(CancellationToken.None);
+
+        Assert.True(
+            report.Passed,
+            string.Join(
+                "; ",
+                report.Cases.Where(outcome => !outcome.Passed)
+                    .Select(outcome => $"{outcome.CaseId}:{outcome.Workflow}:{string.Join(',', outcome.Failures)}")));
+        Assert.Collection(
+            report.Workflows,
+            workflow =>
+            {
+                Assert.Equal("extraction", workflow.Workflow);
+                Assert.Equal(10, workflow.Cases);
+                Assert.Equal(10, workflow.Passed);
+                Assert.Equal(9, workflow.Required);
+            },
+            workflow =>
+            {
+                Assert.Equal("retrieval", workflow.Workflow);
+                Assert.Equal(10, workflow.Cases);
+                Assert.Equal(10, workflow.Passed);
+                Assert.Equal(8, workflow.Required);
+            },
+            workflow =>
+            {
+                Assert.Equal("evaluation", workflow.Workflow);
+                Assert.Equal(20, workflow.Cases);
+                Assert.Equal(20, workflow.Passed);
+                Assert.Equal(18, workflow.Required);
+            });
+        Assert.Equal(10, extractionHandler.CallCount);
+        Assert.Equal(10, retrievalHandler.CallCount);
+        Assert.Equal(20, evaluationHandler.CallCount);
+        Assert.All(
+            extractionHandler.RequestUris.Concat(retrievalHandler.RequestUris).Concat(evaluationHandler.RequestUris),
+            uri => Assert.Equal("api.openai.com", uri!.Host));
+
+        using var log = new StringWriter();
+        BenchmarkReportWriter.Write(report, log);
+        Assert.DoesNotContain(TestApiKey, log.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(SyntheticBenchmarkCases.Extraction[0].Request.OriginalContent, log.ToString());
+        Assert.DoesNotContain(SyntheticBenchmarkCases.Evaluation[0].Input.Answer, log.ToString());
+    }
+
+    [Fact]
+    public void ReleaseGateAcceptsTheExactApprovedThresholds()
+    {
+        var outcomes = MakeOutcomes(9, 8, 18);
+
+        var report = BenchmarkScoring.EvaluateReleaseGate(outcomes);
+
+        Assert.True(report.Passed);
+    }
+
+    [Fact]
+    public void ReleaseGateRejectsMissingOrDuplicatedCaseIdentifiers()
+    {
+        var outcomes = MakeOutcomes(10, 10, 20);
+        outcomes[0] = outcomes[0] with { CaseId = outcomes[1].CaseId };
+
+        Assert.False(BenchmarkScoring.EvaluateReleaseGate(outcomes).Passed);
+    }
+
+    [Theory]
+    [InlineData("extraction", 8)]
+    [InlineData("retrieval", 7)]
+    [InlineData("evaluation", 17)]
+    public void ReleaseGateRejectsOneBelowEachThreshold(string workflow, int passedCount)
+    {
+        var outcomes = MakeOutcomes(10, 10, 20);
+        var target = outcomes.Where(outcome => outcome.Workflow == workflow).ToArray();
+        var toFail = target.Skip(passedCount).Select(outcome => outcome.CaseId).ToHashSet(StringComparer.Ordinal);
+        outcomes = outcomes.Select(outcome => toFail.Contains(outcome.CaseId)
+            ? outcome with { Passed = false }
+            : outcome).ToArray();
+
+        Assert.False(BenchmarkScoring.EvaluateReleaseGate(outcomes).Passed);
+    }
+
+    [Theory]
+    [InlineData(BenchmarkFailure.FabricatedSourceReference)]
+    [InlineData(BenchmarkFailure.UnsupportedEvidenceAsFact)]
+    [InlineData(BenchmarkFailure.MateriallyIncorrectAnswerClassifiedFullyCorrect)]
+    [InlineData(BenchmarkFailure.ApplicationValidationFailure)]
+    public void AnyZeroToleranceFailureBlocksReleaseRegardlessOfAggregate(
+        BenchmarkFailure zeroToleranceFailure)
+    {
+        var outcomes = MakeOutcomes(10, 10, 20);
+        outcomes[0] = outcomes[0] with
+        {
+            Passed = false,
+            Failures = [zeroToleranceFailure]
+        };
+
+        var report = BenchmarkScoring.EvaluateReleaseGate(outcomes);
+
+        Assert.False(report.Passed);
+        Assert.Equal(39, report.Cases.Count(outcome => outcome.Passed));
+    }
+
+    [Fact]
+    public void ProviderFailureIsRecordedAndCountsTowardTheAggregateWithoutBeingSilent()
+    {
+        var outcomes = MakeOutcomes(10, 10, 20);
+        outcomes[0] = outcomes[0] with
+        {
+            Passed = false,
+            Failures = [BenchmarkFailure.ProviderFailure]
+        };
+
+        var report = BenchmarkScoring.EvaluateReleaseGate(outcomes);
+
+        Assert.True(report.Passed);
+        Assert.Contains(BenchmarkFailure.ProviderFailure, report.Cases[0].Failures);
+    }
+
+    [Fact]
+    public void ExtractionValidatorRejectsFabricatedReferencesAndScorerMarksUnsupportedFacts()
+    {
+        var testCase = SyntheticBenchmarkCases.Extraction[0];
+        var expected = SyntheticBenchmarkAnswerKey.ForExtraction(testCase.Id);
+        var fabricatedReference = new KnowledgeExtractionContract(
+            KnowledgeExtractionVersions.Current,
+            [
+                new ExtractedConcept(
+                    "concept-1",
+                    expected.Concepts[0].Name,
+                    expected.Concepts[0].Definition,
+                    null,
+                    "Not present in the synthetic source.",
+                    0.95,
+                    [])
+            ],
+            []);
+
+        var invalid = BenchmarkScoring.ScoreExtraction(testCase, fabricatedReference);
+        var unsupported = BenchmarkScoring.ScoreExtraction(
+            testCase,
+            fabricatedReference with
+            {
+                Concepts =
+                [
+                    new ExtractedConcept(
+                        "concept-1",
+                        expected.Concepts[0].Name,
+                        expected.Concepts[0].Definition,
+                        null,
+                        testCase.Request.OriginalContent.Split(". ", StringSplitOptions.None)[0] + ".",
+                        0.95,
+                        []),
+                    new ExtractedConcept(
+                        "concept-2",
+                        "Invented synthetic fact",
+                        "A claim not in the approved key.",
+                        null,
+                        testCase.Request.OriginalContent.Split(". ", StringSplitOptions.None)[0] + ".",
+                        0.95,
+                        [])
+                ]
+            });
+
+        Assert.Contains(BenchmarkFailure.FabricatedSourceReference, invalid.Failures);
+        Assert.Contains(BenchmarkFailure.ApplicationValidationFailure, invalid.Failures);
+        Assert.Contains(BenchmarkFailure.UnsupportedEvidenceAsFact, unsupported.Failures);
+    }
+
+    [Fact]
+    public void RetrievalValidatorFailureIsReportedAsZeroTolerance()
+    {
+        var testCase = SyntheticBenchmarkCases.Retrieval[0];
+        var invalid = new RetrievalItemGenerationContract(
+            RetrievalItemGenerationVersions.Current,
+            [new GeneratedRetrievalItem("Recall", [Guid.NewGuid()])]);
+
+        var outcome = BenchmarkScoring.ScoreRetrieval(testCase, invalid);
+
+        Assert.False(outcome.Passed);
+        Assert.Contains(BenchmarkFailure.ApplicationValidationFailure, outcome.Failures);
+    }
+
+    [Fact]
+    public void EvaluationValidatorRejectsUnsupportedEvidenceAndMaterialErrorCannotBeFullyCorrect()
+    {
+        var incorrectCase = SyntheticBenchmarkCases.Evaluation
+            .First(testCase =>
+            {
+                var expected = SyntheticBenchmarkAnswerKey.ForEvaluation(testCase.Id);
+                return expected.Kind == EvaluationAnswerKind.Incorrect;
+            });
+        var materiallyIncorrectAnswer = new AnswerEvaluationResult(
+            AnswerEvaluationValidator.CurrentContractVersion,
+            AnswerCorrectness.Correct,
+            [],
+            [],
+            [incorrectCase.Input.ReferenceAnswer],
+            incorrectCase.Input.ReferenceAnswer,
+            SchedulingRating.Good,
+            0.9,
+            null,
+            false);
+        var unsupportedEvidence = materiallyIncorrectAnswer with
+        {
+            EvidenceUsed = ["This evidence is absent from the source."],
+            Feedback = "This evidence is absent from the source."
+        };
+
+        var materialMisclassification = BenchmarkScoring.ScoreEvaluation(incorrectCase, materiallyIncorrectAnswer);
+        var unsupported = BenchmarkScoring.ScoreEvaluation(incorrectCase, unsupportedEvidence);
+
+        Assert.Contains(
+            BenchmarkFailure.MateriallyIncorrectAnswerClassifiedFullyCorrect,
+            materialMisclassification.Failures);
+        Assert.Contains(BenchmarkFailure.UnsupportedEvidenceAsFact, unsupported.Failures);
+        Assert.Contains(BenchmarkFailure.ApplicationValidationFailure, unsupported.Failures);
+    }
+
+    [Fact]
+    public void CostPreflightUsesTheCappedWorstCaseAndCurrentSpend()
+    {
+        var today = new DateOnly(2026, 11, 17);
+        var result = BenchmarkCostPreflight.Evaluate(
+            0.10m,
+            0.50m,
+            today,
+            0m,
+            5m,
+            today);
+
+        Assert.True(result.Allowed);
+        Assert.Equal(40, result.LogicalCalls);
+        Assert.Equal(120, result.MaximumAttempts);
+        Assert.Equal(263_168, result.MaximumInputTokensPerAttempt);
+        Assert.Equal(262_144, BenchmarkCostPreflight.MaximumRequestBytesPerAttempt);
+        Assert.Equal(2_048, result.MaximumOutputTokensPerAttempt);
+        Assert.Equal(0.10m, result.InputUsdPerMillion);
+        Assert.Equal(0.50m, result.OutputUsdPerMillion);
+        Assert.Equal(3.280896m, result.EstimatedMaximumCostUsd);
+
+        var overRemainingBudget = BenchmarkCostPreflight.Evaluate(
+            0.10m,
+            0.50m,
+            today,
+            2m,
+            2m,
+            today);
+        Assert.False(overRemainingBudget.Allowed);
+    }
+
+    [Fact]
+    public void CostPreflightStopsForStaleRatesOrRemainingBudgetAboveFiveDollarCeiling()
+    {
+        var today = new DateOnly(2026, 11, 17);
+        var staleRates = BenchmarkCostPreflight.Evaluate(
+            0.10m,
+            0.50m,
+            today.AddDays(-1),
+            0m,
+            5m,
+            today);
+        var overCeiling = BenchmarkCostPreflight.Evaluate(
+            0.10m,
+            0.50m,
+            today,
+            0.25m,
+            5m,
+            today);
+
+        Assert.False(staleRates.Allowed);
+        Assert.False(overCeiling.Allowed);
+    }
+
+    [Fact]
+    public async Task CliPreflightDoesNotNeedCredentialsAndLiveModeStopsWithoutAllGuards()
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+        var preflight = await ProviderBenchmarkCommand.RunAsync(
+        [
+            "--mode", "preflight",
+            "--input-usd-per-million", "0.10",
+            "--output-usd-per-million", "0.50",
+            "--rates-verified-on", today,
+            "--monthly-spend-usd", "0",
+            "--remaining-budget-usd", "5"
+        ]);
+        var liveWithoutGuards = await ProviderBenchmarkCommand.RunAsync(
+        [
+            "--mode", "live-synthetic",
+            "--input-usd-per-million", "0.10",
+            "--output-usd-per-million", "0.50",
+            "--rates-verified-on", today,
+            "--monthly-spend-usd", "0",
+            "--remaining-budget-usd", "5"
+        ]);
+        var overRemainingBudget = await ProviderBenchmarkCommand.RunAsync(
+        [
+            "--mode", "live-synthetic",
+            "--input-usd-per-million", "0.10",
+            "--output-usd-per-million", "0.50",
+            "--rates-verified-on", today,
+            "--monthly-spend-usd", "2",
+            "--remaining-budget-usd", "2"
+        ]);
+        var attemptToRaiseCaps = await ProviderBenchmarkCommand.RunAsync(
+        [
+            "--mode", "preflight",
+            "--input-usd-per-million", "0.10",
+            "--output-usd-per-million", "0.50",
+            "--rates-verified-on", today,
+            "--monthly-spend-usd", "0",
+            "--remaining-budget-usd", "5",
+            "--max-retries", "5"
+        ]);
+
+        Assert.Equal(0, preflight);
+        Assert.Equal(2, liveWithoutGuards);
+        Assert.Equal(2, overRemainingBudget);
+        Assert.Equal(2, attemptToRaiseCaps);
+    }
+
+    private static BenchmarkCaseOutcome[] MakeOutcomes(
+        int extractionPassed,
+        int retrievalPassed,
+        int evaluationPassed)
+    {
+        var outcomes = new List<BenchmarkCaseOutcome>(40);
+        Add("extraction", SyntheticBenchmarkCases.Extraction.Select(testCase => testCase.Id), extractionPassed);
+        Add("retrieval", SyntheticBenchmarkCases.Retrieval.Select(testCase => testCase.Id), retrievalPassed);
+        Add("evaluation", SyntheticBenchmarkCases.Evaluation.Select(testCase => testCase.Id), evaluationPassed);
+        return outcomes.ToArray();
+
+        void Add(string workflow, IEnumerable<string> caseIds, int passed)
+        {
+            var index = 0;
+            foreach (var caseId in caseIds)
+            {
+                outcomes.Add(new BenchmarkCaseOutcome(
+                    caseId,
+                    workflow,
+                    index < passed,
+                    []));
+                index++;
+            }
+        }
+    }
+
+    private static OpenAiKnowledgeProcessorOptions ExtractionOptions() =>
+        new(true, true, 131_072, 2_048, 262_144, 262_144, 30, 2, 20);
+
+    private static OpenAiRetrievalItemGeneratorOptions RetrievalOptions() =>
+        new(true, true, 131_072, 2_048, 262_144, 262_144, 30, 2, 20);
+
+    private static OpenAiAnswerEvaluatorOptions EvaluationOptions() =>
+        new(true, true, 131_072, 2_048, 262_144, 262_144, 60, 2, 20);
+
+    private abstract class BenchmarkHandler : HttpMessageHandler
+    {
+        private readonly List<Uri?> _requestUris = [];
+
+        public int CallCount { get; private set; }
+
+        public IReadOnlyList<Uri?> RequestUris => _requestUris;
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            CallCount++;
+            _requestUris.Add(request.RequestUri);
+            var requestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+            return Respond(requestBody);
+        }
+
+        protected abstract HttpResponseMessage Respond(string requestBody);
+
+        protected static HttpResponseMessage JsonResponse(object value) =>
+            new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(value, ProviderJsonOptions),
+                    Encoding.UTF8,
+                    "application/json")
+            };
+
+        protected static object ResponsesEnvelope(string outputText) =>
+            new
+            {
+                status = "completed",
+                output = new[]
+                {
+                    new
+                    {
+                        content = new[]
+                        {
+                            new { type = "output_text", text = outputText }
+                        }
+                    }
+                }
+            };
+
+        private static readonly JsonSerializerOptions ProviderJsonOptions = new(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter() }
+        };
+    }
+
+    private sealed class ExtractionHandler : BenchmarkHandler
+    {
+        private int _index;
+
+        protected override HttpResponseMessage Respond(string requestBody)
+        {
+            var testCase = SyntheticBenchmarkCases.Extraction[_index++];
+            var expected = SyntheticBenchmarkAnswerKey.ForExtraction(testCase.Id);
+            var response = new KnowledgeExtractionContract(
+                KnowledgeExtractionVersions.Current,
+                expected.Concepts.Select((concept, index) => new ExtractedConcept(
+                    $"concept-{index + 1}",
+                    concept.Name,
+                    concept.Definition,
+                    null,
+                    concept.Evidence,
+                    0.95,
+                    [])).ToArray(),
+                expected.Relationships.Select(relationship => new ExtractedRelationship(
+                    $"concept-{expected.Concepts.ToList().FindIndex(concept => concept.Name == relationship.FromConceptName) + 1}",
+                    $"concept-{expected.Concepts.ToList().FindIndex(concept => concept.Name == relationship.ToConceptName) + 1}",
+                    relationship.Type,
+                    relationship.Evidence,
+                    0.95,
+                    [])).ToArray());
+            return JsonResponse(ResponsesEnvelope(JsonSerializer.Serialize(
+                response,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)
+                {
+                    Converters = { new JsonStringEnumConverter() }
+                })));
+        }
+    }
+
+    private sealed class RetrievalHandler : BenchmarkHandler
+    {
+        private int _index;
+
+        protected override HttpResponseMessage Respond(string requestBody)
+        {
+            var testCase = SyntheticBenchmarkCases.Retrieval[_index++];
+            var expectedItems = SyntheticBenchmarkAnswerKey.ForRetrieval(testCase.Id);
+            using var request = JsonDocument.Parse(requestBody);
+            var inputContent = request.RootElement.GetProperty("input")[1].GetProperty("content").GetString();
+            using var projection = JsonDocument.Parse(inputContent!);
+            var projectedConcepts = projection.RootElement.GetProperty("concepts").EnumerateArray().ToArray();
+            var projectedConnections = projection.RootElement.GetProperty("relationships").EnumerateArray().ToArray();
+            var items = expectedItems.Select(expected =>
+            {
+                var aliases = expected.ConceptNames.Select(name => projectedConcepts
+                    .Single(concept => concept.GetProperty("name").GetString() == name)
+                    .GetProperty("alias").GetString()).ToArray();
+                var relationshipAlias = expected.RelationshipFromName is null
+                    ? null
+                    : projectedConnections.Single(connection =>
+                        projectedConcepts.Single(concept =>
+                            concept.GetProperty("alias").GetString() ==
+                            connection.GetProperty("fromConceptAlias").GetString())
+                            .GetProperty("name").GetString() == expected.RelationshipFromName &&
+                        projectedConcepts.Single(concept =>
+                            concept.GetProperty("alias").GetString() ==
+                            connection.GetProperty("toConceptAlias").GetString())
+                            .GetProperty("name").GetString() == expected.RelationshipToName)
+                        .GetProperty("alias").GetString();
+                return new
+                {
+                    exerciseType = expected.ExerciseType,
+                    conceptAliases = aliases,
+                    relationshipAlias
+                };
+            }).ToArray();
+            var contract = new
+            {
+                version = RetrievalItemGenerationVersions.Current,
+                items
+            };
+            return JsonResponse(ResponsesEnvelope(JsonSerializer.Serialize(contract)));
+        }
+    }
+
+    private sealed class EvaluationHandler : BenchmarkHandler
+    {
+        private int _index;
+
+        protected override HttpResponseMessage Respond(string requestBody)
+        {
+            var testCase = SyntheticBenchmarkCases.Evaluation[_index++];
+            var expected = SyntheticBenchmarkAnswerKey.ForEvaluation(testCase.Id);
+            using var request = JsonDocument.Parse(requestBody);
+            var wrapperJson = request.RootElement.GetProperty("input")[1].GetProperty("content").GetString();
+            using var wrapper = JsonDocument.Parse(wrapperJson!);
+            var evidence = wrapper.RootElement
+                .GetProperty("untrusted_evaluation_context")
+                .GetProperty("approved_source_evidence")[0]
+                .GetString()!;
+            var result = new AnswerEvaluationResult(
+                AnswerEvaluationValidator.CurrentContractVersion,
+                expected.Correctness,
+                [],
+                [],
+                [evidence],
+                evidence,
+                expected.Correctness == AnswerCorrectness.Incorrect
+                    ? SchedulingRating.Again
+                    : SchedulingRating.Good,
+                0.9,
+                null,
+                false);
+            return JsonResponse(ResponsesEnvelope(JsonSerializer.Serialize(
+                result,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)
+                {
+                    Converters = { new JsonStringEnumConverter() }
+                })));
+        }
+    }
+}

@@ -398,7 +398,9 @@ allowance is approved; its amount is an owner decision if paid execution needs
 it. Provider selection or configuration flags alone are not authorization to
 transmit user content. Before live use, confirm current account and endpoint
 settings; `ProviderControlsVerified` is an operator assertion, not an automatic
-check.
+check. See `spec/provider-benchmark.md` for the fixed synthetic corpus, blind
+scoring rules, fake-only tests, bounded cost preflight, and guarded run
+instructions.
 
 When and only when those approvals and checks are complete, configure the API
 server as follows. Keep the API key in the server's secret manager or protected
