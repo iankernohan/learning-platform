@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -16,6 +17,7 @@ using Npgsql;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Domain.LearningSources;
@@ -32,6 +34,10 @@ public sealed class KnowledgeApiTests
         "Neural networks learn patterns. A neural network is a model that learns patterns. Backpropagation adjusts weights. " +
         "Neural networks classify examples with learned patterns. In supervised learning, a network adjusts weights to reduce prediction error.";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions SchedulingStateJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     [Fact]
     public void ConceptCorrectionRequestDistinguishesOmittedEvidenceFromExplicitNull()
@@ -173,6 +179,164 @@ public sealed class KnowledgeApiTests
         Assert.Equal(HttpStatusCode.NotFound, otherConceptCorrection.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, otherRelationshipReview.StatusCode);
         Assert.Equal(1, factory.Processor.CallCount);
+    }
+
+    [PostgresFact]
+    public async Task OwnerCanCompleteTheFullLearningLifecycleWithPersistedProvenanceHistoryAndSchedule()
+    {
+        await using var factory = new KnowledgeApiFactory(useFakeEvaluator: true);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+
+        using var createResponse = await owner.PostAsync(
+            "/api/v1/sources",
+            JsonContent("originalText", OriginalText));
+        using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var sourceId = created.RootElement.GetProperty("id").GetGuid();
+
+        using var processResponse = await owner.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        using var processed = JsonDocument.Parse(await processResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, processResponse.StatusCode);
+        var conceptToAccept = processed.RootElement.GetProperty("concepts").EnumerateArray()
+            .Single(concept => concept.GetProperty("name").GetString() == "Backpropagation");
+        var conceptId = conceptToAccept.GetProperty("id").GetGuid();
+        Assert.Equal("NeedsReview", conceptToAccept.GetProperty("reviewStatus").GetString());
+
+        using var acceptResponse = await owner.PostAsync(
+            $"/api/v1/knowledge/concepts/{conceptId}/accept",
+            null);
+        Assert.Equal(HttpStatusCode.NoContent, acceptResponse.StatusCode);
+
+        using var knowledgeResponse = await owner.GetAsync($"/api/v1/sources/{sourceId}/knowledge");
+        using var knowledge = JsonDocument.Parse(await knowledgeResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, knowledgeResponse.StatusCode);
+        var acceptedConceptIds = knowledge.RootElement.GetProperty("concepts").EnumerateArray()
+            .Where(concept => concept.GetProperty("reviewStatus").GetString() == "Accepted")
+            .Select(concept => concept.GetProperty("id").GetGuid())
+            .ToArray();
+        Assert.Contains(conceptId, acceptedConceptIds);
+        var ownerAcceptance = knowledge.RootElement.GetProperty("reviewHistory").EnumerateArray()
+            .Single(review => review.GetProperty("conceptId").GetGuid() == conceptId);
+        Assert.Equal("Accept", ownerAcceptance.GetProperty("action").GetString());
+        Assert.Equal("User", ownerAcceptance.GetProperty("actor").GetString());
+        Assert.Equal("owner", ownerAcceptance.GetProperty("userId").GetString());
+
+        using var generationResponse = await owner.PostAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items",
+            null);
+        using var generated = JsonDocument.Parse(await generationResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, generationResponse.StatusCode);
+        var retrievalItem = Assert.Single(generated.RootElement.EnumerateArray());
+        var retrievalItemId = retrievalItem.GetProperty("id").GetGuid();
+        var answer = retrievalItem.GetProperty("referenceAnswer").GetString()!;
+        Assert.Equal(sourceId, retrievalItem.GetProperty("sourceId").GetGuid());
+        Assert.All(
+            retrievalItem.GetProperty("concepts").EnumerateArray(),
+            link =>
+            {
+                var linkedConceptId = link.GetProperty("conceptId").GetGuid();
+                Assert.Contains(linkedConceptId, acceptedConceptIds);
+                Assert.Contains(linkedConceptId, factory.RetrievalGenerator.LastConceptIds);
+            });
+
+        SchedulingState initialState;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            initialState = (await dbContext.RetrievalItemSchedulingStates
+                .AsNoTracking()
+                .SingleAsync(state => state.RetrievalItemId == retrievalItemId))
+                .ToSchedulingState();
+            Assert.Equal(SchedulingCardState.New, initialState.State);
+        }
+
+        using var startResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await startResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, startResponse.StatusCode);
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var currentItem = started.RootElement.GetProperty("currentItem");
+        var sessionItemId = currentItem.GetProperty("sessionItemId").GetGuid();
+        Assert.Equal(retrievalItemId, currentItem.GetProperty("retrievalItemId").GetGuid());
+
+        using var answerResponse = await owner.PostAsync(
+            $"/api/v1/review-sessions/{sessionId}/answers",
+            JsonContent(new { sessionItemId, answer, isFollowUp = false }));
+        using var answered = JsonDocument.Parse(await answerResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, answerResponse.StatusCode);
+        Assert.Equal(
+            "Good",
+            answered.RootElement.GetProperty("currentItem").GetProperty("evaluation")
+                .GetProperty("suggestedRating").GetString());
+
+        using var confirmResponse = await owner.PostAsync(
+            $"/api/v1/review-sessions/{sessionId}/confirm",
+            JsonContent(new { sessionItemId, rating = "Good" }));
+        using var confirmed = JsonDocument.Parse(await confirmResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, confirmResponse.StatusCode);
+        Assert.Equal(1, confirmed.RootElement.GetProperty("progress").GetProperty("completedItems").GetInt32());
+
+        using var historyResponse = await owner.GetAsync("/api/v1/review-sessions/history");
+        using var history = JsonDocument.Parse(await historyResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, historyResponse.StatusCode);
+        var historyItem = Assert.Single(history.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(retrievalItemId, historyItem.GetProperty("retrievalItemId").GetGuid());
+        Assert.Equal(answer, historyItem.GetProperty("answer").GetString());
+        Assert.Equal("Good", historyItem.GetProperty("confirmedRating").GetString());
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var reviewLog = await dbContext.ReviewLogs
+                .AsNoTracking()
+                .SingleAsync(log => log.RetrievalItemId == retrievalItemId);
+            var loggedState = JsonSerializer.Deserialize<SchedulingState>(
+                reviewLog.SchedulingStateJson,
+                SchedulingStateJsonOptions);
+            var persistedState = (await dbContext.RetrievalItemSchedulingStates
+                .AsNoTracking()
+                .SingleAsync(state => state.RetrievalItemId == retrievalItemId))
+                .ToSchedulingState();
+            Assert.NotNull(loggedState);
+            Assert.Equal("owner", reviewLog.UserId);
+            Assert.Equal("Good", reviewLog.ConfirmedRating);
+            Assert.Equal(retrievalItemId, loggedState.CardId);
+
+            var expectedState = new FsrsSchedulingEngine().Review(
+                initialState,
+                SchedulingRating.Good,
+                loggedState.LastReview!.Value);
+            Assert.Equal(expectedState, loggedState);
+            Assert.Equal(loggedState.State, persistedState.State);
+            Assert.Equal(loggedState.Stability, persistedState.Stability);
+            Assert.Equal(loggedState.Difficulty, persistedState.Difficulty);
+            Assert.Equal(loggedState.Step, persistedState.Step);
+            Assert.InRange(
+                (loggedState.Due - persistedState.Due).Duration(),
+                TimeSpan.Zero,
+                TimeSpan.FromMilliseconds(1));
+            Assert.NotNull(persistedState.LastReview);
+            Assert.InRange(
+                (loggedState.LastReview!.Value - persistedState.LastReview!.Value).Duration(),
+                TimeSpan.Zero,
+                TimeSpan.FromMilliseconds(1));
+            Assert.Single(await dbContext.ReviewLogs.AsNoTracking().ToArrayAsync());
+            var persistedSource = await dbContext.LearningSources
+                .AsNoTracking()
+                .SingleAsync(source => source.Id == sourceId);
+            Assert.Equal(OriginalText, persistedSource.OriginalContent);
+        }
+
+        using var sourcesResponse = await owner.GetAsync("/api/v1/sources");
+        using var sources = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, sourcesResponse.StatusCode);
+        var persistedSourceResponse = sources.RootElement.GetProperty("items").EnumerateArray()
+            .Single(source => source.GetProperty("id").GetGuid() == sourceId);
+        Assert.Equal(OriginalText, persistedSourceResponse.GetProperty("originalText").GetString());
+        Assert.Equal(1, factory.Processor.CallCount);
+        Assert.Equal(1, factory.RetrievalGenerator.CallCount);
     }
 
     [PostgresFact]
@@ -946,6 +1110,9 @@ public sealed class KnowledgeApiTests
         return new StringContent(content, Encoding.UTF8, "application/json");
     }
 
+    private static StringContent JsonContent<T>(T value) =>
+        new(JsonSerializer.Serialize(value, JsonOptions), Encoding.UTF8, "application/json");
+
     private static StringContent ConceptCorrectionContent(
         string name,
         string definition,
@@ -971,7 +1138,8 @@ public sealed class KnowledgeApiTests
         bool invalidOutput = false,
         bool blockFirstCall = false,
         bool invalidRetrievalOutput = false,
-        bool includeGeneralExplanation = false) : WebApplicationFactory<Program>, IAsyncDisposable
+        bool includeGeneralExplanation = false,
+        bool useFakeEvaluator = false) : WebApplicationFactory<Program>, IAsyncDisposable
     {
         private const string Issuer = "https://knowledge.example.test/auth/v1";
         private const string Audience = "authenticated";
@@ -1097,6 +1265,11 @@ public sealed class KnowledgeApiTests
                 services.AddSingleton<IKnowledgeProcessor>(_processor);
                 services.RemoveAll<IRetrievalItemGenerator>();
                 services.AddSingleton<IRetrievalItemGenerator>(_retrievalGenerator);
+                if (useFakeEvaluator)
+                {
+                    services.RemoveAll<IAnswerEvaluator>();
+                    services.AddSingleton<IAnswerEvaluator, FakeAnswerEvaluator>();
+                }
             });
         }
 
@@ -1239,6 +1412,27 @@ public sealed class KnowledgeApiTests
                         "Recall",
                         [invalidOutput ? Guid.NewGuid() : concept.Id])
                 ]));
+        }
+    }
+
+    private sealed class FakeAnswerEvaluator : IAnswerEvaluator
+    {
+        public Task<AnswerEvaluationResult> EvaluateAsync(
+            AnswerEvaluationInput input,
+            CancellationToken cancellationToken)
+        {
+            var evidence = input.SourceEvidence[0];
+            return Task.FromResult(new AnswerEvaluationResult(
+                AnswerEvaluationValidator.CurrentContractVersion,
+                AnswerCorrectness.Correct,
+                [],
+                [],
+                [evidence],
+                evidence,
+                SchedulingRating.Good,
+                0.9,
+                null,
+                false));
         }
     }
 }
