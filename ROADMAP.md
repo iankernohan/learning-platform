@@ -44,13 +44,17 @@ benchmark. Application request counters are not provider-side spending
 enforcement. On 2026-11-17, the owner reported setting the dedicated project's
 $5 monthly limit, enabling hard-limit enforcement, configuring $1/$4 alerts,
 buying $5 in prepaid credits, disabling automatic reloads, and generating an
-owner-controlled key. The account-specific project region, model availability,
-remaining credit balance, alert recipient/delivery, and the owner's acceptance
-of possible slight overspending due to enforcement lag are still unverified.
-Do not treat the $5 target as an absolute ceiling. No key provisioning, paid
-benchmark, provider activation, or deployment is authorized; benchmark use
-shares the existing $5 monthly budget with no additional allowance or limit
-increase and requires separate explicit owner authorization. The synthetic
+owner-controlled key. The owner additionally confirmed Global project
+geography, all models enabled in Model Usage, and $5 remaining prepaid
+balance. Both alerts are configured for the expected owner email, but
+alert-specific delivery is unverified (that address has received other OpenAI
+account email). The owner accepts the possibility of slight overspending due
+to enforcement lag; these account details are owner-reported, not independently
+inspected. Do not treat the $5 target as an absolute ceiling. No key
+provisioning, paid benchmark, provider activation, or deployment is authorized;
+benchmark use shares the existing $5 monthly budget with no additional
+allowance or limit increase and requires separate explicit owner authorization.
+The synthetic
 benchmark has not yet been run. Stop and report estimated additional cost if
 it cannot be completed within the budget. See
 `spec/ai-provider-data-handling-decision.md`.

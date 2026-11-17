@@ -164,8 +164,12 @@ tier, credit, or spend beyond that budget.
   hard-limit enforcement, setting $1/$4 alerts, purchasing $5 in prepaid API
   credits, disabling automatic reloads, and generating an owner-controlled
   API key. These actions are owner-attested, not independently checked in the
-  account. The hard-limit behavior, project scope, alert delivery, model access,
-  region, and remaining credit balance still require verification.
+  account. The owner additionally confirmed Global data residency, all models
+  enabled in Model Usage, and a $5 remaining prepaid balance. Both alerts are
+  configured for the expected owner email, but delivery of those alerts has not
+  been verified; that address has received other OpenAI account email. The
+  owner accepted the residual risk of slight overspending due to enforcement
+  lag.
 - **Synthetic benchmark:** Approved with the per-workflow minimum gates,
   blind-scoring method, synthetic-only restriction, and zero-tolerance
   failures stated above. Benchmark usage is included in the existing $5 monthly
@@ -200,16 +204,14 @@ evidence that a control or model is unavailable.
 The owner reports that the dedicated project, $5 monthly limit, hard-limit
 setting, $1/$4 alert thresholds, $5 prepaid credit purchase, disabled
 automatic reloads, and owner-controlled API key are in place. No key was
-requested, retrieved, or used. The following account details remain unverified:
-
-- The project's actual data-residency/geography setting.
-- Whether GPT-6 Luna is enabled for this project in Model Usage.
-- The current remaining prepaid credit balance.
-- Whether both alerts reach the expected owner email and whether delivery was
-  verified.
-- Whether the owner accepts the residual risk of slight overspending caused
-  by delayed hard-limit enforcement. The $5 amount is a maximum-target budget,
-  not an absolute guaranteed ceiling.
+requested, retrieved, or used. The owner confirmed the project geography is
+Global, all models are enabled in Model Usage, and the remaining prepaid
+balance is $5. Both alerts are configured for the expected owner email; alert
+delivery has not been verified, although that address has received other
+OpenAI account email. These are owner-provided account details, not
+independently inspected settings. The owner explicitly accepts the residual
+risk of slight overspending caused by delayed hard-limit enforcement. The $5
+amount remains a maximum-target budget, not an absolute guaranteed ceiling.
 
 The $5 monthly budget includes synthetic benchmark usage; there is no separate
 benchmark allowance and no limit increase is approved (merged PR #68). No
