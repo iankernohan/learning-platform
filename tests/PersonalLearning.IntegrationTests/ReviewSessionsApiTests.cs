@@ -192,7 +192,7 @@ public sealed class ReviewSessionsApiTests
                 SchedulingRating.Good,
                 log.ReviewedAt,
                 desiredRetention: 0.8);
-            var loggedState = JsonSerializer.Deserialize<SchedulingState>(log.SchedulingStateJson);
+            var loggedState = JsonSerializer.Deserialize<SchedulingState>(log.SchedulingStateJson, JsonOptions);
             Assert.NotNull(loggedState);
             Assert.Equal(expected, loggedState);
             Assert.Equal(loggedState.State, updatedState.State);
