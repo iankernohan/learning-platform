@@ -415,6 +415,37 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.ToTable("review_logs", (string)null);
                 });
 
+            modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewPreferencesRecord", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<double>("DesiredRetention")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("MaximumDueItemsPerSession")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MaximumNewItemsPerUtcDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TargetDurationMinutes")
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("review_preferences", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_review_preferences_desired_retention", "\"DesiredRetention\" BETWEEN 0.7 AND 0.99");
+
+                            t.HasCheckConstraint("CK_review_preferences_maximum_due_items", "\"MaximumDueItemsPerSession\" BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("CK_review_preferences_maximum_new_items", "\"MaximumNewItemsPerUtcDay\" BETWEEN 0 AND 50");
+
+                            t.HasCheckConstraint("CK_review_preferences_target_duration", "\"TargetDurationMinutes\" BETWEEN 1 AND 120");
+                        });
+                });
+
             modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewSession", b =>
                 {
                     b.Property<Guid>("Id")

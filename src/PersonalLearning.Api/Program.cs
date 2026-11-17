@@ -5,11 +5,13 @@ using PersonalLearning.Api.Identity;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Api.LearningSources;
 using PersonalLearning.Api.RetrievalItems;
+using PersonalLearning.Api.ReviewPreferences;
 using PersonalLearning.Api.ReviewSessions;
 using PersonalLearning.Application.Identity;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.ReviewPreferences;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Infrastructure.Knowledge;
@@ -147,6 +149,12 @@ else
     builder.Services.AddSingleton<IKnowledgeProcessor, UnavailableKnowledgeProcessor>();
 }
 builder.Services.AddScoped<IRetrievalItemRepository, RetrievalItemRepository>();
+builder.Services.AddScoped<IReviewPreferencesRepository, ReviewPreferencesRepository>();
+builder.Services.AddScoped(serviceProvider => new ReviewPreferencesService(
+    serviceProvider.GetRequiredService<ICurrentUser>(),
+    serviceProvider.GetRequiredService<IReviewPreferencesRepository>(),
+    builder.Configuration.GetValue<double?>("Scheduling:DesiredRetention")
+        ?? FsrsSchedulingEngine.DefaultDesiredRetention));
 builder.Services.AddScoped<ISchedulingStateRepository, RetrievalItemSchedulingStateRepository>();
 builder.Services.AddScoped<RetrievalItemSchedulingService>();
 builder.Services.AddScoped<ReviewSelectionPolicy>();
@@ -227,6 +235,7 @@ api.MapLearningSources();
 api.MapKnowledge();
 api.MapRetrievalItems();
 api.MapReviewSessions();
+api.MapReviewPreferences();
 
 app.Run();
 

@@ -82,6 +82,40 @@ public sealed class ReviewSelectionPolicyTests
     }
 
     [Fact]
+    public void AppliesConfiguredDueAndNewItemLimits()
+    {
+        var dueItems = Enumerable.Range(1, 5)
+            .Select(index => Candidate(new Guid(index, 0, 0, new byte[8])))
+            .ToArray();
+        var newItems = Enumerable.Range(6, 5)
+            .Select(index => Candidate(
+                new Guid(index, 0, 0, new byte[8]),
+                state: SchedulingCardState.New))
+            .ToArray();
+
+        var selected = _policy.Select(
+            Context([.. dueItems, .. newItems]),
+            Now,
+            maximumDueItemsPerSession: 2,
+            maximumNewItemsPerUtcDay: 1);
+
+        Assert.Equal(3, selected.Count);
+        Assert.Equal(2, selected.Count(item => !item.IsNew));
+        Assert.Equal(1, selected.Count(item => item.IsNew));
+    }
+
+    [Fact]
+    public void AllowsDisablingNewItemsWithoutChangingDueSelection()
+    {
+        var due = Candidate(Guid.NewGuid());
+        var newItem = Candidate(Guid.NewGuid(), state: SchedulingCardState.New);
+
+        var selected = _policy.Select(Context([due, newItem]), Now, maximumNewItemsPerUtcDay: 0);
+
+        Assert.Equal(due.Id, Assert.Single(selected).RetrievalItemId);
+    }
+
+    [Fact]
     public void CountsNewExposureAcrossSessionsAndDoesNotSelectPreviouslyPresentedItemsAgain()
     {
         var candidates = Enumerable.Range(1, 8)

@@ -5,6 +5,7 @@ import { Alert, Box, Button, Container, Stack, TextField, Typography } from '@mu
 import { auth } from './auth'
 import { createSource, listSources } from './sources'
 import { ReviewFlow } from './ReviewFlow'
+import { ReviewPreferencesSettings } from './ReviewPreferencesSettings'
 import { KnowledgeReview } from './KnowledgeReview'
 import type { LearningSource } from './sources'
 
@@ -175,6 +176,7 @@ function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(Boolean(auth))
   const [error, setError] = useState('')
+  const [showPreferences, setShowPreferences] = useState(false)
 
   useEffect(() => {
     if (!auth) return
@@ -203,7 +205,11 @@ function App() {
         : loading ? <Typography sx={{ mt: 3 }}>Loading session…</Typography>
           : session ? <>
             <Button sx={{ mt: 2 }} onClick={() => void signOut()}>Sign out</Button>
+            <Button sx={{ mt: 2 }} onClick={() => setShowPreferences((show) => !show)}>
+              {showPreferences ? 'Hide review settings' : 'Review settings'}
+            </Button>
             {error && <Alert severity="error">{error}</Alert>}
+            {showPreferences && <ReviewPreferencesSettings key={session.user.id} token={session.access_token} />}
             <ReviewFlow key={session.user.id} token={session.access_token} />
             <Sources key={session.user.id} token={session.access_token} />
           </> : <AuthForm />}

@@ -1,0 +1,30 @@
+using Microsoft.EntityFrameworkCore;
+using PersonalLearning.Application.ReviewPreferences;
+using PersonalLearning.Domain.ReviewSessions;
+
+namespace PersonalLearning.Infrastructure.Persistence;
+
+public sealed class ReviewPreferencesRepository(LearningDbContext dbContext) : IReviewPreferencesRepository
+{
+    public Task<ReviewPreferencesRecord?> GetAsync(string userId, CancellationToken cancellationToken) =>
+        dbContext.Set<ReviewPreferencesRecord>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(preferences => preferences.UserId == userId, cancellationToken);
+
+    public async Task UpsertAsync(ReviewPreferencesRecord preferences, CancellationToken cancellationToken)
+    {
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO review_preferences
+                ("UserId", "TargetDurationMinutes", "MaximumDueItemsPerSession", "MaximumNewItemsPerUtcDay", "DesiredRetention")
+            VALUES
+                ({preferences.UserId}, {preferences.TargetDurationMinutes}, {preferences.MaximumDueItemsPerSession}, {preferences.MaximumNewItemsPerUtcDay}, {preferences.DesiredRetention})
+            ON CONFLICT ("UserId") DO UPDATE SET
+                "TargetDurationMinutes" = EXCLUDED."TargetDurationMinutes",
+                "MaximumDueItemsPerSession" = EXCLUDED."MaximumDueItemsPerSession",
+                "MaximumNewItemsPerUtcDay" = EXCLUDED."MaximumNewItemsPerUtcDay",
+                "DesiredRetention" = EXCLUDED."DesiredRetention"
+            """,
+            cancellationToken);
+    }
+}
