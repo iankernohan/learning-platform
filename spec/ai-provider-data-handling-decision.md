@@ -1,7 +1,9 @@
-# AI provider and data-handling recommendation
+# AI provider and data-handling decision
 
 **Research date:** 2026-11-16
-**Decision status:** **OWNER DECISION — GPT-6 Luna selected as the initial provider/model for the separately scoped integration**
+**Decision status:** **OWNER DECISIONS RECORDED** — GPT-6 Luna selected; data
+boundaries, required disclosure, monthly budget, and benchmark approved for the
+separately scoped integration.
 
 ## Decision
 
@@ -11,7 +13,15 @@ This is a pragmatic starting choice, not a claim that Luna is demonstrably more 
 
 The privacy difference is real: Anthropic's default conversation-content retention position is stronger. However, OpenAI says API data is not used to train models by default, and its up-to-30-day abuse-monitoring retention is an acceptable trade-off for this application's initial, deliberately minimized payloads, provided the safeguards below are implemented. Do not send unnecessary personal or confidential information; keep credentials server-side; do not log prompts, answers, or responses; set `store: false` where supported; and verify the selected endpoint's current data controls before production use. If the application later handles highly sensitive records, serves a population requiring stricter retention guarantees, or obtains a contractual zero-retention requirement, revisit the provider decision before transmitting that data.
 
-This decision selects a provider/model for the next implementation step only. It does not itself authorize credential provisioning, paid activation, deployment, or sending user content. Those require a separately scoped implementation, approved data flows, verified current terms and settings, and an explicit spend cap. Until that work is approved and completed, the existing fail-closed providers remain the runtime behavior.
+This decision selects a provider/model for the next implementation step only.
+It does not itself authorize credential provisioning, paid activation,
+deployment, or sending user content. The owner has approved the minimized
+workflow payloads, required user disclosure, a $5 maximum-target monthly API
+budget, and the synthetic benchmark gates recorded below. Before activation,
+implement and verify the disclosure and fail-closed behavior; verify current
+terms and provider controls/region; configure and verify the provider-side
+spending limit; and pass the approved benchmark. Until then, the existing
+fail-closed providers remain the runtime behavior.
 
 
 
@@ -49,11 +59,24 @@ Terms and prices below were checked against public provider documentation on **2
 
 All three providers can be called behind the provider-neutral workflow interfaces; schema support does not remove local semantic validation. Public pages do not establish this application's per-account quotas or end-to-end cancellation behavior. For all candidates, a locally cancelled/timed-out request may already have been processed remotely. A future adapter should propagate cancellation, enforce a bounded request deadline, cap input/output tokens and request volume, retry only safe transient failures with bounded attempts, and record sanitized errors only.
 
-### Quality and reasoning benchmark evidence
+### Approved synthetic benchmark and release gates
 
 The official pricing, structured-output, and data-control sources linked below do not provide a matched head-to-head reasoning or learning-task benchmark for Claude Haiku 5.5 versus GPT-6 Luna. I therefore do not infer quality from model marketing, price, or unmatched vendor-reported scores. The independent Artificial Analysis Intelligence Index v5.0.1 describes a nine-evaluation suite spanning coding, agent tasks, broad knowledge/science and other tests; that suite is useful context but is not a benchmark of source-grounded concept extraction, retrieval-item usefulness, or answer-evaluation fidelity. I did not verify comparable scores for this pair in that index, so no score is claimed here.
 
-Before selecting the runtime model, compare candidates using the same synthetic, non-user corpus and versioned cases for extraction evidence fidelity/flags, retrieval usefulness/redundancy, and answer-evaluation correctness/grounding. Blind-score each output with fixed rubrics, run repeat trials, record prompt plus billable input/output (including reasoning tokens), latency, failures, and total cost, and test the same maximum-note size. The owner should approve the quality threshold and spend/latency trade-off before integration.
+The owner approved a small synthetic benchmark on 2026-11-17. Use synthetic material only; personal or real user learning content is prohibited. Establish expected results before examining model outputs and blind-score outputs against fixed rubrics:
+
+- **Extraction:** at least 10 cases; target at least 9/10 passing.
+- **Retrieval generation:** at least 10 cases; target at least 8/10 passing.
+- **Answer evaluation:** at least 20 cases; target at least 18/20 passing. Include
+  correct, partially correct, incorrect, plausible misconception, and
+  correct-but-poorly-explained answers.
+
+The following are zero-tolerance failures, regardless of aggregate score:
+fabricated source references; unsupported evidence presented as fact;
+materially incorrect answers classified as fully correct; and any output that
+fails application validation. These thresholds are minimum release gates and a
+practical sanity check, not statistical proof of reliability. The benchmark has
+not yet been run; record results before enabling live provider calls.
 
 ## Illustrative cost (not a quote)
 
@@ -67,22 +90,75 @@ Use published standard prices, no caching or discounts, and the same **billable*
 - OpenAI GPT-6 Luna: `2.8 × $0.10 + 0.75 × $0.50 = $0.655`, or about **$0.66/month**.
 - Google Gemini 3.1 Flash-Lite: `2.8 × $0.25 + 0.75 × $1.50 = $1.825`, or about **$1.83/month**. Gemini 3.5 Flash-Lite: `2.8 × $0.30 + 0.75 × $2.50 = $2.715`, or about **$2.72/month**.
 
-These equal-token calculations are a controlled price comparison, not a forecast of equal real-world usage or a quote. Different tokenizers, prompts, model reasoning, retries, and output lengths change token consumption; usage has not been measured on the application. Before implementation, measure each candidate with the same synthetic fixtures, count all billed tokens, set a hard input/output and daily request cap, and approve a monthly budget. There is no assumed free tier, credit, or spend in this decision.
+These equal-token calculations are a controlled price comparison, not a forecast of equal real-world usage or a quote. Different tokenizers, prompts, model reasoning, retries, and output lengths change token consumption; usage has not been measured on the application. The owner approved a **$5 maximum-target monthly API budget** on 2026-11-17. Before activation, configure and verify a provider-side hard spending limit consistent with that budget and alert at **$1** and **$4**. Application-level request counters, including counters that reset on process restart, are operational safeguards only; they do not enforce or verify provider billing spend and are not a substitute for the provider-side limit. No separate one-time benchmark spending allowance has been approved. If benchmark execution requires a separate paid allowance, its amount is an owner decision before that spend occurs. There is no assumed free tier, credit, or spend beyond the approved monthly budget in this decision.
 
-## Risks and required pre-integration safeguards
+## Decisions recorded and remaining pre-integration safeguards
 
-1. **Disclosure and consent:** Notes, accepted knowledge, evidence, rubrics, and answers may be sensitive. The owner must approve each transmitted field and any user-facing notice before external processing.
-2. **Retention and data location:** Provider defaults and exceptions differ by model, feature, account, and geography. Verify applicable commercial terms, data-processing terms, retention, deletion, and region settings; do not infer storage location from inference geography.
-3. **Prompt injection and incorrect output:** Treat source text and model output as untrusted. Keep the existing schema, ownership, approved-knowledge, exact-evidence, and answer-evaluation checks; a schema-valid answer can still be wrong.
-4. **Credential and logging exposure:** Keep API credentials server-side, least-privileged, and out of logs. Do not record raw requests or answers in application telemetry.
-5. **Timeouts, retries, and spend:** Cancellation cannot prove a request was not processed remotely. Apply deadlines and limits, avoid duplicate retry charges, and alert on sanitized usage/cost totals.
-6. **Operational dependency:** Confirm supported model/region, account quotas, incident support, and billing controls before use. Keep the fail-closed implementation until all checks and approval are complete.
+1. **Data transmission — approved:** Knowledge extraction may send only the
+   original submitted source text. Retrieval generation may send approved
+   concepts, connections, and necessary evidence, and should avoid resending
+   the full source when unnecessary. Answer evaluation may send the active
+   answer and minimum necessary evaluation context. Omit unnecessary account,
+   source, session, and database identifiers. These boundaries and the
+   workflow-specific local safeguards in this record are conditions of the
+   approval.
+2. **User disclosure — required:** Inform users when their content is processed
+   by an external AI provider. Prefer clear onboarding/first-use disclosure
+   and a contextual indication when content is transmitted. Do not transmit
+   content if required approval or provider configuration is absent. The
+   disclosure and fail-closed behavior must be implemented before live use.
+3. **Provider terms and data location:** Provider defaults and exceptions
+   differ by model, feature, account, and geography. Verify current commercial
+   and data-processing terms, retention, deletion, supported model/endpoint,
+   and region settings; do not infer storage location from inference geography.
+   The existing `ProviderControlsVerified` flag is an operator assertion, not
+   an automatic verification.
+4. **Budget and spend enforcement:** The approved monthly budget is $5 maximum
+   target. Configure and verify a provider-side hard spending limit, with
+   alerts at $1 and $4, before activation. Application-level request counters
+   are not provider billing enforcement. A separate one-time benchmark
+   spending allowance is not approved; its amount requires an owner decision
+   if needed.
+5. **Benchmark:** Run the approved synthetic benchmark and meet all per-workflow
+   minimum thresholds and zero-tolerance requirements above before live
+   provider calls. No personal or real user learning material may be used.
+6. **Output and prompt safety:** Treat source text and model output as
+   untrusted. Keep schema, ownership, approved-knowledge, exact-evidence, and
+   answer-evaluation checks; a schema-valid answer can still be wrong.
+7. **Credentials, logging, timeouts, and retries:** Keep API credentials
+   server-side, least-privileged, and out of logs. Do not record raw requests
+   or answers in application telemetry. Cancellation cannot prove a request
+   was not processed remotely; apply deadlines and bounded retries, avoid
+   duplicate retry charges, and alert on sanitized usage/cost totals.
+8. **Activation remains blocked:** Keep providers fail-closed. Credential
+   provisioning, provider activation, deployment, and transmission of actual
+   user content remain blocked until their respective implementation and
+   verification requirements are satisfied.
 
-## Owner decision — recorded
+## Owner decisions — recorded 2026-11-17
 
-**Selected: OpenAI API with GPT-6 Luna (`gpt-6-luna`)** as the initial provider/model for the next separately scoped integration. This selection accepts OpenAI's documented default abuse-monitoring retention of up to 30 days in exchange for Luna's fit and pricing characteristics, subject to the data-minimization and operational safeguards in this record.
+- **Provider/model:** OpenAI API with GPT-6 Luna (`gpt-6-luna`) is selected as
+  the initial provider/model for a separately scoped integration. This
+  selection accepts OpenAI's documented default abuse-monitoring retention of
+  up to 30 days in exchange for Luna's fit and pricing characteristics.
+- **Data transmission:** Approved only within the minimized workflow payload
+  boundaries and safeguards in this record.
+- **User disclosure:** Required, with onboarding/first-use disclosure
+  preferred and contextual indication when content is transmitted.
+- **Monthly API budget:** $5 maximum target, with provider-side hard spending
+  enforcement and alerts at $1 and $4 recommended. This limit has **not** been
+  configured or verified.
+- **Synthetic benchmark:** Approved with the per-workflow minimum gates,
+  blind-scoring method, synthetic-only restriction, and zero-tolerance
+  failures stated above. No separate one-time benchmark spending allowance is
+  approved.
 
-The selection does not authorize credential provisioning, paid activation, deployment, or transmission of user content. Those remain gated on a separate implementation scope, verification of then-current terms and endpoint settings, approval of exact payload fields and region, and a monthly spend cap. Until then, the current fail-closed runtime behavior remains in place.
+These decisions do not authorize credential provisioning, paid activation,
+deployment, or transmission of user content. Provider configuration and
+current terms/controls must be verified, the disclosure must be implemented,
+the provider-side hard spending limit must be configured and verified, and the
+benchmark must pass before live provider calls. The existing fail-closed
+runtime behavior remains in place until then.
 
 
 

@@ -95,11 +95,15 @@ Omitting `applicationEvidence` preserves its current value; explicitly sending
 
 The API currently registers an unavailable processor by default, so processing
 does not send source material outside the application. OpenAI GPT-6 Luna has
-been selected as the initial model, but live use still requires separate owner
-approval of data handling, terms, region, and cost; see
-`spec/ai-provider-data-handling-decision.md`. Processing claims expire after
-five minutes and can be reclaimed on a later request; attempt IDs prevent
-expired workers from persisting results after a newer claim. Concepts are automatically accepted
+been selected as the initial model. The owner has approved the minimized
+payload boundaries, required user disclosure, a $5 maximum-target monthly API
+budget, and synthetic benchmark gates; live use remains blocked on disclosure
+implementation, verification of current provider terms and controls/region,
+provider-side spend-limit configuration and verification, and benchmark
+results. See `spec/ai-provider-data-handling-decision.md`. Processing claims
+expire after five minutes and can be reclaimed on a later request; attempt IDs
+prevent expired workers from persisting results after a newer claim. Concepts
+are automatically accepted
 only when confidence is at least 0.85, no review flags are present, the complete
 definition appears verbatim in its evidence excerpt, and that excerpt is an
 exact substring of the original source. All other concepts and all relationships
@@ -115,12 +119,14 @@ The OpenAI adapter is an opt-in server-side configuration for knowledge
 extraction only. It is not enabled by default, and CI and local development
 must continue using the unavailable processor or fake processors; do not make
 live calls or use real learning content or credentials for development/tests.
-Before enabling it, the owner must explicitly approve the exact transmitted
-field (`OriginalContent` only; source ID, subject, topic, and other metadata are
-excluded) and any user notice, verify the current `gpt-6-luna` availability,
-Responses endpoint terms, retention and region/data controls, configure an
-account-level hard billing cap, and approve operational limits. Provider
-selection or these configuration settings alone are not authorization.
+The owner-approved payload is `OriginalContent` only; source ID, subject,
+topic, and other metadata are excluded. Before enabling it, implement the
+required user disclosure, verify current `gpt-6-luna` availability, Responses
+endpoint terms, retention and region/data controls, configure and verify a
+provider-side hard spending limit consistent with the $5 maximum-target monthly
+budget (with $1 and $4 alerts), and apply operational limits. Application
+request counters are not a provider billing cap. Provider selection or these
+configuration settings alone are not authorization.
 
 When and only when those checks have been completed, set the following on the
 API server. Supply the API key through the hosting platform's secret manager
@@ -215,12 +221,16 @@ remain linked to their source and concept evidence.
 
 The source-linked browser workflow can list persisted retrieval items and
 request generation after knowledge review. The runtime adapter is unavailable
-by default. It remains so until the owner separately approves the exact fields
-below, a user notice, provider terms and region/retention controls, a provider
-account hard spend cap, and bounded request/token limits. Provider selection or
-setting environment variables is not itself approval. CI and local development
-must use fake providers only; do not make live calls or use real learning
-content or credentials in tests.
+by default. It remains so until the approved payload boundary below and
+required user disclosure are implemented, provider terms and
+region/retention controls are verified, a provider account hard spend cap is
+configured and verified, and bounded request/token limits are applied. The
+owner has approved the payload boundary, required disclosure, and $5
+maximum-target monthly budget. Use a provider-side hard limit with $1 and $4
+alerts; application request counters are not a monthly spending cap. Provider
+selection or setting environment variables is not itself authorization. CI
+and local development must use fake providers only; do not make live calls or
+use real learning content or credentials in tests.
 
 When enabled after those checks, only accepted concept names, definitions,
 explanations, source evidence, optional accepted application evidence, and
@@ -353,12 +363,19 @@ confirmed review records; it has not been applied to production.
 
 ### Gated OpenAI answer evaluation
 
-The answer evaluator is unavailable by default. Keep it disabled unless the
-owner explicitly approves the exact answer/evidence fields and any user notice,
-verifies the current model, Responses endpoint terms, retention and region/data
-controls, and sets an account-level billing cap plus operational limits. A
-synthetic quality benchmark and its threshold/budget also require approval;
-provider selection or configuration flags alone are not authorization to
+The answer evaluator is unavailable by default. Keep it disabled until the
+owner-approved active-answer/minimum-context payload and required user
+disclosure are implemented; current model, Responses endpoint terms, retention
+and region/data controls are verified; a provider-side hard spending limit
+consistent with the $5 maximum-target monthly budget is configured and
+verified; and bounded operational limits are in place. Configure alerts at $1
+and $4; application request counters are not provider billing enforcement.
+The owner approved a synthetic benchmark with at least 20 answer-evaluation
+cases and a target of 18/20 passing, as well as gates for extraction and
+retrieval generation. The benchmark must pass all thresholds and zero-tolerance
+checks before live provider calls. No separate one-time benchmark spending
+allowance is approved; its amount is an owner decision if paid execution needs
+it. Provider selection or configuration flags alone are not authorization to
 transmit user content. Before live use, confirm current account and endpoint
 settings; `ProviderControlsVerified` is an operator assertion, not an automatic
 check.
