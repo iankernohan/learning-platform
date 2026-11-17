@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Domain.ReviewSessions;
@@ -76,6 +77,12 @@ public static class ReviewSessionEndpoints
             return TypedResults.Problem(
                 "Answer evaluation is currently unavailable. Your answer was not submitted and your schedule is unchanged.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (ProviderConsentRequiredException)
+        {
+            return TypedResults.Problem(
+                "Review and accept the current AI provider disclosure before submitting an answer for evaluation.",
+                statusCode: StatusCodes.Status428PreconditionRequired);
         }
         catch (InvalidAnswerEvaluationException)
         {

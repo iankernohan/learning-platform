@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PersonalLearning.Domain.Knowledge;
+using PersonalLearning.Domain.AiConsent;
 using PersonalLearning.Domain.LearningSources;
 using PersonalLearning.Domain.RetrievalItems;
 using PersonalLearning.Domain.ReviewSessions;
@@ -31,6 +32,8 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
 
     public DbSet<ReviewPreferencesRecord> ReviewPreferences => Set<ReviewPreferencesRecord>();
 
+    public DbSet<ProviderConsentRecord> ProviderConsents => Set<ProviderConsentRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new LearningSourceConfiguration());
@@ -44,5 +47,6 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
         modelBuilder.ApplyConfiguration(new ReviewSessionItemConfiguration());
         modelBuilder.ApplyConfiguration(new ReviewLogConfiguration());
         modelBuilder.ApplyConfiguration(new ReviewPreferencesConfiguration());
+        modelBuilder.ApplyConfiguration(new ProviderConsentConfiguration());
     }
 }

@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Domain.Knowledge;
@@ -154,6 +155,81 @@ public sealed class ReviewSessionsApiTests
             desiredRetention: 0.8);
         Assert.Equal(expectedState, loggedState);
         Assert.Empty(await resultDbContext.ReviewPreferences.ToArrayAsync());
+    }
+
+    [PostgresFact]
+    public async Task ConsentIsRequiredForEvaluationAndWithdrawalBlocksTheNextAnswerWithoutLosingHistory()
+    {
+        await using var factory = new ReviewApiFactory(
+            useUnavailableEvaluator: false,
+            enforceProviderConsent: true);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        await SeedItemsAsync(factory, "owner", count: 2);
+
+        using var startResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await startResponse.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var firstItemId = started.RootElement.GetProperty("currentItem")
+            .GetProperty("sessionItemId").GetGuid();
+        using var blockedAnswer = await SubmitAsync(owner, sessionId, firstItemId, "A private answer.");
+        Assert.Equal(HttpStatusCode.PreconditionRequired, blockedAnswer.StatusCode);
+        Assert.Equal(0, factory.EvaluatorCallCount);
+
+        using var grantResponse = await GrantProviderConsentAsync(owner);
+        using var acceptedAnswer = await SubmitAsync(owner, sessionId, firstItemId, "A private answer.");
+        Assert.Equal(HttpStatusCode.OK, grantResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, acceptedAnswer.StatusCode);
+        Assert.Equal(1, factory.EvaluatorCallCount);
+        using var confirmation = await ConfirmAsync(owner, sessionId, firstItemId, "Good");
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+
+        using var nextResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var nextSession = JsonDocument.Parse(await nextResponse.Content.ReadAsStringAsync());
+        var nextItemId = nextSession.RootElement.GetProperty("currentItem")
+            .GetProperty("sessionItemId").GetGuid();
+        using var withdrawal = await owner.DeleteAsync("/api/v1/provider-consent");
+        using var blockedNextAnswer = await SubmitAsync(
+            owner,
+            sessionId,
+            nextItemId,
+            "Another private answer.");
+        using var historyResponse = await owner.GetAsync("/api/v1/review-sessions/history");
+        using var history = JsonDocument.Parse(await historyResponse.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.NoContent, withdrawal.StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionRequired, blockedNextAnswer.StatusCode);
+        Assert.Equal(1, factory.EvaluatorCallCount);
+        Assert.Single(history.RootElement.GetProperty("items").EnumerateArray());
+    }
+
+    [PostgresFact]
+    public async Task MissingAnswerEvaluatorConfigurationFailsAfterConsentWithoutRecordingAnswer()
+    {
+        await using var factory = new ReviewApiFactory(
+            useUnavailableEvaluator: true,
+            enforceProviderConsent: true);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        await SeedItemsAsync(factory, "owner", count: 1);
+        using var startResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await startResponse.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var sessionItemId = started.RootElement.GetProperty("currentItem")
+            .GetProperty("sessionItemId").GetGuid();
+
+        using var consentResponse = await GrantProviderConsentAsync(owner);
+        using var answerResponse = await SubmitAsync(owner, sessionId, sessionItemId, "Private answer.");
+        using var historyResponse = await owner.GetAsync("/api/v1/review-sessions/history");
+        using var history = JsonDocument.Parse(await historyResponse.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, consentResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, answerResponse.StatusCode);
+        Assert.Empty(history.RootElement.GetProperty("items").EnumerateArray());
     }
 
     [PostgresFact]
@@ -1021,10 +1097,20 @@ public sealed class ReviewSessionsApiTests
     private static StringContent JsonContent<T>(T value) =>
         new(JsonSerializer.Serialize(value, JsonOptions), Encoding.UTF8, "application/json");
 
+    private static Task<HttpResponseMessage> GrantProviderConsentAsync(HttpClient client) =>
+        client.PostAsync(
+            "/api/v1/provider-consent",
+            JsonContent(new
+            {
+                accepted = true,
+                disclosureVersion = ProviderConsentService.CurrentDisclosureVersion
+            }));
+
     private sealed class ReviewApiFactory(
         bool useUnavailableEvaluator,
         string? followUpEvidence = null,
-        double? desiredRetention = null) :
+        double? desiredRetention = null,
+        bool enforceProviderConsent = false) :
         WebApplicationFactory<Program>,
         IAsyncDisposable
     {
@@ -1035,6 +1121,9 @@ public sealed class ReviewSessionsApiTests
             Environment.GetEnvironmentVariable("ConnectionStrings__PersonalLearning")!;
         private string? _schema;
         private string? _testConnectionString;
+        private readonly FakeAnswerEvaluator _fakeEvaluator = new(followUpEvidence);
+
+        public int EvaluatorCallCount => _fakeEvaluator.CallCount;
 
         public async Task<HttpClient> CreateDatabaseClientAsync()
         {
@@ -1091,9 +1180,18 @@ public sealed class ReviewSessionsApiTests
                 builder.ConfigureTestServices(services =>
                 {
                     services.RemoveAll<IAnswerEvaluator>();
-                    services.AddSingleton<IAnswerEvaluator>(new FakeAnswerEvaluator(followUpEvidence));
+                    services.AddSingleton<IAnswerEvaluator>(_fakeEvaluator);
                 });
             }
+
+            builder.ConfigureTestServices(services =>
+            {
+                if (!enforceProviderConsent)
+                {
+                    services.RemoveAll<IProviderConsentGate>();
+                    services.AddSingleton<IProviderConsentGate, PermissiveProviderConsentGate>();
+                }
+            });
         }
 
         public override async ValueTask DisposeAsync()
@@ -1114,10 +1212,16 @@ public sealed class ReviewSessionsApiTests
 
     private sealed class FakeAnswerEvaluator(string? followUpEvidence) : IAnswerEvaluator
     {
+        private int _callCount;
+
+        public int CallCount => _callCount;
+
         public Task<AnswerEvaluationResult> EvaluateAsync(
             AnswerEvaluationInput input,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(new AnswerEvaluationResult(
+            CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _callCount);
+            return Task.FromResult(new AnswerEvaluationResult(
                 AnswerEvaluationValidator.CurrentContractVersion,
                 AnswerCorrectness.Correct,
                 [],
@@ -1128,5 +1232,6 @@ public sealed class ReviewSessionsApiTests
                 0.9,
                 input.FollowUpAnswer is null ? followUpEvidence : null,
                 input.FollowUpAnswer is null && followUpEvidence is not null));
+        }
     }
 }

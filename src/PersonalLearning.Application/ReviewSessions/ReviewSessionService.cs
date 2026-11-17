@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Application.Identity;
 using PersonalLearning.Application.ReviewPreferences;
 using PersonalLearning.Application.Scheduling;
@@ -12,6 +13,7 @@ public sealed class ReviewSessionService(
     IReviewSessionRepository repository,
     ReviewPreferencesService preferencesService,
     ReviewSelectionPolicy selectionPolicy,
+    IProviderConsentGate providerConsent,
     IAnswerEvaluator answerEvaluator,
     AnswerEvaluationValidator evaluationValidator,
     ISchedulingEngine schedulingEngine)
@@ -100,6 +102,7 @@ public sealed class ReviewSessionService(
             context.SourceEvidence,
             isFollowUp ? followUpQuestion : null,
             isFollowUp ? answer : null);
+        await providerConsent.EnsureGrantedAsync(cancellationToken);
         var evaluated = await answerEvaluator.EvaluateAsync(input, cancellationToken);
         var result = evaluationValidator.Validate(evaluated, input, allowFollowUp: !isFollowUp);
         var saved = await repository.SaveEvaluationAsync(

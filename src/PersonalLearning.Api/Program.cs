@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using PersonalLearning.Api.Identity;
+using PersonalLearning.Api.AiConsent;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Api.LearningSources;
 using PersonalLearning.Api.RetrievalItems;
@@ -9,6 +10,7 @@ using PersonalLearning.Api.Dashboard;
 using PersonalLearning.Api.ReviewPreferences;
 using PersonalLearning.Api.ReviewSessions;
 using PersonalLearning.Application.Identity;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Application.RetrievalItems;
@@ -109,6 +111,10 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+builder.Services.AddScoped<IProviderConsentRepository, ProviderConsentRepository>();
+builder.Services.AddScoped<ProviderConsentService>();
+builder.Services.AddScoped<IProviderConsentGate>(serviceProvider =>
+    serviceProvider.GetRequiredService<ProviderConsentService>());
 builder.Services.AddHttpClient("OpenAI", client =>
 {
     client.Timeout = Timeout.InfiniteTimeSpan;
@@ -240,6 +246,7 @@ api.MapKnowledge();
 api.MapRetrievalItems();
 api.MapReviewSessions();
 api.MapReviewPreferences();
+api.MapProviderConsent();
 api.MapDashboard();
 
 app.Run();

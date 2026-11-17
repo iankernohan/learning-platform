@@ -1,4 +1,5 @@
 using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Domain.RetrievalItems;
 
 namespace PersonalLearning.Api.RetrievalItems;
@@ -112,6 +113,12 @@ public static class RetrievalItemEndpoints
             return TypedResults.Problem(
                 "Retrieval item generation is not configured.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (ProviderConsentRequiredException)
+        {
+            return TypedResults.Problem(
+                "Review and accept the current AI provider disclosure before generating retrieval items.",
+                statusCode: StatusCodes.Status428PreconditionRequired);
         }
         catch (RetrievalItemKnowledgeChangedException)
         {

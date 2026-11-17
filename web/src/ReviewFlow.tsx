@@ -22,6 +22,7 @@ import {
   submitReviewAnswer,
 } from './reviewSessions'
 import type { ReviewHistoryItem, ReviewRating, ReviewSession } from './reviewSessions'
+import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
@@ -120,6 +121,7 @@ export function ReviewFlow({ token }: { token: string }) {
   return (
     <Stack spacing={2} sx={{ mt: 4 }}>
       <Typography component="h2" variant="h5">Daily review</Typography>
+      <ProviderTransmissionNotice workflow="evaluation" />
       {error && <Alert severity="error">{error}</Alert>}
       {!session && <Button onClick={() => void loadSession()} disabled={loading}>
         {loading ? 'Loading review…' : 'Start or resume review'}

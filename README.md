@@ -94,11 +94,26 @@ Omitting `applicationEvidence` preserves its current value; explicitly sending
 `"applicationEvidence": null` clears it and records that change.
 
 The API currently registers an unavailable processor by default, so processing
-does not send source material outside the application. OpenAI GPT-6 Luna has
+does not send source material outside the application. An owner-scoped,
+versioned consent is required before any configured provider can receive
+workflow content. The authenticated consent API exposes
+`GET /api/v1/provider-consent`, `POST /api/v1/provider-consent` with explicit
+acceptance of the current disclosure version, and
+`DELETE /api/v1/provider-consent` to withdraw. Withdrawal is retained as a
+timestamped state; consent is never inferred from provider configuration or
+frontend state. Missing consent returns 428 and missing provider configuration
+returns 503 without a provider call. The frontend shows the provider, workflow
+payloads, and retention conditions before processing, with contextual notices
+and a withdrawal control. The disclosure explains OpenAI's default up-to-30-day
+abuse-monitoring retention and that saved answers/evaluations remain in the
+application's append-only review history after withdrawal. Increment
+`ProviderConsentService.CurrentDisclosureVersion` when these terms change to
+require affected users to consent again.
+OpenAI GPT-6 Luna has
 been selected as the initial model. The owner has approved the minimized
 payload boundaries, required user disclosure, a $5 maximum-target monthly API
-budget, and synthetic benchmark gates; live use remains blocked on disclosure
-implementation, verification of current provider terms and controls/region,
+budget, and synthetic benchmark gates; live use remains blocked on verification
+of current provider terms and controls/region,
 provider-side spend-limit configuration and verification, and benchmark
 results. See `spec/ai-provider-data-handling-decision.md`. Processing claims
 expire after five minutes and can be reclaimed on a later request; attempt IDs
@@ -120,13 +135,15 @@ extraction only. It is not enabled by default, and CI and local development
 must continue using the unavailable processor or fake processors; do not make
 live calls or use real learning content or credentials for development/tests.
 The owner-approved payload is `OriginalContent` only; source ID, subject,
-topic, and other metadata are excluded. Before enabling it, implement the
-required user disclosure, verify current `gpt-6-luna` availability, Responses
-endpoint terms, retention and region/data controls, configure and verify a
-provider-side hard spending limit consistent with the $5 maximum-target monthly
-budget (with $1 and $4 alerts), and apply operational limits. Application
-request counters are not a provider billing cap. Provider selection or these
-configuration settings alone are not authorization.
+topic, and other metadata are excluded. Before enabling it, confirm the
+required user disclosure is in place, verify current `gpt-6-luna` availability,
+Responses endpoint terms, retention and region/data controls, configure and
+verify a provider-side hard spending limit consistent with the $5
+maximum-target monthly budget (with $1 and $4 alerts), and apply operational
+limits. Owner-scoped current consent is enforced independently before each
+provider call. Application request counters are not a provider billing cap.
+Provider selection or these configuration settings alone are not
+authorization.
 
 When and only when those checks have been completed, set the following on the
 API server. Supply the API key through the hosting platform's secret manager
@@ -222,7 +239,7 @@ remain linked to their source and concept evidence.
 The source-linked browser workflow can list persisted retrieval items and
 request generation after knowledge review. The runtime adapter is unavailable
 by default. It remains so until the approved payload boundary below and
-required user disclosure are implemented, provider terms and
+server-side consent enforcement are in place, provider terms and
 region/retention controls are verified, a provider account hard spend cap is
 configured and verified, and bounded request/token limits are applied. The
 owner has approved the payload boundary, required disclosure, and $5
@@ -232,7 +249,8 @@ selection or setting environment variables is not itself authorization. CI
 and local development must use fake providers only; do not make live calls or
 use real learning content or credentials in tests.
 
-When enabled after those checks, only accepted concept names, definitions,
+When enabled after those checks and the authenticated owner has current consent,
+only accepted concept names, definitions,
 explanations, source evidence, optional accepted application evidence, and
 accepted relationship type/evidence and their concept links are projected to
 the provider. Per-request random aliases replace local concept and relationship
@@ -357,15 +375,17 @@ owner's recent history.
 Evaluation is deliberately unavailable in the default runtime. No notes or
 answers are sent to an external provider; answer submission returns 503 without
 persisting the answer or changing scheduling state until an evaluator is
-explicitly configured. Automated tests inject deterministic evaluators. The
+explicitly configured. Without current owner consent, submission returns 428
+before the evaluator is called and does not persist the answer or change the
+schedule. Automated tests inject deterministic evaluators. The
 additive `AddReviewHistory` migration stores in-progress answers and append-only
 confirmed review records; it has not been applied to production.
 
 ### Gated OpenAI answer evaluation
 
 The answer evaluator is unavailable by default. Keep it disabled until the
-owner-approved active-answer/minimum-context payload and required user
-disclosure are implemented; current model, Responses endpoint terms, retention
+owner-approved active-answer/minimum-context payload and server-side consent
+enforcement are in place; current model, Responses endpoint terms, retention
 and region/data controls are verified; a provider-side hard spending limit
 consistent with the $5 maximum-target monthly budget is configured and
 verified; and bounded operational limits are in place. Configure alerts at $1
@@ -502,6 +522,13 @@ backfills existing retrieval items as `New`; it does not alter source or
 provenance data. The additive `AddReviewSessions` migration creates owner-scoped
 session and session-item tables for persisted selection and presentation state;
 it does not alter retrieval items, source provenance, or scheduling state. The
+migration `AddProviderConsent` adds a per-owner current disclosure version,
+grant time, and nullable withdrawal time. It does not update or delete sources,
+knowledge, retrieval items, schedules, or review history. Its down migration
+drops only the consent table and would remove these choices. For a non-destructive
+application rollback, revert the application while leaving this additive
+migration in place. If database rollback is necessary, export and preserve the
+consent rows first and restore them before re-enabling provider workflows. The
 migrations and model snapshot are committed under
 `src/PersonalLearning.Infrastructure/Persistence/Migrations`.
 

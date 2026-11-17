@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Application.Identity;
 using PersonalLearning.Application.ReviewPreferences;
 using PersonalLearning.Application.ReviewSessions;
@@ -139,6 +140,33 @@ public sealed class ReviewSessionServiceTests
     }
 
     [Fact]
+    public async Task MissingConsentBlocksEvaluationWithoutPersistingAnswerOrChangingSchedule()
+    {
+        var repository = new FakeReviewSessionRepository();
+        var evaluator = new FakeEvaluator();
+        var schedulingEngine = new FakeSchedulingEngine();
+        var service = Service(
+            repository,
+            evaluator,
+            schedulingEngine,
+            consentGate: new FakeConsentGate(isGranted: false));
+
+        await Assert.ThrowsAsync<ProviderConsentRequiredException>(() =>
+            service.SubmitAnswerAsync(
+                repository.Session.Id,
+                repository.Item.Id,
+                "My private answer",
+                isFollowUp: false,
+                CancellationToken.None));
+
+        Assert.Equal(0, evaluator.CallCount);
+        Assert.Null(repository.Item.Answer);
+        Assert.Null(repository.Item.EvaluationJson);
+        Assert.Null(repository.ConfirmedRating);
+        Assert.Equal(0, schedulingEngine.ReviewCalls);
+    }
+
+    [Fact]
     public async Task InvalidEvaluationIsNotPersistedAndCannotChangeTheSchedule()
     {
         var evaluator = new FakeEvaluator(returnUngroundedEvidence: true);
@@ -209,7 +237,8 @@ public sealed class ReviewSessionServiceTests
         FakeReviewSessionRepository repository,
         FakeEvaluator evaluator,
         FakeSchedulingEngine schedulingEngine,
-        FakeReviewPreferencesRepository? preferencesRepository = null) =>
+        FakeReviewPreferencesRepository? preferencesRepository = null,
+        IProviderConsentGate? consentGate = null) =>
         new(
             new FakeCurrentUser("owner"),
             repository,
@@ -217,6 +246,7 @@ public sealed class ReviewSessionServiceTests
                 new FakeCurrentUser("owner"),
                 preferencesRepository ?? new FakeReviewPreferencesRepository()),
             new ReviewSelectionPolicy(),
+            consentGate ?? new FakeConsentGate(isGranted: true),
             evaluator,
             new AnswerEvaluationValidator(),
             schedulingEngine);
@@ -231,6 +261,14 @@ public sealed class ReviewSessionServiceTests
     private sealed class FakeCurrentUser(string subject) : ICurrentUser
     {
         public string Subject { get; } = subject;
+    }
+
+    private sealed class FakeConsentGate(bool isGranted) : IProviderConsentGate
+    {
+        public Task EnsureGrantedAsync(CancellationToken cancellationToken) =>
+            isGranted
+                ? Task.CompletedTask
+                : Task.FromException(new ProviderConsentRequiredException());
     }
 
     private sealed class FakeEvaluator(

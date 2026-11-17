@@ -1,5 +1,6 @@
 using PersonalLearning.Application.Identity;
 using PersonalLearning.Application.LearningSources;
+using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Domain.LearningSources;
 
@@ -9,6 +10,7 @@ public sealed class KnowledgeProcessingService(
     ICurrentUser currentUser,
     ILearningSourceRepository sourceRepository,
     IKnowledgeRepository knowledgeRepository,
+    IProviderConsentGate providerConsent,
     IKnowledgeProcessor processor,
     KnowledgeExtractionValidator validator,
     KnowledgeAutoAcceptancePolicy autoAcceptancePolicy)
@@ -41,6 +43,8 @@ public sealed class KnowledgeProcessingService(
         {
             return await knowledgeRepository.GetBySourceAndUserAsync(sourceId, currentUser.Subject, cancellationToken);
         }
+
+        await providerConsent.EnsureGrantedAsync(cancellationToken);
 
         var attemptId = Guid.NewGuid();
         source = await sourceRepository.TryStartProcessingAsync(
