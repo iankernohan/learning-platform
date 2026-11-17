@@ -23,9 +23,12 @@ preferences; PR #55 added the progress dashboard; and PR #56 added a
 deterministic PostgreSQL-backed test of the complete capture-to-review API
 path. PR #59 added the constrained A2UI v1.0 review presentation, including
 server and client validation, allowlisted rendering/actions, and the ordinary
-React fallback. Both CI jobs passed for PR #59 and for the current `main`
-commit `15bc3b4` in run
+React fallback. Both CI jobs passed for PR #59 and for `main`
+at commit `15bc3b4` in run
 [44116004568](https://github.com/iankernohan/learning-platform/actions/runs/44116004568).
+The provider decision record was merged in PR #61; its backend and frontend
+checks passed. Both CI jobs also passed on the later merge commit `b3d87c7`
+in run [44124865442](https://github.com/iankernohan/learning-platform/actions/runs/44124865442).
 
 The full learning lifecycle is **not yet available with the default
 configuration**: all three model-backed workflows remain unavailable and
@@ -37,19 +40,22 @@ live use, implement and verify disclosure and fail-closed behavior; verify
 current terms, provider controls, model/endpoint, and region; configure and
 verify a provider-side hard spending limit with alerts at $1 and $4; and pass
 the benchmark. Application request counters are not provider-side spending
-enforcement. The benchmark is not yet run, and no separate one-time benchmark
-spending allowance is approved; if paid benchmark execution requires one, the
-amount is an owner decision. See
+enforcement. The synthetic benchmark has not yet been run. Its API usage
+shares the existing $5 monthly budget and the normal provider-side and
+application safeguards; there is no separate allowance. Do not increase
+spending limits; stop and report estimated additional cost if it cannot be
+completed within the budget. See
 `spec/ai-provider-data-handling-decision.md`.
 
 The progress dashboard, full-lifecycle integration coverage, and A2UI
 presentation are implemented and verified in merged PRs #55, #56, and #59.
 GitHub milestones 6–9 are closed after verifying their implementation
 outcomes and passing CI. Issue #57 is closed by PR #59; its stale
-`factory:ready` label has been removed. There are currently no open
-implementation issues or pull requests. Live provider activation remains
-blocked on implementation and operational verification, and deployment remains
-unstarted pending review of hosting limits and any recurring costs.
+`factory:ready` label has been removed. The next milestone plans disclosure,
+provider safeguards, synthetic benchmarking, and activation readiness.
+Live provider activation remains blocked on implementation and operational
+verification, and deployment remains unstarted pending review of hosting
+limits and any recurring costs.
 
 ## Delivery sequence
 
@@ -68,29 +74,36 @@ capabilities or planned work outside those milestones.
 | 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged (#31, #36). Gated answer-evaluation adapter merged in #45; live use remains approval-gated. | Implemented; GitHub milestone closed |
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation with allowlisted components/actions and ordinary React fallback merged in #59. | Implemented; GitHub milestone closed |
-| Live AI Provider Activation | Payload boundaries, required disclosure, $5 maximum-target monthly budget, and synthetic benchmark gates are owner-approved. Activation still requires disclosure implementation; current terms, provider controls, model/endpoint, and region verification; a configured and verified provider-side hard spending limit with $1/$4 alerts; bounded operational limits; and benchmark results meeting every threshold and zero-tolerance rule. Application request counters do not enforce provider spend. No separate one-time benchmark spending allowance is approved; its amount is an owner decision if needed. | Blocked on implementation and operational verification |
+| 10. Benchmarked, Controlled AI Provider Readiness | Implement disclosure and consent, verify and harden all three existing adapters, prepare owner-controlled provider safeguards, and run the synthetic benchmark inside the existing $5 monthly budget. Document all activation prerequisites and evidence; neither deployment nor live user-content processing is authorized by this milestone. | Planned; activation blocked on implementation and operational verification |
 | Deployment & Operations | Hosting, secrets, migration release procedure, and operational limits after current plan and recurring-cost review. | Not started; approval required for material cost |
 
 ## Next work and dependencies
 
-1. **No implementation issue is currently ready.** The backlog has no open
-   issues or pull requests after #59 completed the A2UI milestone. No new
-   implementation issue is created until an actionable, unblocked scope is
-   approved.
-2. **Live AI provider activation remains blocked on implementation and
-   operational verification.** The owner decisions on minimized payloads,
-   required disclosure, the $5 maximum-target monthly budget, and synthetic
-   benchmark gates are recorded in
-   `spec/ai-provider-data-handling-decision.md`. Implement the disclosure and
-   fail-closed behavior; verify current terms, provider controls, model/
-   endpoint, and region; configure and verify the provider-side hard spending
-   limit with $1/$4 alerts; retain bounded request/token limits; and run the
-   synthetic benchmark before live use. Application-level request counters
-   are not a monthly spend cap. If benchmark execution requires a separate
-   paid allowance, obtain an owner decision on its amount before spending it.
-   Do not treat provider selection, adapter implementation, or environment
-   flags as permission to transmit.
-3. **Deployment and operations are not started.** Review current hosting
+1. **Disclosure and consent (#62):** Implement and test informed user consent and
+   contextual disclosure, with backend enforcement and safe failure when
+   consent or provider configuration is missing.
+2. **Provider safeguards (#64):** The owner establishes a dedicated API project and
+   verifies the $5 limit and $1/$4 alerts, including actual enforcement and
+   limitations. If a hard limit is unavailable or cannot be verified, stop
+   and bring the limitation to the owner; alerts and application counters
+   alone are not equivalent.
+3. **Adapter verification (#65):** Verify the selected model, endpoint, terms, region,
+   minimized payloads, local output validation, sanitized logging and bounded
+   limits for extraction, retrieval generation and answer evaluation. Use
+   fake clients for ordinary tests; no user content may be transmitted.
+4. **Synthetic benchmark (#63, then #66):** Prepare fixed, pre-scored synthetic
+   fixtures and blind rubrics, then run only when the owner has authorized the operational
+   prerequisites and the verified controls and available budget permit it.
+   Meet 9/10 extraction, 8/10 retrieval and 18/20 evaluation, with no
+   zero-tolerance failures. Stop if the remaining monthly budget is
+   insufficient; estimate and report the additional cost without increasing
+   limits.
+5. **Controlled activation readiness (#67):** Record evidence and every outstanding
+   prerequisite; deployment, credential provisioning, and production
+   activation remain separate owner decisions. Do not treat a readiness
+   issue, adapter implementation, or environment flags as permission to
+   transmit real user content.
+6. **Deployment and operations are not started.** Review current hosting
    limits and migration/release procedures, then obtain owner approval before
    adopting a paid service or materially increasing recurring cost.
 
