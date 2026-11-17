@@ -176,6 +176,31 @@ runtime behavior remains in place until then.
 
 
 
+## Verification status — 2026-11-17
+
+**Current verification is blocked.** No credentials, account UI, paid request,
+or user content were used. Attempts to retrieve the current official OpenAI
+model, Responses API, structured-output, data-control, and pricing pages failed
+because this environment could not resolve the documentation hostnames. The
+public-source excerpts below were captured on 2026-11-16; they are historical
+evidence, not a fresh verification of today's terms or availability.
+
+| Question | Existing evidence | Status on 2026-11-17 |
+|---|---|---|
+| Selected model | The 2026-11-16 public pricing excerpt lists `gpt-6-luna`. | Current model listing and account/project access are not verified. A configured model name does not prove access. |
+| Responses endpoint | The adapters use the fixed `https://api.openai.com/v1/responses` endpoint, and fake-HTTP tests verify that request URI. | Current public endpoint documentation and compatibility of this model with this endpoint are not verified. Fake tests do not establish provider support. |
+| Structured output | The 2026-11-16 structured-output excerpt says OpenAI supports JSON Schema structured output; the adapters request strict schemas and validate output locally. | Current support for the exact model/Responses endpoint/schema combination is not verified. |
+| Terms and data controls | The 2026-11-16 data-controls excerpt says API data is not used for training unless opted in, default abuse-monitoring logs may contain prompts/responses for up to 30 days, and ZDR/Modified Abuse Monitoring require approval and have feature exceptions. | Current terms, retention behavior, deletion controls, and account eligibility have not been rechecked. `store: false` does not establish zero retention. |
+| Region | The 2026-11-16 research notes OpenAI data-residency controls and says model, endpoint, and account eligibility must be checked. | The effective processing/storage region and availability of the required controls for this account are unverified. |
+| Account and spend controls | The owner-approved target is at most $5 monthly, with a provider-side hard limit and $1/$4 alerts required. PR #68 records that benchmark use shares this budget and has no separate allowance. | Issue #64 remains open; no sanitized account evidence was supplied. Hard-limit enforcement, timing/overshoot, project scope, alert delivery, model access, and account-specific limits remain unverified. |
+
+For re-verification, consult the official [model documentation](https://developers.openai.com/api/docs/models), [Responses API create reference](https://developers.openai.com/api/docs/api-reference/responses/create), [structured outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs), [data controls](https://developers.openai.com/api/docs/guides/your-data), and [API pricing](https://developers.openai.com/api/docs/pricing), then obtain dated sanitized account evidence from the owner. None of those current pages could be retrieved during this verification attempt.
+
+Do not enable a provider or transmit user content based on the historical
+public snapshot, model selection, configuration flags, or request counters.
+`ProviderControlsVerified` remains an operator assertion, not evidence that
+provider controls are available or enforced.
+
 ## Public sources (accessed 2026-11-16)
 
 - Anthropic, [Structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)
