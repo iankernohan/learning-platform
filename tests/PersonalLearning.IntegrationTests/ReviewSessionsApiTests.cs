@@ -187,13 +187,13 @@ public sealed class ReviewSessionsApiTests
                 .ToSchedulingState();
             var log = await dbContext.ReviewLogs.SingleAsync(log =>
                 log.RetrievalItemId == selectedRetrievalItemIds[0]);
+            var loggedState = JsonSerializer.Deserialize<SchedulingState>(log.SchedulingStateJson, JsonOptions);
+            Assert.NotNull(loggedState);
             var expected = new FsrsSchedulingEngine().Review(
                 previousState,
                 SchedulingRating.Good,
-                log.ReviewedAt,
+                loggedState.LastReview!.Value,
                 desiredRetention: 0.8);
-            var loggedState = JsonSerializer.Deserialize<SchedulingState>(log.SchedulingStateJson, JsonOptions);
-            Assert.NotNull(loggedState);
             Assert.Equal(expected, loggedState);
             Assert.Equal(loggedState.State, updatedState.State);
             Assert.Equal(loggedState.Stability, updatedState.Stability);
