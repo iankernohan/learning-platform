@@ -42,6 +42,35 @@ public sealed class AnswerEvaluationValidatorTests
             () => _validator.Validate(result, _input, allowFollowUp: true));
     }
 
+    [Fact]
+    public void RejectsUnsupportedFeedbackEvenWhenItContainsAValidQuote()
+    {
+        var result = ValidResult() with
+        {
+            Feedback = "A neural network learns patterns from examples, therefore it is conscious."
+        };
+
+        Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, _input, allowFollowUp: true));
+    }
+
+    [Fact]
+    public void RejectsUnsupportedFindingDescriptionEvenWhenFindingEvidenceIsValid()
+    {
+        var result = ValidResult() with
+        {
+            Omissions =
+            [
+                new AnswerEvaluationFinding(
+                    "You omitted this because neural networks are conscious.",
+                    "A neural network learns patterns from examples.")
+            ]
+        };
+
+        Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, _input, allowFollowUp: true));
+    }
+
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
@@ -77,10 +106,10 @@ public sealed class AnswerEvaluationValidatorTests
         new(
             AnswerEvaluationValidator.CurrentContractVersion,
             AnswerCorrectness.PartiallyCorrect,
-            [new AnswerEvaluationFinding("You omitted the examples.", "learns patterns from examples")],
+            [new AnswerEvaluationFinding("learns patterns from examples", "learns patterns from examples")],
             [],
             ["A neural network learns patterns from examples."],
-            "You identified pattern learning; add how examples are used.",
+            "A neural network learns patterns from examples.",
             SchedulingRating.Good,
             0.9,
             null,

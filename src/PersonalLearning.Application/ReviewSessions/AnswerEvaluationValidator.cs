@@ -26,6 +26,7 @@ public sealed class AnswerEvaluationValidator
             result.Misconceptions.Count > MaximumFindingsPerCategory ||
             result.EvidenceUsed is null ||
             result.EvidenceUsed.Count is < 1 or > MaximumFindingsPerCategory ||
+            !result.EvidenceUsed.Contains(result.Feedback, StringComparer.Ordinal) ||
             (!allowFollowUp && result.FollowUpQuestion is not null) ||
             (result.FollowUpQuestion is null && result.FollowUpPurposeful) ||
             (result.FollowUpQuestion is not null && !result.FollowUpPurposeful) ||
@@ -62,6 +63,7 @@ public sealed class AnswerEvaluationValidator
                 finding.Description.Length > 500 ||
                 string.IsNullOrWhiteSpace(finding.Evidence) ||
                 finding.Evidence.Length > 1_000 ||
+                !finding.Evidence.Contains(finding.Description, StringComparison.Ordinal) ||
                 !IsGrounded(finding.Evidence, input))
             {
                 throw new InvalidAnswerEvaluationException();

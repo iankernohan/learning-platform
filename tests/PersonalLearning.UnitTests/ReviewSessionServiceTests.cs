@@ -163,14 +163,14 @@ public sealed class ReviewSessionServiceTests
             CallCount++;
             var answerEvidence = input.FollowUpAnswer is null
                 ? null
-                : new AnswerEvaluationFinding("The follow-up addressed the point.", "learns patterns from examples");
+                : new AnswerEvaluationFinding("learns patterns from examples", "learns patterns from examples");
             return Task.FromResult(new AnswerEvaluationResult(
                 AnswerEvaluationValidator.CurrentContractVersion,
                 AnswerCorrectness.PartiallyCorrect,
                 [],
                 answerEvidence is null ? [] : [answerEvidence],
                 returnUngroundedEvidence ? ["unsupported evidence"] : ["learns patterns from examples"],
-                "The answer is partly correct.",
+                "learns patterns from examples",
                 SchedulingRating.Good,
                 0.8,
                 requestFollowUp && input.FollowUpAnswer is null ? "Can you explain why?" : null,

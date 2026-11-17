@@ -300,7 +300,10 @@ are retried, within `MaxRetries`; failures are sanitized and raw prompts,
 answers, responses, and credentials are not logged. Cancellation or timeout
 cannot guarantee the provider did not process a request, and retries may incur
 charges. The process request counter resets on restart and is not a monthly
-spend cap.
+spend cap. User-visible feedback must be an exact approved evidence excerpt;
+omission and misconception descriptions must be exact excerpts of their
+associated evidence. Unsupported narrative is rejected locally, even when the
+response also includes a valid quote.
 
 ## Checks
 

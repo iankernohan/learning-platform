@@ -64,7 +64,7 @@ public sealed class ReviewSessionsApiTests
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         Assert.Equal("A model that learns patterns.", answerState.GetProperty("answer").GetString());
         Assert.Equal(
-            "The answer is consistent with the approved source.",
+            SourceText,
             answerState.GetProperty("evaluation").GetProperty("feedback").GetString());
         Assert.Equal(
             "Good",
@@ -334,7 +334,7 @@ public sealed class ReviewSessionsApiTests
                 [],
                 [],
                 [SourceText],
-                "The answer is consistent with the approved source.",
+                SourceText,
                 SchedulingRating.Good,
                 0.9,
                 null,

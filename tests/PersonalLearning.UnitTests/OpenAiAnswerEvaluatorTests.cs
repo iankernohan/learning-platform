@@ -269,7 +269,7 @@ public sealed class OpenAiAnswerEvaluatorTests
             [],
             [],
             [evidence],
-            "The answer is consistent with the approved evidence.",
+            evidence,
             SchedulingRating.Good,
             0.9,
             null,
