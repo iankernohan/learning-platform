@@ -159,14 +159,20 @@ tier, credit, or spend beyond that budget.
 - **User disclosure:** Required, with onboarding/first-use disclosure
   preferred and contextual indication when content is transmitted.
 - **Monthly API budget:** The approved application and benchmark budget is a
-  $5 monthly maximum-target; this is not an absolute guaranteed ceiling. The
-  owner reports only an organization-level $5 budget with no reset is
-  configured; there is no separate $5 monthly hard limit on the dedicated
-  project. OpenAI's documented organization limit spans projects, while actual
-  organization spend and available headroom are unverified. The owner reports
-  $1/$4 alerts configured and accepts the risk of slight overspending due to
-  enforcement lag. Account settings are owner-attested, not independently
-  inspected.
+  $5 monthly maximum-target; this is not an absolute guaranteed ceiling.
+  The owner initially reported a $5 monthly project limit, but later
+  corrected that report: the only configured budget is organization-level
+  $5 with no reset, and there is no separate $5 monthly hard limit on the
+  dedicated project. The earlier project-limit report is superseded by the
+  account-specific status below. OpenAI's documented organization limit spans
+  projects; actual organization spend and available headroom are unverified.
+  The owner reports setting $1/$4 alerts, purchasing $5 in prepaid API
+  credits, disabling automatic reloads, and generating an owner-controlled
+  API key. The owner also confirmed Global data residency, all models enabled
+  in Model Usage, and a $5 remaining prepaid balance. Both alerts are
+  configured for the expected owner email, but delivery has not been verified.
+  These settings are owner-attested, not independently inspected. The owner
+  accepts the risk of slight overspending due to enforcement lag.
 - **Synthetic benchmark:** Approved with the per-workflow minimum gates,
   blind-scoring method, synthetic-only restriction, and zero-tolerance
   failures stated above. Benchmark usage is included in the approved $5
@@ -179,47 +185,58 @@ tier, credit, or spend beyond that budget.
 These decisions do not authorize credential provisioning, paid activation,
 deployment, or transmission of user content. Provider configuration and
 current terms/controls must be verified, the disclosure must be implemented,
-the benchmark must pass before live processing of user content. Do not run
-the benchmark until the applicable spend limit, shared usage, and available
-budget are verified. The existing fail-closed
-runtime behavior remains in place until then.
+the benchmark must pass before live processing of user content, and the owner
+must separately authorize benchmark execution. Do not run a benchmark until
+the applicable spend limit, shared usage, and available budget are verified.
+The existing fail-closed runtime behavior remains in place until then.
 
+## OpenAI controls and verification status — 2026-11-17
 
+The owner supplied the current official OpenAI links and findings below. They
+are recorded as public-documentation findings, not as evidence of settings or
+availability in this account. This session could not independently retrieve
+the OpenAI pages because DNS resolution for the documentation host failed.
+Re-check the linked pages before activation; do not treat this limitation as
+evidence that a control or model is unavailable.
 
-## Verification status — 2026-11-17
+| Public documentation finding | Official source |
+|---|---|
+| Project hard limits apply to traffic billed to that project; organization limits apply across projects. Requests affected by an exceeded tracked-spend threshold fail with HTTP 429. Enforcement is not instantaneous, so slight overspending is possible. Alerts are notifications, not enforcement; project owners receive project spending alerts. | [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) |
+| GPT-6 Luna documents support for the Responses API and Structured Outputs. Public model support does not establish that the model is enabled or available to this project. | [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create), [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) |
+| API data is not used for training by default unless the customer opts in. Default abuse-monitoring retention is up to 30 days. Responses API application state is normally retained for 30 days when stored; `store: false` avoids normal application-state retention but does not remove abuse-monitoring retention. | [Data controls](https://developers.openai.com/api/docs/guides/your-data), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create) |
+| Data residency is configured at the project level. A user's location does not establish the project's selected region. | [Data residency](https://developers.openai.com/api/docs/guides/data-residency) |
 
-The owner supplied current official OpenAI documentation links and findings on
-2026-11-17. This session could not independently retrieve those pages because
-DNS resolution failed, so the public findings below are attributed to the
-owner's research, not presented as independently re-verified here. No
-credentials, account UI, paid request, or user content were used. See also
-documentation PR #72 for the updated decision record and outstanding owner
-blockers.
+### Account-specific status
 
-| Question | Current public documentation finding and source | Account-specific status on 2026-11-17 |
-|---|---|---|
-| Spend limits | Project limits apply to traffic billed to the project; organization limits apply across projects. Requests fail with HTTP 429 after tracked spending reaches the threshold, but enforcement can lag and allow slight overspending. Alerts are notifications, not enforcement; project owners receive project alerts. [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) | The owner corrected the limit scope: only an organization-level $5 budget with no reset is configured; there is no separate $5 monthly project limit. Other organization projects can share that budget, but current organization spend/headroom is unverified. The owner accepts the residual overspend risk. Alert-specific delivery remains unverified. The $5 target is not a guaranteed ceiling. |
-| Selected model, endpoint, and Structured Outputs | GPT-6 Luna documents support for Responses and Structured Outputs. [Model](https://developers.openai.com/api/docs/models/gpt-6-luna), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create), [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) | The owner reports all models, including GPT-6 Luna, enabled in Model Usage. Public support and fake-HTTP tests do not independently establish account availability. |
-| Terms and data controls | API data is not used for training by default unless opted in; default abuse-monitoring retention is up to 30 days. Stored Responses application state is normally retained for 30 days; `store: false` avoids normal application-state retention but not abuse-monitoring retention. [Data controls](https://developers.openai.com/api/docs/guides/your-data), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create) | These public defaults do not verify account-specific eligibility or settings. |
-| Region | Data residency is configured at the project level. [Data residency](https://developers.openai.com/api/docs/guides/data-residency) | The owner confirms the project geography is Global. This is owner-reported; do not infer project geography from location. |
-| Credits and alerts | Public spend-limit behavior does not establish prepaid credit balance or alert delivery for this account. [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) | The owner reports $5 in remaining prepaid credits and both alerts configured for the expected owner email. Alert-specific delivery is unverified, although that address has received other OpenAI account email. |
+The owner reports that the dedicated project, $1/$4 alert thresholds, $5
+prepaid credit purchase, disabled automatic reloads, and owner-controlled API
+key are in place. The owner corrected the earlier limit description: the only
+configured $5 budget is organization-level, with no reset configured; there is
+no separate $5 monthly hard limit on the dedicated project. The $5 amount
+therefore must not be described as a monthly cap or as a project-specific
+limit. The owner confirmed the project geography is Global, all models are
+enabled in Model Usage, and the remaining prepaid balance is $5. Both alerts
+are configured for the expected owner email; delivery has not been verified,
+although that address has received other OpenAI account email. These are
+owner-provided account details, not independently inspected settings.
 
-For independent review, consult the linked official pages and obtain dated,
-sanitized account evidence from the owner. No API key was requested, retrieved,
-or used. Credential provisioning and paid benchmark execution are not
-authorized. Benchmark usage shares the existing $5 monthly budget, with no
-additional allowance or limit increase (merged PR #68), and requires separate
-explicit owner authorization.
+The public spend-limit description says organization limits apply across
+projects. Thus usage billed to other projects in the organization can share
+the reported organization-level budget; actual tracked organization spend and
+the amount currently available under that budget have not been verified. The
+separate $5 prepaid credit balance is not evidence of remaining organization
+budget. The owner accepted the residual risk of slight overspending caused by
+enforcement lag. That acceptance does not resolve the missing project-level
+monthly limit, establish a monthly reset, or authorize changing organization
+settings.
 
-The reported organization-level budget is not evidence of the approved $5
-monthly project cap. Do not run the benchmark until the owner verifies the
-applicable limit scope, period, shared organization usage, and available
-budget. The $5 prepaid credit balance does not establish spend-limit headroom.
-
-Do not enable a provider or transmit user content based on the historical
-public snapshot, model selection, configuration flags, or request counters.
-`ProviderControlsVerified` remains an operator assertion, not evidence that
-provider controls are available or enforced.
+The previously approved $5 monthly maximum-target remains the benchmark budget
+decision in merged PR #68, but the currently reported organization-level
+budget with no reset is not evidence of a $5 monthly project cap. Do not run
+the benchmark until the owner verifies the applicable limit, period, shared
+organization usage and available budget, and separately authorizes execution.
+No credential provisioning, paid benchmark execution, provider activation, or
+deployment is authorized.
 
 ## Public sources (accessed 2026-11-16)
 
