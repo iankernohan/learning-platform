@@ -178,23 +178,28 @@ runtime behavior remains in place until then.
 
 ## Verification status — 2026-11-17
 
-**Current verification is blocked.** No credentials, account UI, paid request,
-or user content were used. Attempts to retrieve the current official OpenAI
-model, Responses API, structured-output, data-control, and pricing pages failed
-because this environment could not resolve the documentation hostnames. The
-public-source excerpts below were captured on 2026-11-16; they are historical
-evidence, not a fresh verification of today's terms or availability.
+The owner supplied current official OpenAI documentation links and findings on
+2026-11-17. This session could not independently retrieve those pages because
+DNS resolution failed, so the public findings below are attributed to the
+owner's research, not presented as independently re-verified here. No
+credentials, account UI, paid request, or user content were used. See also
+documentation PR #72 for the updated decision record and outstanding owner
+blockers.
 
-| Question | Existing evidence | Status on 2026-11-17 |
+| Question | Current public documentation finding and source | Account-specific status on 2026-11-17 |
 |---|---|---|
-| Selected model | The 2026-11-16 public pricing excerpt lists `gpt-6-luna`. | Current model listing and account/project access are not verified. A configured model name does not prove access. |
-| Responses endpoint | The adapters use the fixed `https://api.openai.com/v1/responses` endpoint, and fake-HTTP tests verify that request URI. | Current public endpoint documentation and compatibility of this model with this endpoint are not verified. Fake tests do not establish provider support. |
-| Structured output | The 2026-11-16 structured-output excerpt says OpenAI supports JSON Schema structured output; the adapters request strict schemas and validate output locally. | Current support for the exact model/Responses endpoint/schema combination is not verified. |
-| Terms and data controls | The 2026-11-16 data-controls excerpt says API data is not used for training unless opted in, default abuse-monitoring logs may contain prompts/responses for up to 30 days, and ZDR/Modified Abuse Monitoring require approval and have feature exceptions. | Current terms, retention behavior, deletion controls, and account eligibility have not been rechecked. `store: false` does not establish zero retention. |
-| Region | The 2026-11-16 research notes OpenAI data-residency controls and says model, endpoint, and account eligibility must be checked. | The effective processing/storage region and availability of the required controls for this account are unverified. |
-| Account and spend controls | The owner-approved target is at most $5 monthly, with a provider-side hard limit and $1/$4 alerts required. PR #68 records that benchmark use shares this budget and has no separate allowance. | Issue #64 remains open; no sanitized account evidence was supplied. Hard-limit enforcement, timing/overshoot, project scope, alert delivery, model access, and account-specific limits remain unverified. |
+| Spend limits | Project limits apply to traffic billed to the project; organization limits apply across projects. Requests fail with HTTP 429 after tracked spending reaches the threshold, but enforcement can lag and allow slight overspending. Alerts are notifications, not enforcement; project owners receive project alerts. [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) | The owner reports a $5 project limit, hard-limit enforcement, and $1/$4 alerts configured. Actual project scope, alert recipient/delivery, and the owner's acceptance of residual overspend risk remain unverified. The $5 target is not a guaranteed ceiling. |
+| Selected model, endpoint, and Structured Outputs | GPT-6 Luna documents support for Responses and Structured Outputs. [Model](https://developers.openai.com/api/docs/models/gpt-6-luna), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create), [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) | Whether GPT-6 Luna is enabled for this project in Model Usage remains unverified. Public support and fake-HTTP tests do not establish account availability. |
+| Terms and data controls | API data is not used for training by default unless opted in; default abuse-monitoring retention is up to 30 days. Stored Responses application state is normally retained for 30 days; `store: false` avoids normal application-state retention but not abuse-monitoring retention. [Data controls](https://developers.openai.com/api/docs/guides/your-data), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create) | These public defaults do not verify account-specific eligibility or settings. |
+| Region | Data residency is configured at the project level. [Data residency](https://developers.openai.com/api/docs/guides/data-residency) | The project's actual selected data-residency/geography setting is unverified; do not infer it from the owner's location. |
+| Credits and alerts | Public spend-limit behavior does not establish prepaid credit balance or alert delivery for this account. [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) | The owner reports purchasing $5 prepaid credits and disabling automatic reloads. Current remaining balance and whether both alerts reach the expected owner email with verified delivery remain unverified. |
 
-For re-verification, consult the official [model documentation](https://developers.openai.com/api/docs/models), [Responses API create reference](https://developers.openai.com/api/docs/api-reference/responses/create), [structured outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs), [data controls](https://developers.openai.com/api/docs/guides/your-data), and [API pricing](https://developers.openai.com/api/docs/pricing), then obtain dated sanitized account evidence from the owner. None of those current pages could be retrieved during this verification attempt.
+For independent review, consult the linked official pages and obtain dated,
+sanitized account evidence from the owner. No API key was requested, retrieved,
+or used. Credential provisioning and paid benchmark execution are not
+authorized. Benchmark usage shares the existing $5 monthly budget, with no
+additional allowance or limit increase (merged PR #68), and requires separate
+explicit owner authorization.
 
 Do not enable a provider or transmit user content based on the historical
 public snapshot, model selection, configuration flags, or request counters.
