@@ -188,7 +188,7 @@ blockers.
 
 | Question | Current public documentation finding and source | Account-specific status on 2026-11-17 |
 |---|---|---|
-| Spend limits | Project limits apply to traffic billed to the project; organization limits apply across projects. Requests fail with HTTP 429 after tracked spending reaches the threshold, but enforcement can lag and allow slight overspending. Alerts are notifications, not enforcement; project owners receive project alerts. [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) | The owner reports a $5 project limit, hard-limit enforcement, and $1/$4 alerts configured, and accepts the residual overspend risk. Alert-specific delivery remains unverified. The $5 target is not a guaranteed ceiling. |
+| Spend limits | Project limits apply to traffic billed to the project; organization limits apply across projects. Requests fail with HTTP 429 after tracked spending reaches the threshold, but enforcement can lag and allow slight overspending. Alerts are notifications, not enforcement; project owners receive project alerts. [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) | The owner corrected the limit scope: only an organization-level $5 budget with no reset is configured; there is no separate $5 monthly project limit. Other organization projects can share that budget, but current organization spend/headroom is unverified. The owner accepts the residual overspend risk. Alert-specific delivery remains unverified. The $5 target is not a guaranteed ceiling. |
 | Selected model, endpoint, and Structured Outputs | GPT-6 Luna documents support for Responses and Structured Outputs. [Model](https://developers.openai.com/api/docs/models/gpt-6-luna), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create), [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) | The owner reports all models, including GPT-6 Luna, enabled in Model Usage. Public support and fake-HTTP tests do not independently establish account availability. |
 | Terms and data controls | API data is not used for training by default unless opted in; default abuse-monitoring retention is up to 30 days. Stored Responses application state is normally retained for 30 days; `store: false` avoids normal application-state retention but not abuse-monitoring retention. [Data controls](https://developers.openai.com/api/docs/guides/your-data), [Responses API create](https://developers.openai.com/api/reference/resources/responses/methods/create) | These public defaults do not verify account-specific eligibility or settings. |
 | Region | Data residency is configured at the project level. [Data residency](https://developers.openai.com/api/docs/guides/data-residency) | The owner confirms the project geography is Global. This is owner-reported; do not infer project geography from location. |
@@ -200,6 +200,11 @@ or used. Credential provisioning and paid benchmark execution are not
 authorized. Benchmark usage shares the existing $5 monthly budget, with no
 additional allowance or limit increase (merged PR #68), and requires separate
 explicit owner authorization.
+
+The reported organization-level budget is not evidence of the approved $5
+monthly project cap. Do not run the benchmark until the owner verifies the
+applicable limit scope, period, shared organization usage, and available
+budget. The $5 prepaid credit balance does not establish spend-limit headroom.
 
 Do not enable a provider or transmit user content based on the historical
 public snapshot, model selection, configuration flags, or request counters.
