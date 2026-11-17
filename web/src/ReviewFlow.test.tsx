@@ -46,6 +46,66 @@ const response = (data: unknown, status = 200) => ({
 })
 const fetchMock = vi.fn()
 
+function a2ui(prompt: string, withFeedback = false) {
+  const children = ['progress', 'question']
+  const components: Record<string, unknown>[] = [
+    { id: 'root', component: 'Card', child: 'layout' },
+    { id: 'layout', component: 'Column', children },
+    { id: 'progress', component: 'Text', text: '0 of 1 items complete' },
+    { id: 'question', component: 'Text', text: prompt },
+  ]
+  if (withFeedback) {
+    children.push('feedback', 'ratingPicker', 'confirm')
+    components.push(
+      { id: 'feedback', component: 'Text', text: 'Answer feedback.' },
+      {
+        id: 'ratingPicker',
+        component: 'ChoicePicker',
+        label: 'Final rating',
+        variant: 'mutuallyExclusive',
+        options: ['Again', 'Hard', 'Good', 'Easy'].map((value) => ({ label: value, value })),
+        value: { '@path': '/rating' },
+      },
+      { id: 'confirmLabel', component: 'Text', text: 'Confirm rating' },
+      {
+        id: 'confirm',
+        component: 'Button',
+        child: 'confirmLabel',
+        variant: 'primary',
+        action: { event: { name: 'confirmRating' } },
+      },
+    )
+  } else {
+    children.push('answerInput', 'submit')
+    components.push(
+      {
+        id: 'answerInput',
+        component: 'TextField',
+        label: 'Your answer',
+        value: { '@path': '/answer' },
+        variant: 'longText',
+      },
+      { id: 'submitLabel', component: 'Text', text: 'Submit answer' },
+      {
+        id: 'submit',
+        component: 'Button',
+        child: 'submitLabel',
+        variant: 'primary',
+        action: { event: { name: 'submitAnswer' } },
+      },
+    )
+  }
+  return [{
+    version: '1.0',
+    createSurface: {
+      surfaceId: 'review-session-1',
+      catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json',
+      components,
+      dataModel: { answer: '', rating: ['Good'] },
+    },
+  }]
+}
+
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('fetch', fetchMock)
@@ -175,5 +235,69 @@ describe('review flow', () => {
     expect((screen.getByLabelText('Your answer') as HTMLInputElement).value).toBe('Keep this answer.')
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Confirm rating' })).toBeNull()
+  })
+
+  it('falls back to the ordinary review UI without losing saved session progress', async () => {
+    fetchMock.mockResolvedValueOnce(response({
+      ...session({ answer: 'Saved answer', evaluation: evaluation() }),
+      a2ui: [{
+        version: '1.0',
+        createSurface: {
+          surfaceId: 'review-session-1',
+          catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json',
+          components: [{ id: 'root', component: 'Script', code: 'not rendered' }],
+          dataModel: { answer: 'untrusted', rating: ['Good'] },
+        },
+      }],
+    }))
+    render(<ReviewFlow token="access" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+
+    expect(await screen.findByText(/You recalled the main idea/)).toBeTruthy()
+    expect(screen.getByText(/Your answer: Saved answer/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm rating' })).toBeTruthy()
+  })
+
+  it('completes answer evaluation and an overridden rating through A2UI actions', async () => {
+    const answered = session({ answer: 'A learned model.', evaluation: evaluation() })
+    const next = session({
+      sessionItemId: 'session-item-2',
+      prompt: 'What is backpropagation?',
+      position: 1,
+      answer: null,
+      followUpAnswer: null,
+      evaluation: null,
+    }, { completedItems: 1, totalItems: 2, currentItemNumber: 2 })
+    fetchMock.mockResolvedValueOnce(response({ ...session(), a2ui: a2ui('What does a neural network learn?') }))
+      .mockResolvedValueOnce(response({ ...answered, a2ui: a2ui('What does a neural network learn?', true) }))
+      .mockResolvedValueOnce(response({ ...next, a2ui: a2ui('What is backpropagation?') }))
+    render(<ReviewFlow token="access" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    expect(await screen.findByText('What does a neural network learn?')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'A learned model.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit answer' }))
+    expect(await screen.findByText('Answer feedback.')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Hard'))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rating' }))
+
+    expect(await screen.findByText('What is backpropagation?')).toBeTruthy()
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/review-sessions/session-1/answers', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + 'access', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionItemId: 'session-item-1',
+        answer: 'A learned model.',
+        isFollowUp: false,
+      }),
+    })
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/v1/review-sessions/session-1/confirm', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + 'access', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionItemId: 'session-item-1', rating: 'Hard' }),
+    })
   })
 })

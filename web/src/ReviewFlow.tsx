@@ -12,6 +12,9 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
+import { A2uiReview } from './A2uiReview'
+import { validateA2uiReview } from './a2uiReviewProtocol'
+import type { A2uiReviewSurface } from './a2uiReviewProtocol'
 import {
   confirmReviewRating,
   getReviewHistory,
@@ -28,6 +31,8 @@ const ratings: ReviewRating[] = ['Again', 'Hard', 'Good', 'Easy']
 
 export function ReviewFlow({ token }: { token: string }) {
   const [session, setSession] = useState<ReviewSession | null>(null)
+  const [a2uiSurface, setA2uiSurface] = useState<A2uiReviewSurface | null>(null)
+  const [a2uiRevision, setA2uiRevision] = useState(0)
   const [answer, setAnswer] = useState('')
   const [rating, setRating] = useState<ReviewRating | ''>('')
   const [history, setHistory] = useState<ReviewHistoryItem[]>([])
@@ -43,6 +48,8 @@ export function ReviewFlow({ token }: { token: string }) {
 
   function applySession(next: ReviewSession | null) {
     setSession(next)
+    setA2uiSurface(next ? validateA2uiReview(next.a2ui) : null)
+    setA2uiRevision((revision) => revision + 1)
     const item = next?.currentItem
     const needsFollowUp = Boolean(item?.evaluation?.followUpQuestion && !item.followUpAnswer)
     setAnswer(needsFollowUp ? item?.followUpAnswer ?? '' : item?.answer ?? '')
@@ -61,9 +68,8 @@ export function ReviewFlow({ token }: { token: string }) {
     }
   }
 
-  async function submitAnswer(event: FormEvent) {
-    event.preventDefault()
-    if (!session || !current || !answer.trim()) {
+  async function sendAnswer(submittedAnswer: string) {
+    if (!session || !current || !submittedAnswer.trim()) {
       setError('Enter an answer before submitting.')
       return
     }
@@ -74,7 +80,7 @@ export function ReviewFlow({ token }: { token: string }) {
         token,
         session.id,
         current.sessionItemId,
-        answer,
+        submittedAnswer,
         awaitingFollowUp,
       ))
     } catch (reason) {
@@ -84,12 +90,17 @@ export function ReviewFlow({ token }: { token: string }) {
     }
   }
 
-  async function confirmRating() {
-    if (!session || !current || !rating) return
+  async function submitAnswer(event: FormEvent) {
+    event.preventDefault()
+    await sendAnswer(answer)
+  }
+
+  async function confirmRating(selectedRating = rating) {
+    if (!session || !current || !selectedRating) return
     setBusy(true)
     setError('')
     try {
-      applySession(await confirmReviewRating(token, session.id, current.sessionItemId, rating))
+      applySession(await confirmReviewRating(token, session.id, current.sessionItemId, selectedRating))
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -113,7 +124,14 @@ export function ReviewFlow({ token }: { token: string }) {
       {!session && <Button onClick={() => void loadSession()} disabled={loading}>
         {loading ? 'Loading review…' : 'Start or resume review'}
       </Button>}
-      {session && <Box>
+      {session && a2uiSurface && <A2uiReview
+        key={a2uiRevision}
+        surface={a2uiSurface}
+        disabled={busy}
+        onSubmitAnswer={(submittedAnswer) => void sendAnswer(submittedAnswer)}
+        onConfirmRating={(selectedRating) => void confirmRating(selectedRating)}
+      />}
+      {session && !a2uiSurface && <Box>
         <Typography role="status">
           {session.progress.completedItems} of {session.progress.totalItems} items complete
         </Typography>

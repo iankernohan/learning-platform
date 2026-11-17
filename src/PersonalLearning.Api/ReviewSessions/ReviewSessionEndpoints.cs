@@ -179,15 +179,37 @@ public static class ReviewSessionEndpoints
                     : ToResponse(JsonSerializer.Deserialize<AnswerEvaluationResult>(
                         current.EvaluationJson,
                         JsonOptions)!));
-        return new ReviewSessionResponse(
+        var progress = new ReviewSessionProgressResponse(
+            current is null ? null : current.Order + 1,
+            orderedItems.Count(item => item.CompletedAt is not null),
+            orderedItems.Length);
+        var response = new ReviewSessionResponse(
             session.Id,
             session.StartedAt,
             session.CompletedAt,
             currentItem,
-            new ReviewSessionProgressResponse(
-                current is null ? null : current.Order + 1,
-                orderedItems.Count(item => item.CompletedAt is not null),
-                orderedItems.Length));
+            progress,
+            []);
+        var evaluation = currentItem?.Evaluation;
+        var presentation = new A2uiReviewPresentation(
+            session.Id,
+            currentItem?.Prompt,
+            currentItem?.ExerciseType,
+            progress.CurrentItemNumber,
+            progress.CompletedItems,
+            progress.TotalItems,
+            currentItem?.Answer,
+            currentItem?.FollowUpAnswer,
+            evaluation?.FollowUpQuestion,
+            evaluation?.Feedback,
+            evaluation?.EvidenceUsed ?? [],
+            evaluation?.Omissions.Select(finding => finding.Description).ToArray() ?? [],
+            evaluation?.Misconceptions.Select(finding => finding.Description).ToArray() ?? [],
+            evaluation?.SuggestedRating);
+        return response with
+        {
+            A2ui = [A2uiReviewPresentationBuilder.Build(presentation)]
+        };
     }
 
     private static AnswerEvaluationResponse ToResponse(AnswerEvaluationResult evaluation)
