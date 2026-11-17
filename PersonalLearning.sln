@@ -19,6 +19,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PersonalLearning.UnitTests"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PersonalLearning.IntegrationTests", "tests\PersonalLearning.IntegrationTests\PersonalLearning.IntegrationTests.csproj", "{F49A885B-FF5A-4A7D-BDC8-11AE869A10BD}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{07C2787E-EAC7-C090-1BA3-A61EC2A24D84}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ProviderBenchmark", "tools\ProviderBenchmark\ProviderBenchmark.csproj", "{11852B07-3CED-44B9-B184-0DE8C40CF54D}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -101,6 +105,18 @@ Global
 		{F49A885B-FF5A-4A7D-BDC8-11AE869A10BD}.Release|x64.Build.0 = Release|Any CPU
 		{F49A885B-FF5A-4A7D-BDC8-11AE869A10BD}.Release|x86.ActiveCfg = Release|Any CPU
 		{F49A885B-FF5A-4A7D-BDC8-11AE869A10BD}.Release|x86.Build.0 = Release|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Debug|x64.Build.0 = Debug|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Debug|x86.Build.0 = Debug|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Release|x64.ActiveCfg = Release|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Release|x64.Build.0 = Release|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Release|x86.ActiveCfg = Release|Any CPU
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -112,5 +128,6 @@ Global
 		{4BA44BD5-F49D-4B19-B3A6-BC1A55FC2C07} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{1754393F-F52B-4696-9284-74895CF26D82} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{F49A885B-FF5A-4A7D-BDC8-11AE869A10BD} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{11852B07-3CED-44B9-B184-0DE8C40CF54D} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 	EndGlobalSection
 EndGlobal
