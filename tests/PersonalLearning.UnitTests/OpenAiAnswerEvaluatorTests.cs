@@ -208,6 +208,39 @@ public sealed class OpenAiAnswerEvaluatorTests
             new AnswerEvaluationValidator().Validate(result, input, allowFollowUp: true));
     }
 
+    [Theory]
+    [InlineData("Neural networks learn patterns from examples.", true)]
+    [InlineData("Why are neural networks conscious?", false)]
+    public async Task FollowUpSelectionMustBeGroundedAndIsRenderedLocally(string selection, bool valid)
+    {
+        var handler = new FakeHandler((_, _) =>
+            Task.FromResult(JsonResponse(ValidResponse(followUpEvidence: selection))));
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options());
+        var input = Input();
+        var result = await evaluator.EvaluateAsync(input, CancellationToken.None);
+        var validator = new AnswerEvaluationValidator();
+
+        if (valid)
+        {
+            var validated = validator.Validate(result, input, allowFollowUp: true);
+            Assert.Equal(
+                $"How does this approved evidence relate to your answer: “{Evidence}”?",
+                AnswerEvaluationFollowUpFormatter.Format(validated));
+        }
+        else
+        {
+            Assert.Throws<InvalidAnswerEvaluationException>(() =>
+                validator.Validate(result, input, allowFollowUp: true));
+        }
+
+        using var request = JsonDocument.Parse(handler.RequestBody!);
+        var properties = request.RootElement.GetProperty("text").GetProperty("format")
+            .GetProperty("schema").GetProperty("properties");
+        Assert.True(properties.TryGetProperty("followUpEvidence", out _));
+        Assert.False(properties.TryGetProperty("followUpQuestion", out _));
+    }
+
     [Fact]
     public async Task EnforcesInputRequestAndResponseLimits()
     {
@@ -261,7 +294,7 @@ public sealed class OpenAiAnswerEvaluatorTests
     private static OpenAiAnswerEvaluatorOptions Options() =>
         new(true, true, 32_768, 2_048, 131_072, 131_072, 10, 1, 5);
 
-    private static string ValidResponse(string evidence = Evidence)
+    private static string ValidResponse(string evidence = Evidence, string? followUpEvidence = null)
     {
         var evaluation = JsonSerializer.Serialize(new AnswerEvaluationResult(
             AnswerEvaluationValidator.CurrentContractVersion,
@@ -272,8 +305,8 @@ public sealed class OpenAiAnswerEvaluatorTests
             evidence,
             SchedulingRating.Good,
             0.9,
-            null,
-            false), JsonOptions);
+            followUpEvidence,
+            followUpEvidence is not null), JsonOptions);
         return JsonSerializer.Serialize(new
         {
             status = "completed",

@@ -2,7 +2,7 @@ namespace PersonalLearning.Application.ReviewSessions;
 
 public sealed class AnswerEvaluationValidator
 {
-    public const string CurrentContractVersion = "1.0";
+    public const string CurrentContractVersion = "1.1";
     public const int MaximumFindingsPerCategory = 5;
 
     public AnswerEvaluationResult Validate(
@@ -27,12 +27,13 @@ public sealed class AnswerEvaluationValidator
             result.EvidenceUsed is null ||
             result.EvidenceUsed.Count is < 1 or > MaximumFindingsPerCategory ||
             !result.EvidenceUsed.Contains(result.Feedback, StringComparer.Ordinal) ||
-            (!allowFollowUp && result.FollowUpQuestion is not null) ||
-            (result.FollowUpQuestion is null && result.FollowUpPurposeful) ||
-            (result.FollowUpQuestion is not null && !result.FollowUpPurposeful) ||
-            (result.FollowUpQuestion is not null &&
-             (string.IsNullOrWhiteSpace(result.FollowUpQuestion) ||
-              result.FollowUpQuestion.Length > 500)) ||
+            (!allowFollowUp && result.FollowUpEvidence is not null) ||
+            (result.FollowUpEvidence is null && result.FollowUpPurposeful) ||
+            (result.FollowUpEvidence is not null && !result.FollowUpPurposeful) ||
+            (result.FollowUpEvidence is not null &&
+             (string.IsNullOrWhiteSpace(result.FollowUpEvidence) ||
+              result.FollowUpEvidence.Length > 400 ||
+              !result.EvidenceUsed.Contains(result.FollowUpEvidence, StringComparer.Ordinal))) ||
             input.SourceEvidence is null ||
             input.SourceEvidence.Count == 0)
         {

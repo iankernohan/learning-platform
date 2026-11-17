@@ -190,6 +190,93 @@ public sealed class ReviewSessionsApiTests
         Assert.Contains(retrievalItemId, itemIds);
     }
 
+    [PostgresFact]
+    public async Task GroundedFollowUpIsRenderedAndMustBeAnsweredBeforeConfirmation()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false, followUpEvidence: SourceText);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+        await SeedItemsAsync(factory, "owner", count: 1);
+        using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var sessionItemId = started.RootElement.GetProperty("currentItem").GetProperty("sessionItemId").GetGuid();
+
+        using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "Initial answer");
+        using var body = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal(
+            $"How does this approved evidence relate to your answer: “{SourceText}”?",
+            body.RootElement.GetProperty("currentItem").GetProperty("evaluation").GetProperty("followUpQuestion").GetString());
+        using var prematureConfirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Good");
+        Assert.Equal(HttpStatusCode.Conflict, prematureConfirmation.StatusCode);
+
+        using var followUp = await owner.PostAsync(
+            $"/api/v1/review-sessions/{sessionId}/answers",
+            JsonContent(new { sessionItemId, answer = "Follow-up answer", isFollowUp = true }));
+        Assert.Equal(HttpStatusCode.OK, followUp.StatusCode);
+        using var confirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Hard");
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task UngroundedFollowUpReturnsFailureWithoutSavingAnswerOrSchedule()
+    {
+        await using var factory = new ReviewApiFactory(
+            useUnavailableEvaluator: false,
+            followUpEvidence: "Why are neural networks conscious?");
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+        var itemIds = await SeedItemsAsync(factory, "owner", count: 1);
+        using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var sessionItemId = started.RootElement.GetProperty("currentItem").GetProperty("sessionItemId").GetGuid();
+
+        using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "Initial answer");
+        Assert.Equal(HttpStatusCode.BadGateway, answer.StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var item = await dbContext.ReviewSessionItems.SingleAsync(item => item.Id == sessionItemId);
+        var state = await dbContext.RetrievalItemSchedulingStates.AsNoTracking()
+            .SingleAsync(state => state.RetrievalItemId == itemIds[0]);
+        Assert.Null(item.Answer);
+        Assert.Null(item.EvaluationJson);
+        Assert.Null(state.LastReview);
+        Assert.Empty(await dbContext.ReviewLogs.ToArrayAsync());
+    }
+
+    [PostgresFact]
+    public async Task LegacyFollowUpIsHiddenAndDoesNotBlockRatingConfirmation()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+        await SeedItemsAsync(factory, "owner", count: 1);
+        using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var sessionItemId = started.RootElement.GetProperty("currentItem").GetProperty("sessionItemId").GetGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var item = await dbContext.ReviewSessionItems.SingleAsync(item => item.Id == sessionItemId);
+            item.SetEvaluation(
+                "Initial answer",
+                null,
+                $$"""{"contractVersion":"1.0","correctness":"Correct","omissions":[],"misconceptions":[],"evidenceUsed":["{{SourceText}}"],"feedback":"{{SourceText}}","suggestedRating":"Good","confidence":0.8,"followUpQuestion":"Why are networks conscious?","followUpPurposeful":true}""");
+            await dbContext.SaveChangesAsync();
+        }
+
+        using var resumed = await owner.GetAsync($"/api/v1/review-sessions/{sessionId}");
+        using var body = JsonDocument.Parse(await resumed.Content.ReadAsStringAsync());
+        var evaluation = body.RootElement.GetProperty("currentItem").GetProperty("evaluation");
+        Assert.Null(evaluation.GetProperty("followUpQuestion").GetString());
+        Assert.False(evaluation.GetProperty("followUpPurposeful").GetBoolean());
+        using var confirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Hard");
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+    }
+
     private static async Task<Guid[]> SeedItemsAsync(ReviewApiFactory factory, string userId, int count)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -251,7 +338,7 @@ public sealed class ReviewSessionsApiTests
     private static StringContent JsonContent<T>(T value) =>
         new(JsonSerializer.Serialize(value, JsonOptions), Encoding.UTF8, "application/json");
 
-    private sealed class ReviewApiFactory(bool useUnavailableEvaluator) :
+    private sealed class ReviewApiFactory(bool useUnavailableEvaluator, string? followUpEvidence = null) :
         WebApplicationFactory<Program>,
         IAsyncDisposable
     {
@@ -312,7 +399,7 @@ public sealed class ReviewSessionsApiTests
                 builder.ConfigureTestServices(services =>
                 {
                     services.RemoveAll<IAnswerEvaluator>();
-                    services.AddSingleton<IAnswerEvaluator>(new FakeAnswerEvaluator());
+                    services.AddSingleton<IAnswerEvaluator>(new FakeAnswerEvaluator(followUpEvidence));
                 });
             }
         }
@@ -333,7 +420,7 @@ public sealed class ReviewSessionsApiTests
         }
     }
 
-    private sealed class FakeAnswerEvaluator : IAnswerEvaluator
+    private sealed class FakeAnswerEvaluator(string? followUpEvidence) : IAnswerEvaluator
     {
         public Task<AnswerEvaluationResult> EvaluateAsync(
             AnswerEvaluationInput input,
@@ -347,7 +434,7 @@ public sealed class ReviewSessionsApiTests
                 SourceText,
                 SchedulingRating.Good,
                 0.9,
-                null,
-                false));
+                input.FollowUpAnswer is null ? followUpEvidence : null,
+                input.FollowUpAnswer is null && followUpEvidence is not null));
     }
 }

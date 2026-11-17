@@ -357,7 +357,11 @@ associated evidence. Unsupported narrative is rejected locally, even when the
 response also includes a valid quote. The API renders concise explanatory
 feedback deterministically from the validated correctness classification and
 grounded omission/misconception excerpts; provider-authored prose is not shown
-to the user.
+to the user. For a follow-up, the provider selects an evidence-used excerpt
+and the application renders the question from a fixed template; invented
+questions and ungrounded excerpts are rejected. Version 1.0 in-progress
+follow-up questions are not displayed or accepted after upgrading because
+their premises were not validated; the user can still confirm a rating.
 
 ## Checks
 

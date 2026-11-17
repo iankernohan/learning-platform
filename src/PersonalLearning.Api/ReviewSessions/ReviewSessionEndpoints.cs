@@ -190,8 +190,10 @@ public static class ReviewSessionEndpoints
                 orderedItems.Length));
     }
 
-    private static AnswerEvaluationResponse ToResponse(AnswerEvaluationResult evaluation) =>
-        new(
+    private static AnswerEvaluationResponse ToResponse(AnswerEvaluationResult evaluation)
+    {
+        var followUpQuestion = AnswerEvaluationFollowUpFormatter.Format(evaluation);
+        return new(
             evaluation.Correctness.ToString(),
             AnswerEvaluationFeedbackFormatter.FormatFindings(
                 evaluation.Omissions,
@@ -203,6 +205,7 @@ public static class ReviewSessionEndpoints
             AnswerEvaluationFeedbackFormatter.FormatFeedback(evaluation),
             evaluation.SuggestedRating.ToString(),
             evaluation.Confidence,
-            evaluation.FollowUpQuestion,
-            evaluation.FollowUpPurposeful);
+            followUpQuestion,
+            followUpQuestion is not null);
+    }
 }
