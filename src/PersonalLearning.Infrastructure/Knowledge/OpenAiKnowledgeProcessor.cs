@@ -179,6 +179,10 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor
         {
             throw new KnowledgeProviderException("provider_timeout");
         }
+        catch (IOException)
+        {
+            throw new KnowledgeProviderException("provider_unavailable");
+        }
     }
 
     private static bool IsTransient(HttpStatusCode statusCode) =>
