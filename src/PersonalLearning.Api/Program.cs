@@ -5,12 +5,14 @@ using PersonalLearning.Api.Identity;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Api.LearningSources;
 using PersonalLearning.Api.RetrievalItems;
+using PersonalLearning.Api.Dashboard;
 using PersonalLearning.Api.ReviewPreferences;
 using PersonalLearning.Api.ReviewSessions;
 using PersonalLearning.Application.Identity;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.Dashboard;
 using PersonalLearning.Application.ReviewPreferences;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
@@ -158,6 +160,8 @@ builder.Services.AddScoped(serviceProvider => new ReviewPreferencesService(
 builder.Services.AddScoped<ISchedulingStateRepository, RetrievalItemSchedulingStateRepository>();
 builder.Services.AddScoped<RetrievalItemSchedulingService>();
 builder.Services.AddScoped<ReviewSelectionPolicy>();
+builder.Services.AddScoped<IProgressDashboardRepository, ProgressDashboardRepository>();
+builder.Services.AddScoped<ProgressDashboardService>();
 builder.Services.AddScoped<IReviewSessionRepository, ReviewSessionRepository>();
 builder.Services.AddScoped<ReviewSessionService>();
 builder.Services.AddScoped<AnswerEvaluationValidator>();
@@ -236,6 +240,7 @@ api.MapKnowledge();
 api.MapRetrievalItems();
 api.MapReviewSessions();
 api.MapReviewPreferences();
+api.MapDashboard();
 
 app.Run();
 

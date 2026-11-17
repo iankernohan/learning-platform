@@ -1,0 +1,64 @@
+using PersonalLearning.Application.Dashboard;
+
+namespace PersonalLearning.Api.Dashboard;
+
+public static class DashboardEndpoints
+{
+    public static RouteGroupBuilder MapDashboard(this RouteGroupBuilder api)
+    {
+        api.MapGet("/dashboard/progress", GetProgressAsync);
+        return api;
+    }
+
+    private static async Task<IResult> GetProgressAsync(
+        ProgressDashboardService service,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var dashboard = await service.GetAsync(timeProvider.GetUtcNow(), cancellationToken);
+        return TypedResults.Ok(new ProgressDashboardResponse(
+            new ProgressCountsResponse(
+                dashboard.Counts.SourceCount,
+                new ConceptCountsResponse(
+                    dashboard.Counts.ConceptCount,
+                    dashboard.Counts.AcceptedConceptCount,
+                    dashboard.Counts.NeedsReviewConceptCount),
+                dashboard.Counts.ActiveRetrievalItemCount,
+                new DueCountsResponse(dashboard.Counts.DueCount, dashboard.Counts.OverdueCount)),
+            dashboard.WeeklyAccuracy
+                .Select(week => new WeeklyAccuracyResponse(
+                    week.WeekStart.ToString("yyyy-MM-dd"),
+                    week.ReviewedCount,
+                    week.EvaluatedCount,
+                    week.CorrectCount,
+                    week.Accuracy))
+                .ToArray(),
+            dashboard.MissedConcepts
+                .Select(concept => new MissedConceptResponse(concept.ConceptId, concept.Name, concept.AgainCount))
+                .ToArray()));
+    }
+}
+
+public sealed record ProgressDashboardResponse(
+    ProgressCountsResponse Counts,
+    IReadOnlyList<WeeklyAccuracyResponse> WeeklyAccuracy,
+    IReadOnlyList<MissedConceptResponse> MissedConcepts);
+
+public sealed record ProgressCountsResponse(
+    int Sources,
+    ConceptCountsResponse Concepts,
+    int ActiveRetrievalItems,
+    DueCountsResponse Due);
+
+public sealed record ConceptCountsResponse(int Total, int Accepted, int NeedsReview);
+
+public sealed record DueCountsResponse(int Due, int Overdue);
+
+public sealed record WeeklyAccuracyResponse(
+    string WeekStart,
+    int ReviewedCount,
+    int EvaluatedCount,
+    int CorrectCount,
+    double? Accuracy);
+
+public sealed record MissedConceptResponse(Guid ConceptId, string Name, int AgainCount);

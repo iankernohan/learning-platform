@@ -5,6 +5,7 @@ import { Alert, Box, Button, Container, Stack, TextField, Typography } from '@mu
 import { auth } from './auth'
 import { createSource, listSources } from './sources'
 import { ReviewFlow } from './ReviewFlow'
+import { ProgressDashboard } from './ProgressDashboard'
 import { ReviewPreferencesSettings } from './ReviewPreferencesSettings'
 import { KnowledgeReview } from './KnowledgeReview'
 import type { LearningSource } from './sources'
@@ -177,6 +178,7 @@ function App() {
   const [loading, setLoading] = useState(Boolean(auth))
   const [error, setError] = useState('')
   const [showPreferences, setShowPreferences] = useState(false)
+  const [showProgress, setShowProgress] = useState(false)
 
   useEffect(() => {
     if (!auth) return
@@ -208,7 +210,11 @@ function App() {
             <Button sx={{ mt: 2 }} onClick={() => setShowPreferences((show) => !show)}>
               {showPreferences ? 'Hide review settings' : 'Review settings'}
             </Button>
+            <Button sx={{ mt: 2 }} onClick={() => setShowProgress((show) => !show)}>
+              {showProgress ? 'Hide progress' : 'Progress'}
+            </Button>
             {error && <Alert severity="error">{error}</Alert>}
+            {showProgress && <ProgressDashboard key={session.user.id} token={session.access_token} />}
             {showPreferences && <ReviewPreferencesSettings key={session.user.id} token={session.access_token} />}
             <ReviewFlow key={session.user.id} token={session.access_token} />
             <Sources key={session.user.id} token={session.access_token} />
