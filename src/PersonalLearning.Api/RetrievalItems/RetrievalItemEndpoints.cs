@@ -13,7 +13,55 @@ public static class RetrievalItemEndpoints
 
         var items = api.MapGroup("/retrieval-items");
         items.MapGet("/{itemId:guid}", GetByIdAsync);
+        items.MapPatch("/{itemId:guid}", UpdateAsync);
+        items.MapPost("/{itemId:guid}/deactivate", (Guid itemId, RetrievalItemManagementService service, CancellationToken token) =>
+            SetActiveAsync(itemId, false, service, token));
+        items.MapPost("/{itemId:guid}/reactivate", (Guid itemId, RetrievalItemManagementService service, CancellationToken token) =>
+            SetActiveAsync(itemId, true, service, token));
         return api;
+    }
+
+    private static async Task<IResult> UpdateAsync(
+        Guid itemId,
+        UpdateRetrievalItemRequest? request,
+        RetrievalItemManagementService service,
+        CancellationToken cancellationToken)
+    {
+        if (request is null ||
+            string.IsNullOrWhiteSpace(request.Prompt) ||
+            request.Prompt.Length > RetrievalItem.MaximumPromptLength ||
+            !Enum.TryParse<RetrievalExerciseType>(request.ExerciseType, ignoreCase: false, out var exerciseType) ||
+            !Enum.IsDefined(exerciseType) ||
+            Enum.GetName(exerciseType) != request.ExerciseType ||
+            string.IsNullOrWhiteSpace(request.ReferenceAnswer) ||
+            request.ReferenceAnswer.Length > RetrievalItem.MaximumReferenceAnswerLength ||
+            string.IsNullOrWhiteSpace(request.EvaluationRubric) ||
+            request.EvaluationRubric.Length > RetrievalItem.MaximumEvaluationRubricLength)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["retrievalItem"] = ["Retrieval item fields are invalid."]
+            });
+        }
+
+        var updated = await service.UpdateAsync(
+            itemId,
+            request.Prompt,
+            exerciseType,
+            request.ReferenceAnswer,
+            request.EvaluationRubric,
+            cancellationToken);
+        return updated ? TypedResults.NoContent() : TypedResults.NotFound();
+    }
+
+    private static async Task<IResult> SetActiveAsync(
+        Guid itemId,
+        bool isActive,
+        RetrievalItemManagementService service,
+        CancellationToken cancellationToken)
+    {
+        var updated = await service.SetActiveAsync(itemId, isActive, cancellationToken);
+        return updated ? TypedResults.NoContent() : TypedResults.NotFound();
     }
 
     private static async Task<IResult> GenerateAsync(

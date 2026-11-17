@@ -185,6 +185,7 @@ else
 }
 builder.Services.AddScoped<RetrievalItemGenerationValidator>();
 builder.Services.AddScoped<RetrievalItemGenerationService>();
+builder.Services.AddScoped<RetrievalItemManagementService>();
 var openAiRetrievalConfiguration = builder.Configuration.GetSection("RetrievalItemGeneration:OpenAI");
 if (openAiRetrievalConfiguration.GetValue<bool>("Enabled"))
 {

@@ -94,4 +94,113 @@ describe('source-linked retrieval items', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading retrieval items' }))
     expect(await screen.findByText('No retrieval items have been generated for this source yet.')).toBeTruthy()
   })
+
+  it('edits and saves supported fields before refreshing the source listing', async () => {
+    const updatedItem = {
+      ...item,
+      prompt: 'Explain how neural networks learn.',
+      exerciseType: 'Explanation',
+      referenceAnswer: 'They learn patterns from examples.',
+      evaluationRubric: 'Credit an accurate explanation.',
+      updatedAt: '2026-01-02T00:00:00Z',
+    }
+    fetchMock.mockResolvedValueOnce(response([item]))
+    render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
+    await screen.findByText('What is a neural network?')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: updatedItem.prompt } })
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+    fireEvent.click(await screen.findByRole('option', { name: 'Explanation' }))
+    fireEvent.change(screen.getByLabelText('Reference answer'), { target: { value: updatedItem.referenceAnswer } })
+    fireEvent.change(screen.getByLabelText('Evaluation rubric'), { target: { value: updatedItem.evaluationRubric } })
+    fetchMock.mockResolvedValueOnce(response(undefined, 204))
+    fetchMock.mockResolvedValueOnce(response([updatedItem]))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText(updatedItem.prompt)).toBeTruthy()
+    expect(screen.getByText('Retrieval item updated.')).toBeTruthy()
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/retrieval-items/item-1', {
+      method: 'PATCH',
+      cache: 'no-store',
+      headers: {
+        Authorization: expect.any(String),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        prompt: updatedItem.prompt,
+        exerciseType: updatedItem.exerciseType,
+        referenceAnswer: updatedItem.referenceAnswer,
+        evaluationRubric: updatedItem.evaluationRubric,
+      }),
+    })
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/v1/sources/source-1/retrieval-items', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Authorization: expect.any(String) },
+    })
+  })
+
+  it('cancels editing without saving the draft', async () => {
+    fetchMock.mockResolvedValueOnce(response([item]))
+    render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
+    await screen.findByText('What is a neural network?')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Unsaved change.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.getByText('What is a neural network?')).toBeTruthy()
+    expect(screen.queryByText('Unsaved change.')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves the draft and displays validation errors when saving fails', async () => {
+    fetchMock.mockResolvedValueOnce(response([item]))
+    render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
+    await screen.findByText('What is a neural network?')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'A draft to keep.' } })
+    fetchMock.mockResolvedValueOnce(response({ errors: { prompt: ['Prompt is too long.'] } }, 400))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Prompt is too long.')).toBeTruthy()
+    expect((screen.getByLabelText('Prompt') as HTMLInputElement).value).toBe('A draft to keep.')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('deactivates and reactivates items and refreshes the active status', async () => {
+    const inactiveItem = { ...item, isActive: false }
+    fetchMock.mockResolvedValueOnce(response([item]))
+    render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
+    await screen.findByText('What is a neural network?')
+    fetchMock.mockResolvedValueOnce(response(undefined, 204))
+    fetchMock.mockResolvedValueOnce(response([inactiveItem]))
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
+
+    expect(await screen.findByText('Inactive')).toBeTruthy()
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/retrieval-items/item-1/deactivate', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: expect.any(String) },
+    })
+    fetchMock.mockResolvedValueOnce(response(undefined, 204))
+    fetchMock.mockResolvedValueOnce(response([item]))
+    fireEvent.click(screen.getByRole('button', { name: 'Reactivate' }))
+
+    expect(await screen.findByText('Active')).toBeTruthy()
+    expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/v1/retrieval-items/item-1/reactivate', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: expect.any(String) },
+    })
+  })
 })

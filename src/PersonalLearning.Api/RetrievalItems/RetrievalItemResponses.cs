@@ -1,5 +1,11 @@
 namespace PersonalLearning.Api.RetrievalItems;
 
+public sealed record UpdateRetrievalItemRequest(
+    string? Prompt,
+    string? ExerciseType,
+    string? ReferenceAnswer,
+    string? EvaluationRubric);
+
 public sealed record RetrievalItemResponse(
     Guid Id,
     Guid SourceId,

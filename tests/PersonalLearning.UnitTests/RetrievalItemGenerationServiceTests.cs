@@ -464,5 +464,12 @@ public sealed class RetrievalItemGenerationServiceTests
             Guid itemId,
             string userId,
             CancellationToken cancellationToken) => Task.FromResult<RetrievalItem?>(null);
+
+        public Task<RetrievalItem?> FindByIdAndUserForUpdateAsync(
+            Guid itemId,
+            string userId,
+            CancellationToken cancellationToken) => Task.FromResult<RetrievalItem?>(null);
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

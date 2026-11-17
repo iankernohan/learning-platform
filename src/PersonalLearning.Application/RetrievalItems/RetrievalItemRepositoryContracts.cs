@@ -14,6 +14,13 @@ public interface IRetrievalItemRepository
         string userId,
         CancellationToken cancellationToken);
 
+    Task<RetrievalItem?> FindByIdAndUserForUpdateAsync(
+        Guid itemId,
+        string userId,
+        CancellationToken cancellationToken);
+
+    Task SaveChangesAsync(CancellationToken cancellationToken);
+
     Task<IReadOnlyList<RetrievalItem>?> FindGenerationAsync(
         Guid sourceId,
         string userId,

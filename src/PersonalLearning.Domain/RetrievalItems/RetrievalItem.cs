@@ -2,6 +2,10 @@ namespace PersonalLearning.Domain.RetrievalItems;
 
 public sealed class RetrievalItem
 {
+    public const int MaximumPromptLength = 2_000;
+    public const int MaximumReferenceAnswerLength = 4_000;
+    public const int MaximumEvaluationRubricLength = 4_000;
+
     private RetrievalItem()
     {
         UserId = null!;
@@ -106,6 +110,18 @@ public sealed class RetrievalItem
         if (!Enum.IsDefined(exerciseType))
         {
             throw new ArgumentOutOfRangeException(nameof(exerciseType));
+        }
+        if (prompt.Length > MaximumPromptLength)
+        {
+            throw new ArgumentOutOfRangeException(nameof(prompt));
+        }
+        if (referenceAnswer.Length > MaximumReferenceAnswerLength)
+        {
+            throw new ArgumentOutOfRangeException(nameof(referenceAnswer));
+        }
+        if (evaluationRubric.Length > MaximumEvaluationRubricLength)
+        {
+            throw new ArgumentOutOfRangeException(nameof(evaluationRubric));
         }
 
         Prompt = prompt;

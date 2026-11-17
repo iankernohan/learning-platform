@@ -35,6 +35,19 @@ public sealed class RetrievalItemRepository(
             .SingleOrDefaultAsync(item => item.Id == itemId && item.UserId == userId, cancellationToken);
     }
 
+    public Task<RetrievalItem?> FindByIdAndUserForUpdateAsync(
+        Guid itemId,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        return dbContext.RetrievalItems
+            .Include(item => item.ConceptLinks)
+            .SingleOrDefaultAsync(item => item.Id == itemId && item.UserId == userId, cancellationToken);
+    }
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken) =>
+        dbContext.SaveChangesAsync(cancellationToken);
+
     public async Task<IReadOnlyList<RetrievalItem>?> FindGenerationAsync(
         Guid sourceId,
         string userId,
