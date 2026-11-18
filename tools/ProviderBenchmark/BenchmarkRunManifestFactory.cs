@@ -128,7 +128,11 @@ public static class BenchmarkRunManifestFactory
                 .GetManifestResourceStream(resourceName)
                 ?? throw new InvalidOperationException("Benchmark scorer fingerprint resource is unavailable.");
             writer.Write(resourceName);
-            writer.Write(SHA256.HashData(stream));
+            using var reader = new StreamReader(stream);
+            var source = reader.ReadToEnd()
+                .Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace("\r", "\n", StringComparison.Ordinal);
+            writer.Write(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source)));
         }
 
         writer.Flush();
