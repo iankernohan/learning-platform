@@ -103,6 +103,9 @@ immutable v1 baseline with six synthetic cases. The answer key records
 explicit rationales and scores factual correctness, completeness, conceptual
 understanding, relevance, and misconception presence independently:
 
+- Dataset version: `synthetic-answer-evaluation-v2`
+- Rubric version: `adjudicated-answer-evaluation-rubric-v2`
+
 | Case ID | Adjudicated labels | Rationale |
 | --- | --- | --- |
 | `case-v2-43fa8bd1` | Correct; complete; understanding demonstrated; relevant; no misconception | Gives the correct total and shows the addition. |

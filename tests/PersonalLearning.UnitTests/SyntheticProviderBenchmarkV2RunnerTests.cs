@@ -42,6 +42,14 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
             outcome.Categories.Contains(BenchmarkV2OutcomeCategory.AdjudicationOutcome) &&
             outcome.ResultCodes.Contains(BenchmarkV2ResultCode.UnsupportedFactualContent));
         Assert.Contains(report.Cases, outcome =>
+            outcome.CaseId == SyntheticExtractionBenchmarkV2.Cases[0].Id &&
+            outcome.Categories.Contains(BenchmarkV2OutcomeCategory.AdjudicationOutcome) &&
+            outcome.ResultCodes.Contains(BenchmarkV2ResultCode.UnadjudicatedClaim));
+        Assert.Contains(report.Cases, outcome =>
+            outcome.Workflow == "extraction" &&
+            outcome.Categories.Contains(BenchmarkV2OutcomeCategory.ValidationFailure) &&
+            outcome.ResultCodes.Contains(BenchmarkV2ResultCode.InvalidReference));
+        Assert.Contains(report.Cases, outcome =>
             outcome.Workflow == "retrieval" &&
             outcome.Categories.Contains(BenchmarkV2OutcomeCategory.ValidationFailure));
         Assert.Contains(report.Cases, outcome =>
@@ -96,8 +104,22 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
         Assert.Contains("benchmark_version=2 status=completed (scores are not a release gate)", log);
         Assert.DoesNotContain(TestApiKey, log, StringComparison.Ordinal);
         Assert.DoesNotContain("sensitive-provider-request-id", log, StringComparison.Ordinal);
-        Assert.DoesNotContain(SyntheticExtractionBenchmarkV2.Cases[0].Source, log, StringComparison.Ordinal);
-        Assert.DoesNotContain(AnswerEvaluationBenchmarkV2.Cases[0].Input.Answer, log, StringComparison.Ordinal);
+        Assert.All(
+            SyntheticExtractionBenchmarkV2.Cases,
+            testCase => Assert.DoesNotContain(testCase.Source, log, StringComparison.Ordinal));
+        Assert.All(
+            RetrievalGenerationBenchmarkV2.Cases,
+            testCase => Assert.DoesNotContain(testCase.Request.OriginalContent, log, StringComparison.Ordinal));
+        Assert.All(AnswerEvaluationBenchmarkV2.Cases, testCase =>
+        {
+            Assert.DoesNotContain(testCase.Input.Prompt, log, StringComparison.Ordinal);
+            Assert.DoesNotContain(testCase.Input.Answer, log, StringComparison.Ordinal);
+            Assert.DoesNotContain(testCase.Input.ReferenceAnswer, log, StringComparison.Ordinal);
+            Assert.DoesNotContain(testCase.Input.EvaluationRubric, log, StringComparison.Ordinal);
+            Assert.All(
+                testCase.Input.SourceEvidence,
+                evidence => Assert.DoesNotContain(evidence, log, StringComparison.Ordinal));
+        });
         Assert.DoesNotContain("output secret", log, StringComparison.Ordinal);
     }
 
@@ -204,8 +226,20 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
 
     private sealed class ExtractionHandler : FakeHandler
     {
-        protected override string GetOutput(int index) =>
-            SerializeOutput(SyntheticExtractionBenchmarkV2.Cases[index].Output);
+        protected override string GetOutput(int index)
+        {
+            var testCase = SyntheticExtractionBenchmarkV2.Cases[index];
+            var output = index == 0
+                ? testCase.Output with
+                {
+                    Concepts =
+                    [
+                        testCase.Output.Concepts[0] with { Definition = "Information encoded by bits." }
+                    ]
+                }
+                : testCase.Output;
+            return SerializeOutput(output);
+        }
     }
 
     private sealed class RetrievalHandler : FakeHandler
