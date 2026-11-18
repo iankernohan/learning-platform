@@ -179,7 +179,7 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor, IProviderCal
                         response,
                         _options.MaxResponseBytes,
                         deadline.Token);
-                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes);
+                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, Model);
                     return ParseExtraction(responseBytes);
                 }
             }

@@ -5,7 +5,9 @@ namespace PersonalLearning.Infrastructure.Ai;
 
 internal static class OpenAiResponseMetadataReader
 {
-    public static (string? ModelSnapshot, ProviderUsage? Usage) Read(byte[] responseBytes)
+    public static (string? ModelSnapshot, ProviderUsage? Usage) Read(
+        byte[] responseBytes,
+        string expectedModelIdentifier)
     {
         try
         {
@@ -13,7 +15,7 @@ internal static class OpenAiResponseMetadataReader
             var root = document.RootElement;
             var model = root.TryGetProperty("model", out var modelProperty) &&
                 modelProperty.ValueKind == JsonValueKind.String &&
-                IsSafeModelIdentifier(modelProperty.GetString())
+                IsSafeModelIdentifier(modelProperty.GetString(), expectedModelIdentifier)
                     ? modelProperty.GetString()
                     : null;
             var usage = root.TryGetProperty("usage", out var usageProperty) &&
@@ -54,9 +56,11 @@ internal static class OpenAiResponseMetadataReader
             ? count
             : null;
 
-    private static bool IsSafeModelIdentifier(string? value) =>
+    private static bool IsSafeModelIdentifier(string? value, string expectedModelIdentifier) =>
         !string.IsNullOrEmpty(value) &&
         value.Length <= 100 &&
         value.All(character =>
-            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-');
+            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-') &&
+        (string.Equals(value, expectedModelIdentifier, StringComparison.Ordinal) ||
+         value.StartsWith(expectedModelIdentifier + "-", StringComparison.Ordinal));
 }

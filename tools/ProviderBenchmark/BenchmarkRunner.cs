@@ -213,7 +213,11 @@ public static class BenchmarkReportWriter
                 attempt_count = Math.Clamp(outcome.AttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase),
                 diagnostics,
                 provider_usage = SafeUsage(outcome.ProviderUsage),
-                model_snapshot = IsSafeModelIdentifier(outcome.ModelSnapshot) ? outcome.ModelSnapshot : null
+                model_snapshot = IsSafeModelIdentifier(
+                    outcome.ModelSnapshot,
+                    OpenAiKnowledgeProcessor.Model)
+                    ? outcome.ModelSnapshot
+                    : null
             }, ReportJsonOptions));
         }
 
@@ -232,11 +236,13 @@ public static class BenchmarkReportWriter
     private static string SafeWorkflow(string workflow) =>
         workflow is "extraction" or "retrieval" or "evaluation" ? workflow : "unknown";
 
-    private static bool IsSafeModelIdentifier(string? value) =>
+    private static bool IsSafeModelIdentifier(string? value, string expectedModelIdentifier) =>
         !string.IsNullOrEmpty(value) &&
         value.Length <= 100 &&
         value.All(character =>
-            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-');
+            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-') &&
+        (string.Equals(value, expectedModelIdentifier, StringComparison.Ordinal) ||
+         value.StartsWith(expectedModelIdentifier + "-", StringComparison.Ordinal));
 
     private static ProviderUsage? SafeUsage(ProviderUsage? usage)
     {

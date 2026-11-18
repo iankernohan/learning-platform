@@ -182,7 +182,7 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator, IProviderCallDiagn
                         response,
                         _options.MaxResponseBytes,
                         deadline.Token);
-                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes);
+                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, Model);
                     return ParseEvaluation(responseBytes);
                 }
             }

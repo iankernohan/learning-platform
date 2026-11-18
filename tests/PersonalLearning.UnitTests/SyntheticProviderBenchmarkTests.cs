@@ -114,11 +114,15 @@ public sealed class SyntheticProviderBenchmarkTests
         var extraction = root.GetProperty("workflows")[0];
         Assert.Equal("knowledge-extraction-v1", extraction.GetProperty("promptVersion").GetString());
         Assert.Equal("1.0", extraction.GetProperty("schemaVersion").GetString());
+        Assert.Equal("openai", extraction.GetProperty("providerIdentifier").GetString());
         Assert.Equal("gpt-6-luna", extraction.GetProperty("modelIdentifier").GetString());
         Assert.Equal(
             "gpt-6-luna-2026-11-18",
             extraction.GetProperty("modelSnapshots")[0].GetString());
         Assert.False(extraction.GetProperty("providerUsage").TryGetProperty("costUsd", out _));
+        Assert.Equal(
+            "provider-defaults",
+            root.GetProperty("settings").GetProperty("samplingConfiguration").GetString());
     }
 
     [Fact]

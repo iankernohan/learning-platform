@@ -35,6 +35,7 @@ public static class BenchmarkRunManifestFactory
             BenchmarkCostPreflight.MaximumRequestBytesPerAttempt,
             262_144,
             BenchmarkCostPreflight.MaximumOutputTokensPerAttempt,
+            "provider-defaults",
             BenchmarkCostPreflight.MaximumBudgetUsd,
             true,
             true);
@@ -62,7 +63,7 @@ public static class BenchmarkRunManifestFactory
         var outcomes = report.Cases.Where(outcome => outcome.Workflow == workflow).ToArray();
         var summary = report.Workflows.FirstOrDefault(result => result.Workflow == workflow);
         var snapshots = outcomes.Select(outcome => outcome.ModelSnapshot)
-            .Where(IsSafeModelIdentifier)
+            .Where(value => IsSafeModelIdentifier(value, modelIdentifier))
             .Select(value => value!)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
@@ -79,6 +80,7 @@ public static class BenchmarkRunManifestFactory
                 SumReturned(usages.Select(value => value.CostUsd)));
         return new BenchmarkWorkflowManifest(
             workflow,
+            "openai",
             promptVersion,
             schemaVersion,
             modelIdentifier,
@@ -172,9 +174,11 @@ public static class BenchmarkRunManifestFactory
         return returned.Length == 0 ? null : returned.Sum();
     }
 
-    private static bool IsSafeModelIdentifier(string? value) =>
+    private static bool IsSafeModelIdentifier(string? value, string expectedModelIdentifier) =>
         !string.IsNullOrEmpty(value) &&
         value.Length <= 100 &&
         value.All(character =>
-            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-');
+            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-') &&
+        (string.Equals(value, expectedModelIdentifier, StringComparison.Ordinal) ||
+         value.StartsWith(expectedModelIdentifier + "-", StringComparison.Ordinal));
 }

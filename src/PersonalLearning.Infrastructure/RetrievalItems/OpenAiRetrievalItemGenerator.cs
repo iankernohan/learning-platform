@@ -179,7 +179,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
                         response,
                         _options.MaxResponseBytes,
                         deadline.Token);
-                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes);
+                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, Model);
                     return ParseOutput(responseBytes, projection.ConceptIds, projection.ConnectionIds);
                 }
             }

@@ -103,6 +103,7 @@ public sealed record BenchmarkReport(
 
 public sealed record BenchmarkWorkflowManifest(
     string Workflow,
+    string ProviderIdentifier,
     string PromptVersion,
     string SchemaVersion,
     string ModelIdentifier,
@@ -121,6 +122,7 @@ public sealed record BenchmarkRunSettings(
     int MaximumRequestBytes,
     int MaximumResponseBytes,
     int MaximumOutputTokens,
+    string SamplingConfiguration,
     decimal MaximumEstimatedBudgetUsd,
     bool ProviderSideHardLimitRequired,
     bool CurrentRateVerificationRequired);
