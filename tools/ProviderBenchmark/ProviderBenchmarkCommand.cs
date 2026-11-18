@@ -14,7 +14,6 @@ public static class ProviderBenchmarkCommand
         "--input-usd-per-million",
         "--output-usd-per-million",
         "--rates-verified-on",
-        "--monthly-spend-usd",
         "--remaining-budget-usd",
         "--independent-authorization",
         "--provider-hard-limit-verified",
@@ -34,7 +33,6 @@ public static class ProviderBenchmarkCommand
 
         if (!TryReadDecimal(options, "--input-usd-per-million", out var inputRate) ||
             !TryReadDecimal(options, "--output-usd-per-million", out var outputRate) ||
-            !TryReadDecimal(options, "--monthly-spend-usd", out var monthlySpend) ||
             !TryReadDecimal(options, "--remaining-budget-usd", out var remaining) ||
             !DateOnly.TryParseExact(
                 options.GetValueOrDefault("--rates-verified-on"),
@@ -43,7 +41,7 @@ public static class ProviderBenchmarkCommand
                 DateTimeStyles.None,
                 out var ratesVerifiedOn))
         {
-            WriteStop("Preflight requires positive rates, current monthly usage, remaining budget, and a rate verification date.");
+            WriteStop("Preflight requires positive rates, verified remaining headroom, and a rate verification date.");
             return 2;
         }
 
@@ -52,7 +50,6 @@ public static class ProviderBenchmarkCommand
             inputRate,
             outputRate,
             ratesVerifiedOn,
-            monthlySpend,
             remaining,
             todayUtc);
         WritePreflight(preflight, ratesVerifiedOn);
@@ -159,7 +156,6 @@ public static class ProviderBenchmarkCommand
             options.ContainsKey("--input-usd-per-million") &&
             options.ContainsKey("--output-usd-per-million") &&
             options.ContainsKey("--rates-verified-on") &&
-            options.ContainsKey("--monthly-spend-usd") &&
             options.ContainsKey("--remaining-budget-usd");
     }
 
@@ -187,7 +183,6 @@ public static class ProviderBenchmarkCommand
             $"input_tokens_per_attempt<={result.MaximumInputTokensPerAttempt} " +
             $"output_tokens_per_attempt<={result.MaximumOutputTokensPerAttempt} " +
             $"estimated_maximum_usd={result.EstimatedMaximumCostUsd.ToString("0.000000", CultureInfo.InvariantCulture)} " +
-            $"monthly_spend_usd={result.MonthlySpendUsd.ToString("0.00", CultureInfo.InvariantCulture)} " +
             $"remaining_usd={result.RemainingBudgetUsd.ToString("0.00", CultureInfo.InvariantCulture)} " +
             $"status={(result.Allowed ? "allowed" : "blocked")}");
     }

@@ -278,7 +278,7 @@ public static class BenchmarkScoring
 
 public static class BenchmarkCostPreflight
 {
-    public const decimal MonthlyBudgetUsd = 5m;
+    public const decimal MaximumBudgetUsd = 5m;
     public const int MaximumOutputTokensPerAttempt = 2_048;
     public const int MaximumRequestBytesPerAttempt = 262_144;
     public const int InputTokenOverheadPerAttempt = 1_024;
@@ -296,7 +296,6 @@ public static class BenchmarkCostPreflight
         decimal inputUsdPerMillion,
         decimal outputUsdPerMillion,
         DateOnly ratesVerifiedOn,
-        decimal monthlySpendUsd,
         decimal remainingBudgetUsd,
         DateOnly todayUtc)
     {
@@ -312,7 +311,6 @@ public static class BenchmarkCostPreflight
             estimate,
             inputUsdPerMillion,
             outputUsdPerMillion,
-            monthlySpendUsd,
             remainingBudgetUsd,
             LogicalCallCount,
             MaximumAttemptCount,
@@ -323,14 +321,11 @@ public static class BenchmarkCostPreflight
             ? "Rates must be positive."
             : ratesVerifiedOn != todayUtc
                 ? "Provider rates must be verified today before execution."
-                : monthlySpendUsd < 0 || monthlySpendUsd > MonthlyBudgetUsd
-                    ? "Reported monthly usage is outside the approved budget."
-                    : remainingBudgetUsd < 0 ||
-                      remainingBudgetUsd > MonthlyBudgetUsd - monthlySpendUsd
-                        ? "Remaining budget must not exceed the $5 monthly ceiling after other usage."
-                        : estimate > remainingBudgetUsd
-                            ? "Worst-case estimated cost exceeds the remaining approved budget."
-                            : null;
+                : remainingBudgetUsd < 0 || remainingBudgetUsd > MaximumBudgetUsd
+                    ? "Remaining headroom must be within the $5 provider hard limit."
+                    : estimate > remainingBudgetUsd
+                        ? "Worst-case estimated cost exceeds the remaining approved headroom."
+                        : null;
 
         return result with
         {
