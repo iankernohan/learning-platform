@@ -38,11 +38,18 @@ retrieval 0/10, and answer evaluation 8/20. The preflight estimate was
 $3.280896 against owner-reported $5 remaining headroom, but actual provider
 usage and billed cost were not captured; billing and current headroom must be
 verified before any further paid call. PRs #78–#81 completed the v2 scoring
-and diagnostic follow-ups for #74–#77. They add separate adjudication
-fixtures/scorers and preserve the v1 run, but v2 is not connected to the live
-runner and has not been run with a provider. Backend and frontend checks
-passed for those PRs; both CI jobs passed on current `main` at `71fb47e` in
-run [44337488627](https://github.com/iankernohan/learning-platform/actions/runs/44337488627).
+and diagnostic follow-ups for #74–#77. PR #84 wired the separate v2 scorers
+into the runner. An owner-authorized v2 synthetic screening run then completed
+on 2026-11-18: extraction 0/5, retrieval 1/6, and answer evaluation 4/6, in 17
+attempts with no retries or provider failures. This is a screening result, not
+a release gate; it does not revise the failed v1 run or establish provider
+readiness. PR #86 records the run and line-ending-stable v1 scorer fingerprint.
+It is open with backend and frontend checks passing, but is not merged. The v2
+report omits actual token usage and billed cost; its $3.280896 preflight ceiling
+is not actual spend evidence, so verify billing and remaining headroom before
+any further paid call. Draft PR #85 predates this run and contains `Fixes #66`;
+do not merge it as written because the issue must remain open after a failed
+gate.
 
 The full learning lifecycle is **not yet available with the default
 configuration**: all three model-backed workflows remain unavailable and
@@ -62,8 +69,8 @@ only configured $5 budget is organization-level, with no reset configured;
 there is no separate $5 monthly project limit. OpenAI documentation says
 organization limits apply across projects, so other organization projects
 can share that budget. Actual organization usage and available headroom after
-the PR #73 run are unverified; prepaid credit balance does not establish
-spend-limit headroom. The owner additionally confirmed Global project
+the PR #73 and #86 runs are unverified; prepaid credit balance does not
+establish spend-limit headroom. The owner additionally confirmed Global project
 geography, all models enabled in Model Usage, and $5 remaining prepaid balance
 before the run. Both alerts are configured for the expected owner email, but
 alert-specific delivery is unverified. The owner accepts the possibility of
@@ -82,10 +89,10 @@ outcomes and passing CI. Issue #57 is closed by PR #59; its stale
 `factory:ready` label has been removed. The next milestone plans disclosure,
 provider safeguards, synthetic benchmarking, and activation readiness.
 Consent, adapter safeguards, and the owner controls record have merged, but
-the benchmark release gate failed. The v2 scoring and diagnostic follow-ups
-are merged; the next implementation is to wire those scorers into the
-benchmark runner before reconsidering a v2 run. Live provider activation
-remains blocked on that work and operational verification, and deployment
+the v1 benchmark release gate failed. The v2 scoring follow-ups and runner
+integration have merged, and a live v2 screening has been recorded; it is not
+a release gate and does not establish provider readiness. Activation remains
+blocked on benchmark review and operational verification, and deployment
 remains unstarted pending review of hosting limits and any recurring costs.
 
 ## Delivery sequence
@@ -110,16 +117,17 @@ capabilities or planned work outside those milestones.
 
 ## Next work and dependencies
 
-1. **Wire adjudicated v2 scoring into the runner (#82):** Execute the merged v2
-   extraction, retrieval, and answer-evaluation scorers through a separately
-   versioned fake-testable path. Preserve the v1 scorer, fingerprints,
-   thresholds, and failed PR #73 record; do not make a paid provider call.
-2. **Reassess the synthetic benchmark (#66):** Keep #66 open: the v1 release
-   gate failed, and the merged v2 fixtures are not a live benchmark result.
-   After #82, require owner review of v2 criteria, verified actual billing and
-   available spend headroom, and separate explicit authorization before any
-   paid synthetic rerun. Retain the release thresholds and fail-closed
-   behavior unless the owner approves a change.
+1. **Review and record the v2 screening (#66/#86):** The recorded v1 release
+   gate failed. The later v2 screening scored 0/5 extraction, 1/6 retrieval,
+   and 4/6 answer evaluation, but has no release thresholds and is not an
+   activation gate. Keep the v1 result and thresholds unchanged; review and
+   merge PR #86 only through the normal human-reviewed process.
+2. **Keep further paid use blocked:** Verify actual billing and remaining
+   organization-limit headroom after the v2 run. Before any additional live
+   run, require owner review of its criteria and separate explicit
+   authorization. Triage the recorded v2 failure categories without further
+   provider calls; do not infer semantic causes that the sanitized record
+   cannot establish.
 3. **Controlled activation readiness (#67):** Remains blocked until the
    benchmark and all operational criteria have verified evidence. Record
    outstanding prerequisites; deployment, credential provisioning, and
