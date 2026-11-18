@@ -11,6 +11,8 @@ public static class ProviderBenchmarkCommand
     private static readonly string[] KnownOptions =
     [
         "--mode",
+        "--benchmark-version",
+        "--workflow",
         "--input-usd-per-million",
         "--output-usd-per-million",
         "--rates-verified-on",
@@ -123,6 +125,15 @@ public static class ProviderBenchmarkCommand
             new OpenAiKnowledgeProcessor(knowledgeClient, apiKey, knowledgeOptions),
             new OpenAiRetrievalItemGenerator(retrievalClient, apiKey, retrievalOptions),
             new OpenAiAnswerEvaluator(evaluationClient, apiKey, evaluationOptions));
+
+        if (options.GetValueOrDefault("--benchmark-version", "v1") == "v2")
+        {
+            var selection = ParseWorkflowSelection(options.GetValueOrDefault("--workflow", "all"));
+            var v2Report = await runner.RunV2Async(selection, CancellationToken.None);
+            BenchmarkV2ReportWriter.Write(v2Report, Console.Out);
+            return 0;
+        }
+
         var report = await runner.RunAsync(CancellationToken.None);
         BenchmarkReportWriter.Write(report, Console.Out);
         return report.Passed ? 0 : 1;
@@ -151,13 +162,31 @@ public static class ProviderBenchmarkCommand
             }
         }
 
+        var version = options.GetValueOrDefault("--benchmark-version", "v1");
+        var workflow = options.GetValueOrDefault("--workflow", "all").ToLowerInvariant();
         return options.TryGetValue("--mode", out var mode) &&
             mode is "preflight" or "live-synthetic" &&
-            options.ContainsKey("--input-usd-per-million") &&
-            options.ContainsKey("--output-usd-per-million") &&
-            options.ContainsKey("--rates-verified-on") &&
-            options.ContainsKey("--remaining-budget-usd");
+            version is "v1" or "v2" &&
+            workflow is "all" or "extraction" or "retrieval" or "evaluation" &&
+            (version == "v2" || workflow == "all") &&
+            HasRequiredPreflightOptions(options);
     }
+
+    private static BenchmarkWorkflowSelection ParseWorkflowSelection(string workflow) =>
+        workflow.ToLowerInvariant() switch
+        {
+            "all" => BenchmarkWorkflowSelection.All,
+            "extraction" => BenchmarkWorkflowSelection.Extraction,
+            "retrieval" => BenchmarkWorkflowSelection.Retrieval,
+            "evaluation" => BenchmarkWorkflowSelection.Evaluation,
+            _ => throw new ArgumentOutOfRangeException(nameof(workflow))
+        };
+
+    private static bool HasRequiredPreflightOptions(IReadOnlyDictionary<string, string> options) =>
+        options.ContainsKey("--input-usd-per-million") &&
+        options.ContainsKey("--output-usd-per-million") &&
+        options.ContainsKey("--rates-verified-on") &&
+        options.ContainsKey("--remaining-budget-usd");
 
     private static bool TryReadDecimal(
         IReadOnlyDictionary<string, string> options,

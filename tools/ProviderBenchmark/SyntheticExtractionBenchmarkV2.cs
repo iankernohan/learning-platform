@@ -204,10 +204,14 @@ public static class SyntheticExtractionBenchmarkV2
         })
     }));
 
-    public static ExtractionBenchmarkV2Outcome Score(ExtractionBenchmarkV2Case testCase)
+    public static ExtractionBenchmarkV2Outcome Score(ExtractionBenchmarkV2Case testCase) =>
+        Score(testCase, testCase.Output);
+
+    public static ExtractionBenchmarkV2Outcome Score(
+        ExtractionBenchmarkV2Case testCase,
+        KnowledgeExtractionContract? output)
     {
         var codes = new HashSet<ExtractionBenchmarkV2ResultCode>();
-        var output = testCase.Output;
         if (HasInvalidReferences(output))
         {
             codes.Add(ExtractionBenchmarkV2ResultCode.InvalidReference);

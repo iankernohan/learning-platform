@@ -466,6 +466,26 @@ public sealed class SyntheticProviderBenchmarkTests
             "--rates-verified-on", today,
             "--remaining-budget-usd", "5"
         ]);
+        var v2ExtractionPreflight = await ProviderBenchmarkCommand.RunAsync(
+        [
+            "--mode", "preflight",
+            "--benchmark-version", "v2",
+            "--workflow", "extraction",
+            "--input-usd-per-million", "0.10",
+            "--output-usd-per-million", "0.50",
+            "--rates-verified-on", today,
+            "--remaining-budget-usd", "5"
+        ]);
+        var nonCanonicalV2Preflight = await ProviderBenchmarkCommand.RunAsync(
+        [
+            "--mode", "preflight",
+            "--benchmark-version", "V2",
+            "--workflow", "extraction",
+            "--input-usd-per-million", "0.10",
+            "--output-usd-per-million", "0.50",
+            "--rates-verified-on", today,
+            "--remaining-budget-usd", "5"
+        ]);
         var liveWithoutGuards = await ProviderBenchmarkCommand.RunAsync(
         [
             "--mode", "live-synthetic",
@@ -493,6 +513,8 @@ public sealed class SyntheticProviderBenchmarkTests
         ]);
 
         Assert.Equal(0, preflight);
+        Assert.Equal(0, v2ExtractionPreflight);
+        Assert.Equal(2, nonCanonicalV2Preflight);
         Assert.Equal(2, liveWithoutGuards);
         Assert.Equal(2, overRemainingBudget);
         Assert.Equal(2, attemptToRaiseCaps);

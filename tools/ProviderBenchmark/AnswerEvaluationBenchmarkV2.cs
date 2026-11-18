@@ -26,6 +26,9 @@ public sealed record EvaluationBenchmarkV2Outcome(
 
 public static class AnswerEvaluationBenchmarkV2
 {
+    public const string DatasetVersion = "synthetic-answer-evaluation-v2";
+    public const string RubricVersion = "adjudicated-answer-evaluation-rubric-v2";
+
     private const string Source = "Packet A contains 8 seeds. Packet B contains 5 seeds.";
     private const string ReferenceAnswer = "There are 13 seeds in total because 8 plus 5 equals 13.";
     private const string Rubric =

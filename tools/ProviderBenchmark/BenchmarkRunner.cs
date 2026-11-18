@@ -152,6 +152,151 @@ public sealed class BenchmarkRunner(
         return BenchmarkScoring.EvaluateReleaseGate(outcomes);
     }
 
+    public async Task<BenchmarkV2Report> RunV2Async(
+        BenchmarkWorkflowSelection selection = BenchmarkWorkflowSelection.All,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Enum.IsDefined(selection))
+        {
+            throw new ArgumentOutOfRangeException(nameof(selection));
+        }
+
+        var outcomes = new List<BenchmarkV2CaseOutcome>();
+        if (selection is BenchmarkWorkflowSelection.All or BenchmarkWorkflowSelection.Extraction)
+        {
+            for (var index = 0; index < SyntheticExtractionBenchmarkV2.Cases.Count; index++)
+            {
+                var testCase = SyntheticExtractionBenchmarkV2.Cases[index];
+                cancellationToken.ThrowIfCancellationRequested();
+                outcomes.Add(await ExecuteV2CaseAsync(
+                    testCase.Id,
+                    "extraction",
+                    token => knowledgeProcessor.ExtractAsync(
+                        new KnowledgeExtractionRequest(
+                            Guid.Parse($"00000000-0000-0000-0000-{3000 + index:D12}"),
+                            testCase.Source,
+                            null,
+                            null),
+                        token),
+                    output => SyntheticExtractionBenchmarkV2.Score(testCase, output).ResultCodes
+                            .Select(BenchmarkV2Scoring.MapExtractionResult)
+                        .ToArray(),
+                    exception => exception is KnowledgeExtractionValidationException
+                        ? BenchmarkV2ResultCode.ContractValidationFailure
+                        : null,
+                    knowledgeProcessor,
+                    cancellationToken));
+            }
+        }
+
+        if (selection is BenchmarkWorkflowSelection.All or BenchmarkWorkflowSelection.Retrieval)
+        {
+            foreach (var testCase in RetrievalGenerationBenchmarkV2.Cases)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                outcomes.Add(await ExecuteV2CaseAsync(
+                    testCase.Id,
+                    "retrieval",
+                    token => retrievalItemGenerator.GenerateAsync(testCase.Request, token),
+                    output => RetrievalGenerationBenchmarkV2.Score(testCase, output).ResultCodes
+                        .Select(BenchmarkV2Scoring.MapRetrievalResult)
+                        .ToArray(),
+                    exception => exception is RetrievalItemGenerationValidationException
+                        ? BenchmarkV2ResultCode.ApplicationContractFailure
+                        : null,
+                    retrievalItemGenerator,
+                    cancellationToken));
+            }
+        }
+
+        if (selection is BenchmarkWorkflowSelection.All or BenchmarkWorkflowSelection.Evaluation)
+        {
+            foreach (var testCase in AnswerEvaluationBenchmarkV2.Cases)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                outcomes.Add(await ExecuteV2CaseAsync(
+                    testCase.Id,
+                    "evaluation",
+                    token => answerEvaluator.EvaluateAsync(testCase.Input, token),
+                    output => AnswerEvaluationBenchmarkV2.Score(testCase, output).Failures
+                        .Select(BenchmarkV2Scoring.MapEvaluationResult)
+                        .ToArray(),
+                    exception => exception is InvalidAnswerEvaluationException invalid
+                        ? invalid.Failure == AnswerEvaluationValidationFailure.UnsupportedFactualClaim
+                            ? BenchmarkV2ResultCode.UnsupportedFactualClaim
+                            : BenchmarkV2ResultCode.ContractValidationFailure
+                        : null,
+                    answerEvaluator,
+                    cancellationToken));
+            }
+        }
+
+        var workflowResults = outcomes
+            .GroupBy(outcome => outcome.Workflow, StringComparer.Ordinal)
+            .Select(group => new BenchmarkV2WorkflowResult(
+                group.Key,
+                group.Count(),
+                group.Count(outcome => outcome.Passed)))
+            .ToArray();
+        return new BenchmarkV2Report(
+            outcomes,
+            workflowResults,
+            BenchmarkV2RunManifestFactory.Create(outcomes));
+    }
+
+    private static async Task<BenchmarkV2CaseOutcome> ExecuteV2CaseAsync<TOutput>(
+        string caseId,
+        string workflow,
+        Func<CancellationToken, Task<TOutput>> execute,
+        Func<TOutput, IReadOnlyList<BenchmarkV2ResultCode>> score,
+        Func<Exception, BenchmarkV2ResultCode?> validationFailure,
+        object provider,
+        CancellationToken cancellationToken)
+    {
+        TOutput output;
+        try
+        {
+            output = await execute(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            var failure = validationFailure(exception) ?? BenchmarkV2ResultCode.ProviderFailure;
+            return CreateV2Outcome(caseId, workflow, [failure], provider);
+        }
+
+        try
+        {
+            return CreateV2Outcome(caseId, workflow, score(output), provider);
+        }
+        catch
+        {
+            return CreateV2Outcome(
+                caseId,
+                workflow,
+                [BenchmarkV2ResultCode.ScoringFailure],
+                provider);
+        }
+    }
+
+    private static BenchmarkV2CaseOutcome CreateV2Outcome(
+        string caseId,
+        string workflow,
+        IReadOnlyList<BenchmarkV2ResultCode> resultCodes,
+        object provider)
+    {
+        return BenchmarkV2Scoring.CreateCaseOutcome(
+            caseId,
+            workflow,
+            resultCodes,
+            provider is IProviderCallDiagnostics diagnostics
+                ? Math.Clamp(diagnostics.LastAttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase)
+                : 0);
+    }
+
     private static BenchmarkCaseOutcome Failed(
         string caseId,
         string workflow,

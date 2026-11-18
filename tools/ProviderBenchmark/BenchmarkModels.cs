@@ -151,3 +151,77 @@ public sealed record CostPreflightResult(
     int MaximumAttempts,
     int MaximumInputTokensPerAttempt,
     int MaximumOutputTokensPerAttempt);
+
+public enum BenchmarkWorkflowSelection
+{
+    All,
+    Extraction,
+    Retrieval,
+    Evaluation
+}
+
+public enum BenchmarkV2OutcomeCategory
+{
+    ValidationFailure,
+    AdjudicationOutcome,
+    ScoringFailure,
+    ProviderFailure
+}
+
+public enum BenchmarkV2ResultCode
+{
+    ContractValidationFailure,
+    InvalidEvidence,
+    InvalidReference,
+    MissingRequiredConcept,
+    MissingRequiredRelationship,
+    UnsupportedFactualContent,
+    UnadjudicatedClaim,
+    ApplicationContractFailure,
+    NoGoSelection,
+    RedundantSelection,
+    ValidButNotKeyedSelection,
+    MissingConceptCoverage,
+    UnsupportedFactualClaim,
+    RubricDisagreement,
+    ScoringFailure,
+    ProviderFailure
+}
+
+public sealed record BenchmarkV2CaseOutcome(
+    string CaseId,
+    string Workflow,
+    bool Passed,
+    IReadOnlyList<BenchmarkV2ResultCode> ResultCodes,
+    IReadOnlyList<BenchmarkV2OutcomeCategory> Categories,
+    int AttemptCount);
+
+public sealed record BenchmarkV2WorkflowResult(
+    string Workflow,
+    int Cases,
+    int Passed);
+
+public sealed record BenchmarkV2WorkflowManifest(
+    string Workflow,
+    string DatasetVersion,
+    string RubricVersion,
+    string DatasetHash,
+    string RubricHash,
+    string ScorerHash,
+    string PromptVersion,
+    string SchemaVersion,
+    int CaseCount,
+    int PassedCases,
+    int AttemptCount);
+
+public sealed record BenchmarkV2RunManifest(
+    string ManifestVersion,
+    string HashAlgorithm,
+    int CaseCount,
+    int AttemptCount,
+    IReadOnlyList<BenchmarkV2WorkflowManifest> Workflows);
+
+public sealed record BenchmarkV2Report(
+    IReadOnlyList<BenchmarkV2CaseOutcome> Cases,
+    IReadOnlyList<BenchmarkV2WorkflowResult> Workflows,
+    BenchmarkV2RunManifest Manifest);
