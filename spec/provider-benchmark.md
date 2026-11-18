@@ -57,6 +57,43 @@ feedback excerpt must be verbatim approved-material text; deterministic
 formatting supplies concise feedback around those excerpts and labels an
 answer quote explicitly as something the learner said.
 
+## Retrieval-generation selection-utility benchmark v2
+
+`tools/ProviderBenchmark/RetrievalGenerationBenchmarkV2.cs` defines a separate
+six-case adjudication rubric (`synthetic-retrieval-v2`,
+`retrieval-selection-utility-v2`). It does not change the v1 case corpus, key,
+scorer, historical results, or their fingerprints, and it is not part of the
+live runner. No v2 provider call or live run was made.
+
+The acceptable selections and explicit no-go/coverage rules are:
+
+| Case | Supported alternatives | Required coverage and no-go rules |
+| --- | --- | --- |
+| `case-v2-retrieval-01` | Recall or explanation of binary encoding | Cover binary encoding. Recall and explanation together are adjudicated redundant; application is a no-go because no application-specific evidence is approved. |
+| `case-v2-retrieval-02` | Explanation or application of evaporation | Cover evaporation. Recall is an explicit no-go for this case's explanation/application focus, though it is valid under the application contract. |
+| `case-v2-retrieval-03` | Application or recall of mutex | Cover mutex. Explanation is valid under the application contract but is reported as valid-but-not-keyed, not as a contract failure. |
+| `case-v2-retrieval-04` | The approved `Uses` link from checksum to binary encoding, or recall of each concept | Cover both concepts. A connection selection without its approved relationship reference is an application-contract failure. |
+| `case-v2-retrieval-05` | The approved `Uses` link from temperature control to feedback loop, or recall of each concept | Cover both concepts. |
+| `case-v2-retrieval-06` | The approved `RelatedTo` link from mutex to shared resource, or recall of each concept | Cover both concepts. |
+
+Coverage is concept presence, not a required item count. One approved connection
+can cover both linked concepts; two distinct single-concept items can also cover
+them. The product's approximately 1–3 items per meaningful concept is guidance,
+not a quota in this rubric. The scorer allows the explicitly keyed selections,
+rejects case-specific redundancy and explicit no-go choices, and reports any
+other valid selection outside the accepted set as `ValidButNotKeyedSelection`
+for adjudication rather than misclassifying it as invalid application output.
+Invalid exercise types, concept IDs, relationship IDs/endpoints, or
+generated-item constraints remain `ApplicationContractFailure` under the
+unchanged application validator.
+
+This benchmark measures the utility of selected exercise types, linked
+concepts, and approved relationships only. The application still constructs
+the prompt, reference answer, and evaluation rubric. These cases do not assess
+the generated question wording, answer quality, or educational effectiveness,
+and matching an enum alone is not evidence of usefulness. Any v2 live run still
+requires separately reviewed criteria and owner authorization.
+
 ## Answer-evaluation contract benchmark v2
 
 The v2 adjudication fixture set in
