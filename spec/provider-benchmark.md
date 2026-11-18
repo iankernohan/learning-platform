@@ -70,9 +70,9 @@ understanding, relevance, and misconception presence independently:
 | --- | --- | --- |
 | `case-v2-43fa8bd1` | Correct; complete; understanding demonstrated; relevant; no misconception | Gives the correct total and shows the addition. |
 | `case-v2-9c2a15e7` | Partially correct; partial; partial understanding; relevant; no misconception | Repeats both quantities but omits the requested total. |
-| `case-v2-1bf470c6` | Incorrect; incomplete; misunderstood; relevant; no misconception | Attempts the total but gives an unsupported value without an explicit explanation of the error. |
+| `case-v2-1bf470c6` | Incorrect; incomplete; understanding not demonstrated; relevant; no misconception | Attempts the total but gives an unsupported value without stating reasoning, so misunderstanding is not established. |
 | `case-v2-d6028a39` | Incorrect; incomplete; misunderstood; relevant; misconception | Explicitly subtracts the quantities instead of finding their total. |
-| `case-v2-a7135e04` | Correct; partial; misunderstood; relevant; misconception | The final total is correct, but the stated subtraction is faulty reasoning. |
+| `case-v2-a7135e04` | Correct; complete; misunderstood; relevant; misconception | Gives the rubric-required total, but the stated subtraction is faulty reasoning. |
 | `case-v2-65c09b2f` | Correct; complete; understanding not demonstrated; relevant; no misconception | A terse answer fully answers the quantity question; no explanation was requested. |
 
 These are deterministic fake-provider contract fixtures and are not a live

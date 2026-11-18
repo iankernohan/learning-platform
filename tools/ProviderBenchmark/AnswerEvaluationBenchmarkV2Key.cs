@@ -24,10 +24,10 @@ public static class AnswerEvaluationBenchmarkV2Key
             ["case-v2-1bf470c6"] = new(
                 AnswerCorrectness.Incorrect,
                 AnswerCompleteness.Incomplete,
-                ConceptualUnderstanding.Misunderstood,
+                ConceptualUnderstanding.NotDemonstrated,
                 AnswerRelevance.Relevant,
                 false,
-                "The response attempts the requested total but gives a value unsupported by the quantities."),
+                "The response attempts the requested total but gives a value unsupported by the quantities; with no reasoning stated, misunderstanding is not established."),
             ["case-v2-d6028a39"] = new(
                 AnswerCorrectness.Incorrect,
                 AnswerCompleteness.Incomplete,
@@ -37,11 +37,11 @@ public static class AnswerEvaluationBenchmarkV2Key
                 "The answer explicitly subtracts the quantities instead of finding their total."),
             ["case-v2-a7135e04"] = new(
                 AnswerCorrectness.Correct,
-                AnswerCompleteness.Partial,
+                AnswerCompleteness.Complete,
                 ConceptualUnderstanding.Misunderstood,
                 AnswerRelevance.Relevant,
                 true,
-                "The final total is correct, but the stated subtraction is faulty reasoning and must be identified separately."),
+                "The response gives the rubric-required total, so it is complete; its explicitly stated subtraction is faulty reasoning and must be identified separately."),
             ["case-v2-65c09b2f"] = new(
                 AnswerCorrectness.Correct,
                 AnswerCompleteness.Complete,

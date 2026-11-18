@@ -16,8 +16,14 @@ public sealed record A2uiReviewPresentation(
     string? Feedback,
     IReadOnlyList<string> EvidenceUsed,
     IReadOnlyList<string> Omissions,
-    IReadOnlyList<string> Misconceptions,
-    string? SuggestedRating);
+    IReadOnlyList<A2uiReviewMisconception> Misconceptions,
+    string? SuggestedRating,
+    string? Correctness,
+    string? Completeness,
+    string? ConceptualUnderstanding,
+    string? Relevance);
+
+public sealed record A2uiReviewMisconception(string Description, string? LearnerAnswerQuote);
 
 public static class A2uiReviewPresentationBuilder
 {
@@ -85,8 +91,21 @@ public static class A2uiReviewPresentationBuilder
                     columnChildren.Add("evidenceUsed");
                 }
 
+                if (presentation.Correctness is not null &&
+                    presentation.Completeness is not null &&
+                    presentation.ConceptualUnderstanding is not null &&
+                    presentation.Relevance is not null)
+                {
+                    AddText(
+                        "evaluationDimensions",
+                        $"Correctness: {presentation.Correctness} · Completeness: {presentation.Completeness} · " +
+                        $"Conceptual understanding: {presentation.ConceptualUnderstanding} · " +
+                        $"Relevance: {presentation.Relevance}");
+                    columnChildren.Add("evaluationDimensions");
+                }
+
                 AddFindings("omission", "Omission: ", presentation.Omissions);
-                AddFindings("misconception", "Misconception: ", presentation.Misconceptions);
+                AddMisconceptions(presentation.Misconceptions);
             }
 
             if (presentation.Feedback is null || awaitingFollowUp)
@@ -111,7 +130,7 @@ public static class A2uiReviewPresentationBuilder
             }
             else
             {
-                AddText("suggestedRating", $"Suggested rating: {presentation.SuggestedRating}");
+                AddText("suggestedRating", $"Suggested recall rating (advisory): {presentation.SuggestedRating}");
                 columnChildren.Add("suggestedRating");
                 components.Add(new JsonObject
                 {
@@ -177,6 +196,24 @@ public static class A2uiReviewPresentationBuilder
                 var id = $"{idPrefix}{index}";
                 AddText(id, label + findings[index]);
                 columnChildren.Add(id);
+            }
+        }
+
+        void AddMisconceptions(IReadOnlyList<A2uiReviewMisconception> findings)
+        {
+            for (var index = 0; index < findings.Count; index++)
+            {
+                var finding = findings[index];
+                if (finding.LearnerAnswerQuote is not null)
+                {
+                    var quoteId = $"misconceptionQuote{index}";
+                    AddText(quoteId, $"You wrote: “{finding.LearnerAnswerQuote}”.");
+                    columnChildren.Add(quoteId);
+                }
+
+                var findingId = $"misconception{index}";
+                AddText(findingId, $"Approved-material correction: {finding.Description}");
+                columnChildren.Add(findingId);
             }
         }
 

@@ -44,6 +44,20 @@ public sealed class AnswerEvaluationBenchmarkV2Tests
     }
 
     [Fact]
+    public void AdjudicationKeepsCorrectnessCompletenessAndReasoningDistinct()
+    {
+        var noReasoning = AnswerEvaluationBenchmarkV2.ForCase("case-v2-1bf470c6");
+        var correctTotalWithFaultyReasoning = AnswerEvaluationBenchmarkV2.ForCase("case-v2-a7135e04");
+
+        Assert.Equal(AnswerCorrectness.Incorrect, noReasoning.Correctness);
+        Assert.Equal(ConceptualUnderstanding.NotDemonstrated, noReasoning.ConceptualUnderstanding);
+        Assert.Equal(AnswerCorrectness.Correct, correctTotalWithFaultyReasoning.Correctness);
+        Assert.Equal(AnswerCompleteness.Complete, correctTotalWithFaultyReasoning.Completeness);
+        Assert.Equal(ConceptualUnderstanding.Misunderstood, correctTotalWithFaultyReasoning.ConceptualUnderstanding);
+        Assert.True(correctTotalWithFaultyReasoning.HasMisconception);
+    }
+
+    [Fact]
     public void V2ScoringSeparatesContractFailuresUnsupportedClaimsAndRubricDisagreement()
     {
         var testCase = AnswerEvaluationBenchmarkV2.Cases[0];

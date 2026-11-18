@@ -211,8 +211,14 @@ public static class ReviewSessionEndpoints
             evaluation?.Feedback,
             evaluation?.EvidenceUsed ?? [],
             evaluation?.Omissions.Select(finding => finding.Description).ToArray() ?? [],
-            evaluation?.Misconceptions.Select(finding => finding.Description).ToArray() ?? [],
-            evaluation?.SuggestedRating);
+            evaluation?.Misconceptions
+                .Select(finding => new A2uiReviewMisconception(finding.Description, finding.LearnerAnswerQuote))
+                .ToArray() ?? [],
+            evaluation?.SuggestedRating.ToString(),
+            evaluation?.Correctness.ToString(),
+            evaluation?.Completeness?.ToString(),
+            evaluation?.ConceptualUnderstanding?.ToString(),
+            evaluation?.Relevance?.ToString());
         return response with
         {
             A2ui = [A2uiReviewPresentationBuilder.Build(presentation)]
