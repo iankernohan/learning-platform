@@ -318,19 +318,20 @@ v1 result above.
 - Run date: **2026-11-18 UTC**.
 - Provider/model: **OpenAI GPT-6 Luna (`gpt-6-luna`)**. A metadata-only model
   lookup verified access; the v2 report did not emit a dated model snapshot.
-- Authorization and safeguards: the owner accepted the v2 criteria, attested
-  sufficient headroom under the existing $5 organization-level limit, approved
+- Authorization and safeguards: the owner accepted the v2 criteria, approved
   the safeguards, and explicitly authorized this synthetic run. No billing
   settings were changed. The repository's documented enforcement-lag risk
-  remains applicable.
+  remains applicable. The pre-run remaining headroom under the existing
+  $5 organization-level limit is not verified by this record; the issue's
+  headroom acceptance criterion remains unmet.
 - Input: the 17 fixed synthetic v2 cases only. No user content was used.
 - Current standard rates checked on the official OpenAI pricing page:
   **$0.10/M input and $0.50/M output**.
-- Preflight: **allowed**. It used the owner-reported prior-run cost of $0.0003
-  to pass $4.9997 as remaining budget. The conservative preflight ceiling
-  was **$3.280896** for up to 120 attempts; the CLI displayed the remaining
-  amount rounded to $5.00. The preflight does not independently inspect account
-  billing.
+- Preflight: **allowed**. At the time, it used the owner-reported prior-run
+  cost of $0.0003 to pass $4.9997 as remaining budget. The conservative
+  preflight ceiling was **$3.280896** for up to 120 attempts; the CLI displayed
+  the remaining amount rounded to $5.00. The preflight does not independently
+  inspect account billing.
 - Sanitized command:
 
   ```powershell
@@ -371,15 +372,19 @@ v1 result above.
   scorer SHA-256
   `a3b6b1c66aa484f21f23f7897a02ec7c3067c4b43c46ca7e34ab941dfaf59edd`.
 
-Usage and cost limitation: the v2 report emitted attempt counts, but not actual
-provider token usage or billed cost. The prior v1 run's owner-reported $0.0003
-is not this v2 run's billed cost. Therefore actual v2 usage and cost are
-**unknown from the run record**; verify them in provider billing records before
-any further paid use. The $3.280896 figure is only the conservative preflight
-ceiling, not actual spend evidence. Do not rerun or retry failed cases to
-change these results. The historical v1 release failure remains unchanged;
-this v2 screening does not authorize provider activation, real user-content
-processing, deployment, or a spending-limit change.
+Owner-confirmed actual usage and spend across the two live runs: **46,710
+tokens** total (**22,601 input**, **24,109 output**) and **$0.016** total spend,
+approximately **$0.01** for the first run and **$0.006** for this second (v2)
+run. The confirmed token total is aggregated across both runs; a per-run token
+breakdown is not available here. These actual figures supersede the earlier
+unknown-cost status and show that the preflight's $0.0003 prior-run cost input
+did not represent the later-confirmed first-run spend. They do not establish
+what remaining organization-limit headroom was available before the v2 run.
+The $3.280896 figure remains only a conservative preflight ceiling, not actual
+spend evidence. Do not rerun or retry failed cases to change these results.
+The historical v1 release failure remains unchanged; this v2 screening does
+not authorize provider activation, real user-content processing, deployment,
+or a spending-limit change.
 
 ## Versioned diagnostics and comparison manifest
 
