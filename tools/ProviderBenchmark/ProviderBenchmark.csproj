@@ -9,7 +9,6 @@
 
   <ItemGroup>
     <EmbeddedResource Include="BenchmarkScoring.cs" LogicalName="ProviderBenchmark.BenchmarkScoring.cs" />
-    <EmbeddedResource Include="AnswerEvaluationBenchmarkV2.cs" LogicalName="ProviderBenchmark.AnswerEvaluationBenchmarkV2.cs" />
   </ItemGroup>
 
   <ItemGroup>

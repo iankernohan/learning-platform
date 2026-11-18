@@ -253,8 +253,10 @@ when the provider returned those fields and the values pass bounded format
 checks. A missing usage/cost field remains absent; the preflight estimate is
 not billed-cost evidence.
 
-Each run manifest fingerprints the exact synthetic dataset, separate rubric
-and answer key, and scorer implementation using SHA-256. It also records
+Each run manifest fingerprints only the exact v1 dataset and cases executed
+by `BenchmarkRunner`, their separate v1 rubric and answer key, and the active
+v1 scorer implementation using SHA-256. The six adjudication v2 fixtures are
+not part of this run and therefore do not affect these fingerprints. It also records
 workflow prompt/schema versions, configured model identifiers, response model
 snapshots when returned, case/attempt counts, normalized status, thresholds,
 and fixed execution/cost safeguards. The old v1 run record above is immutable:

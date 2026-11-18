@@ -111,6 +111,15 @@ public sealed class SyntheticProviderBenchmarkTests
         Assert.Matches("^[0-9a-f]{64}$", root.GetProperty("datasetHash").GetString());
         Assert.Matches("^[0-9a-f]{64}$", root.GetProperty("rubricHash").GetString());
         Assert.Matches("^[0-9a-f]{64}$", root.GetProperty("scorerHash").GetString());
+        Assert.Equal(
+            "c9636611a38fae050ba73bf19cb4f9e9d77c9bcc308e7f86e4600487c69afdff",
+            root.GetProperty("datasetHash").GetString());
+        Assert.Equal(
+            "ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af",
+            root.GetProperty("rubricHash").GetString());
+        Assert.Equal(
+            "ad1e6c4827957cfe1b87dca84def08f6bf7e3e225d3f2e2946bdc8acb575e437",
+            root.GetProperty("scorerHash").GetString());
         var extraction = root.GetProperty("workflows")[0];
         Assert.Equal("knowledge-extraction-v1", extraction.GetProperty("promptVersion").GetString());
         Assert.Equal("1.0", extraction.GetProperty("schemaVersion").GetString());

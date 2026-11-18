@@ -13,7 +13,6 @@ namespace ProviderBenchmark;
 public static class BenchmarkRunManifestFactory
 {
     private const string ScorerResource = "ProviderBenchmark.BenchmarkScoring.cs";
-    private const string V2ScorerResource = "ProviderBenchmark.AnswerEvaluationBenchmarkV2.cs";
 
     public static BenchmarkRunManifest Create(BenchmarkReport report)
     {
@@ -100,8 +99,7 @@ public static class BenchmarkRunManifestFactory
     {
         extraction = SyntheticBenchmarkCases.Extraction,
         retrieval = SyntheticBenchmarkCases.Retrieval,
-        evaluation = SyntheticBenchmarkCases.Evaluation,
-        evaluationV2 = AnswerEvaluationBenchmarkV2.Cases
+        evaluation = SyntheticBenchmarkCases.Evaluation
     };
 
     private static object GetRubricMaterial() => new
@@ -111,23 +109,18 @@ public static class BenchmarkRunManifestFactory
         retrieval = SyntheticBenchmarkCases.Retrieval.Select(testCase =>
             new { testCase.Id, Expected = SyntheticBenchmarkAnswerKey.ForRetrieval(testCase.Id) }),
         evaluation = SyntheticBenchmarkCases.Evaluation.Select(testCase =>
-            new { testCase.Id, Expected = SyntheticBenchmarkAnswerKey.ForEvaluation(testCase.Id) }),
-        evaluationV2 = AnswerEvaluationBenchmarkV2.Cases.Select(testCase =>
-            new { testCase.Id, Expected = AnswerEvaluationBenchmarkV2.ForCase(testCase.Id) })
+            new { testCase.Id, Expected = SyntheticBenchmarkAnswerKey.ForEvaluation(testCase.Id) })
     };
 
     private static byte[] ScorerMaterial()
     {
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
-        foreach (var resourceName in new[] { ScorerResource, V2ScorerResource })
-        {
-            using var stream = typeof(BenchmarkRunManifestFactory).Assembly
-                .GetManifestResourceStream(resourceName)
-                ?? throw new InvalidOperationException("Benchmark scorer fingerprint resource is unavailable.");
-            writer.Write(resourceName);
-            writer.Write(SHA256.HashData(stream));
-        }
+        using var stream = typeof(BenchmarkRunManifestFactory).Assembly
+            .GetManifestResourceStream(ScorerResource)
+            ?? throw new InvalidOperationException("Benchmark scorer fingerprint resource is unavailable.");
+        writer.Write(ScorerResource);
+        writer.Write(SHA256.HashData(stream));
 
         writer.Flush();
         return buffer.ToArray();
