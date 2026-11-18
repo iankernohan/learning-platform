@@ -97,7 +97,7 @@ public sealed class DashboardApiTests
             await AddLogAsync(db, "owner", dueToday.Item.Id, now.AddMinutes(-2), "Again", "Incorrect");
             await AddLogAsync(db, "owner", future.Item.Id, now.AddMinutes(-3), "Good", "PartiallyCorrect");
             await AddLogAsync(db, "owner", future.Item.Id, weekStart.AddDays(-7).AddHours(1), "Hard", "Correct");
-            await AddLogAsync(db, "owner", future.Item.Id, weekStart.AddDays(-28).AddSeconds(-1), "Again", "Correct");
+            await AddLogAsync(db, "owner", future.Item.Id, weekStart.AddDays(-22).AddHours(1), "Again", "Correct");
             await AddLogAsync(db, "other", otherItem.Item.Id, now.AddMinutes(-1), "Again", "Correct");
             await AddLogAsync(db, "other", otherItem.Item.Id, now.AddMinutes(-2), "Again", "Correct");
         }
