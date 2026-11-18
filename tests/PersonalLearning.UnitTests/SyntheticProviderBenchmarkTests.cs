@@ -270,14 +270,13 @@ public sealed class SyntheticProviderBenchmarkTests
     }
 
     [Fact]
-    public void CostPreflightUsesTheCappedWorstCaseAndCurrentSpend()
+    public void CostPreflightUsesTheCappedWorstCaseAndRemainingHeadroom()
     {
         var today = new DateOnly(2026, 11, 17);
         var result = BenchmarkCostPreflight.Evaluate(
             0.10m,
             0.50m,
             today,
-            0m,
             5m,
             today);
 
@@ -296,7 +295,6 @@ public sealed class SyntheticProviderBenchmarkTests
             0.50m,
             today,
             2m,
-            2m,
             today);
         Assert.False(overRemainingBudget.Allowed);
     }
@@ -309,15 +307,13 @@ public sealed class SyntheticProviderBenchmarkTests
             0.10m,
             0.50m,
             today.AddDays(-1),
-            0m,
             5m,
             today);
         var overCeiling = BenchmarkCostPreflight.Evaluate(
             0.10m,
             0.50m,
             today,
-            0.25m,
-            5m,
+            5.01m,
             today);
 
         Assert.False(staleRates.Allowed);
@@ -334,7 +330,6 @@ public sealed class SyntheticProviderBenchmarkTests
             "--input-usd-per-million", "0.10",
             "--output-usd-per-million", "0.50",
             "--rates-verified-on", today,
-            "--monthly-spend-usd", "0",
             "--remaining-budget-usd", "5"
         ]);
         var liveWithoutGuards = await ProviderBenchmarkCommand.RunAsync(
@@ -343,7 +338,6 @@ public sealed class SyntheticProviderBenchmarkTests
             "--input-usd-per-million", "0.10",
             "--output-usd-per-million", "0.50",
             "--rates-verified-on", today,
-            "--monthly-spend-usd", "0",
             "--remaining-budget-usd", "5"
         ]);
         var overRemainingBudget = await ProviderBenchmarkCommand.RunAsync(
@@ -352,7 +346,6 @@ public sealed class SyntheticProviderBenchmarkTests
             "--input-usd-per-million", "0.10",
             "--output-usd-per-million", "0.50",
             "--rates-verified-on", today,
-            "--monthly-spend-usd", "2",
             "--remaining-budget-usd", "2"
         ]);
         var attemptToRaiseCaps = await ProviderBenchmarkCommand.RunAsync(
@@ -361,7 +354,6 @@ public sealed class SyntheticProviderBenchmarkTests
             "--input-usd-per-million", "0.10",
             "--output-usd-per-million", "0.50",
             "--rates-verified-on", today,
-            "--monthly-spend-usd", "0",
             "--remaining-budget-usd", "5",
             "--max-retries", "5"
         ]);
@@ -370,6 +362,22 @@ public sealed class SyntheticProviderBenchmarkTests
         Assert.Equal(2, liveWithoutGuards);
         Assert.Equal(2, overRemainingBudget);
         Assert.Equal(2, attemptToRaiseCaps);
+    }
+
+    [Fact]
+    public async Task NonResettingOrganizationPreflightNeedsOnlyVerifiedRemainingHeadroom()
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+        var result = await ProviderBenchmarkCommand.RunAsync(
+        [
+            "--mode", "preflight",
+            "--input-usd-per-million", "0.10",
+            "--output-usd-per-million", "0.50",
+            "--rates-verified-on", today,
+            "--remaining-budget-usd", "5"
+        ]);
+
+        Assert.Equal(0, result);
     }
 
     private static BenchmarkCaseOutcome[] MakeOutcomes(

@@ -75,7 +75,6 @@ public sealed record CostPreflightResult(
     decimal EstimatedMaximumCostUsd,
     decimal InputUsdPerMillion,
     decimal OutputUsdPerMillion,
-    decimal MonthlySpendUsd,
     decimal RemainingBudgetUsd,
     int LogicalCalls,
     int MaximumAttempts,

@@ -1,7 +1,7 @@
 # Synthetic provider benchmark
 
-**Status:** Fixed synthetic corpus and blind scoring rules; no live benchmark
-has been run. The ordinary test suite uses fake HTTP responses only.
+**Status:** One live synthetic benchmark was run on 2026-11-18 UTC; the release
+gate failed. The ordinary test suite uses fake HTTP responses only.
 
 ## Scope and safeguards
 
@@ -28,11 +28,11 @@ The corpus and answer key are fixed in
 no workflow or correctness labels and are never sent to the model. The answer
 key and scoring rules must be reviewed before any live output is examined.
 
-| Workflow | Cases | Case-level pass rule |
-| --- | ---: | --- |
-| Extraction | 10 | The validated extraction contains exactly the keyed concepts, normalized names and definitions, exact keyed source evidence, and keyed relationships. Missing keyed content is a case miss; any unsupported extra fact is zero tolerance. |
-| Retrieval generation | 10 | The locally validated items match the keyed exercise types, linked concept names, and relationship selection. |
-| Answer evaluation | 20 | The validated correctness enum matches the fixed answer key. There are four each of correct, partially correct, incorrect, plausible-misconception, and correct-but-poorly-explained answers. A terse but correct answer remains `Correct`; correctness is distinct from recall effort. |
+| Workflow             | Cases | Case-level pass rule                                                                                                                                                                                                                                                                    |
+| -------------------- | ----: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Extraction           |    10 | The validated extraction contains exactly the keyed concepts, normalized names and definitions, exact keyed source evidence, and keyed relationships. Missing keyed content is a case miss; any unsupported extra fact is zero tolerance.                                               |
+| Retrieval generation |    10 | The locally validated items match the keyed exercise types, linked concept names, and relationship selection.                                                                                                                                                                           |
+| Answer evaluation    |    20 | The validated correctness enum matches the fixed answer key. There are four each of correct, partially correct, incorrect, plausible-misconception, and correct-but-poorly-explained answers. A terse but correct answer remains `Correct`; correctness is distinct from recall effort. |
 
 Scoring normalizes case and whitespace, but otherwise uses exact keyed text
 and selections. This deliberately makes the rule deterministic rather than
@@ -92,13 +92,13 @@ estimate is:
 
 The prices can change. Before a live run, independently check the current
 model-specific provider rates and enter those rates with a verification date
-matching the current UTC date. The tool rejects stale rates. Supply current
-provider-month usage excluding the benchmark and the account's remaining
-budget. The remaining amount cannot exceed `$5 - monthly usage`; execution
-stops if the worst-case estimate exceeds remaining budget. The approved $5
-monthly ceiling includes benchmark use; do not increase it or assume credits.
-Application-side preflight is not a substitute for a verified provider-side
-hard spending limit.
+matching the current UTC date. The tool rejects stale rates. Supply the
+owner-verified remaining headroom under the existing organization-level hard
+limit. The remaining amount must be between zero and `$5`; execution stops if
+the worst-case estimate exceeds it. This limit does not reset monthly, so
+monthly usage is not a preflight input. Prepaid credit is not evidence of spend
+headroom. Application-side preflight is not a substitute for a verified
+provider-side hard spending limit.
 
 ## Commands
 
@@ -109,9 +109,9 @@ dotnet test tests/PersonalLearning.UnitTests/PersonalLearning.UnitTests.csproj \
   --filter FullyQualifiedName~SyntheticProviderBenchmarkTests
 ```
 
-Run a credential-free preflight after checking current rates and account usage.
-Replace the example rates, date, usage, and remaining amount with verified
-values:
+Run a credential-free preflight after checking current rates and owner-verified
+remaining headroom. Replace the example rates, date, and remaining amount with
+verified values:
 
 ```sh
 dotnet run --project tools/ProviderBenchmark -- \
@@ -119,7 +119,6 @@ dotnet run --project tools/ProviderBenchmark -- \
   --input-usd-per-million 0.10 \
   --output-usd-per-million 0.50 \
   --rates-verified-on "$(date -u +%F)" \
-  --monthly-spend-usd 0.00 \
   --remaining-budget-usd 5.00
 ```
 
@@ -138,7 +137,6 @@ dotnet run --project tools/ProviderBenchmark -- \
   --input-usd-per-million <current-input-rate> \
   --output-usd-per-million <current-output-rate> \
   --rates-verified-on "$(date -u +%F)" \
-  --monthly-spend-usd <current-month-provider-usage> \
   --remaining-budget-usd <verified-remaining-budget> \
   --independent-authorization true \
   --provider-hard-limit-verified true \
@@ -148,6 +146,59 @@ dotnet run --project tools/ProviderBenchmark -- \
   --confirm-synthetic-only true
 ```
 
-Do not run the live command until the separate operational approvals and
-provider-side safeguards are complete. No live request, credential provisioning,
 or benchmark spend was performed as part of this implementation.
+
+## Live run record
+
+- Run date: **2026-11-18 UTC**, matching the runner's UTC clock.
+- Clock caveat: the session context supplied **2026-11-17**, while the runner
+  host reported **2026-11-18 UTC**. The preflight accepted the host date; treat
+  its rate-freshness confirmation as unresolved pending clock reconciliation.
+- Provider/model: **OpenAI GPT-6 Luna (`gpt-6-luna`)**.
+- Input: fixed synthetic cases only; no user content was used.
+- Dataset/rubric: 40 fixed cases and separate local answer key. Content hashes
+  for `SyntheticBenchmarkCases.cs`, `SyntheticBenchmarkAnswerKey.cs`, and
+  `BenchmarkScoring.cs`, respectively: `9873c305d9d4035b535af6cb7257e2d9334a1b94`,
+  `0c9a11f67be78149b179ce80b60d68dece333d09`, and
+  `0f1786007a2195d748bbd449cd2b9876aef36cfd`.
+- Rates checked from the official pricing page during this session:
+  **$0.10/M input, $0.50/M output** (standard pricing). The date discrepancy
+  above makes the CLI's accepted verification date ambiguous.
+- Sanitized command: `dotnet run --no-build --project tools/ProviderBenchmark -- --mode live-synthetic --input-usd-per-million 0.10 --output-usd-per-million 0.50 --rates-verified-on 2026-11-18 --remaining-budget-usd 5.00 --independent-authorization true --provider-hard-limit-verified true --disclosure-verified true --data-transmission-approved true --provider-controls-verified true --confirm-synthetic-only true`.
+- Preflight: **allowed**; 40 logical calls, at most 120 HTTP attempts,
+  263,168 input tokens and 2,048 output tokens per attempt, maximum estimated
+  cost **$3.280896** against owner-reported $5 remaining hard-limit headroom.
+- Results: extraction **0/10** (required 9/10); retrieval **0/10** (required
+  8/10); answer evaluation **8/20** (required 18/20). Overall release gate:
+  **FAIL**.
+- No provider failures were reported. No `FabricatedSourceReference` or
+  `MateriallyIncorrectAnswerClassifiedFullyCorrect` failure code was reported.
+  Application-validation and unsupported-evidence failures are zero-tolerance
+  failures and block release regardless of aggregate score.
+
+Sanitized failures, with no prompts, answers, or provider responses retained:
+
+- Extraction: all 10 cases failed with `UnsupportedEvidenceAsFact`:
+  `case-7f03a2c1`, `case-19d6b840`, `case-a4c81e53`, `case-26b05fd9`,
+  `case-d3709a4e`, `case-58e2c716`, `case-0b94f3a8`, `case-c5617d20`,
+  `case-8a2e40b6`, `case-f13c975d`.
+- Retrieval: all 10 cases failed the fixed rubric without an additional failure
+  enum (`failures=none`): `case-36a0e8b2`, `case-b7814d09`, `case-5e93c20a`,
+  `case-042bd8f6`, `case-9c70a135`, `case-e2f4168b`, `case-61a7d309`,
+  `case-2d85f4c0`, `case-a9073e62`, `case-4b1f8d35`.
+- Answer evaluation: `ApplicationValidationFailure`:
+  `case-1e63b805`, `case-80f3d26b`; both
+  `ApplicationValidationFailure` and `UnsupportedEvidenceAsFact`:
+  `case-b503d17a`, `case-8f2a640c`, `case-5a0d3f29`, `case-f407c861`,
+  `case-27c5e941`, `case-4e8a12c5`, `case-57c0a3de`, `case-0d86f421`; fixed
+  rubric mismatches with no additional failure enum:
+  `case-03e9b52d`, `case-e7185b2a`.
+
+Cost and usage limitations: the runner reports logical cases and its worst-case
+bound, but does not capture actual HTTP attempt counts, provider token usage,
+or actual billed cost. Therefore **$3.280896 is an upper-bound estimate, not
+actual spend evidence**; remaining organization-limit headroom after the run is
+also unverified. Check provider billing records before any further paid use.
+Do not rerun or retry failed cases to change this result. The failed release
+gate blocks activation; this run does not authorize live user-content
+processing, deployment, or a spending-limit change.
