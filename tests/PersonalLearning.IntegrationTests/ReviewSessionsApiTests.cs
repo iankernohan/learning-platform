@@ -388,8 +388,21 @@ public sealed class ReviewSessionsApiTests
         using var answerResponse = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
         Assert.All(submissions, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
         var answerState = answerResponse.RootElement.GetProperty("currentItem");
+        var evaluatedSurface = answerResponse.RootElement.GetProperty("a2ui")[0]
+            .GetProperty("createSurface").GetProperty("components").EnumerateArray()
+            .Where(component => component.GetProperty("component").GetString() == "Text")
+            .Select(component => component.GetProperty("text").GetString())
+            .ToArray();
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         Assert.Equal("A model that learns patterns.", answerState.GetProperty("answer").GetString());
+        Assert.Contains(
+            evaluatedSurface,
+            text => text!.Contains(
+                "Correctness: Correct · Completeness: Complete · Conceptual understanding: Demonstrated · Relevance: Relevant",
+                StringComparison.Ordinal));
+        Assert.Contains(
+            evaluatedSurface,
+            text => text == "Suggested recall rating (advisory): Good");
         var evaluation = answerState.GetProperty("evaluation");
         Assert.Contains(
             "Your answer is correct based on the approved material.",
@@ -1231,7 +1244,10 @@ public sealed class ReviewSessionsApiTests
                 SchedulingRating.Good,
                 0.9,
                 input.FollowUpAnswer is null ? followUpEvidence : null,
-                input.FollowUpAnswer is null && followUpEvidence is not null));
+                input.FollowUpAnswer is null && followUpEvidence is not null,
+                AnswerCompleteness.Complete,
+                ConceptualUnderstanding.Demonstrated,
+                AnswerRelevance.Relevant));
         }
     }
 }

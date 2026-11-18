@@ -287,7 +287,10 @@ public sealed class ReviewSessionServiceTests
             LastInput = input;
             var answerEvidence = input.FollowUpAnswer is null
                 ? null
-                : new AnswerEvaluationFinding("learns patterns from examples", "learns patterns from examples");
+                : new AnswerEvaluationFinding(
+                    "learns patterns from examples",
+                    "learns patterns from examples",
+                    input.FollowUpAnswer);
             return Task.FromResult(new AnswerEvaluationResult(
                 AnswerEvaluationValidator.CurrentContractVersion,
                 AnswerCorrectness.PartiallyCorrect,
@@ -300,7 +303,10 @@ public sealed class ReviewSessionServiceTests
                 requestFollowUp && input.FollowUpAnswer is null
                     ? returnUngroundedFollowUp ? "Why are networks conscious?" : "learns patterns from examples"
                     : null,
-                requestFollowUp && input.FollowUpAnswer is null));
+                requestFollowUp && input.FollowUpAnswer is null,
+                AnswerCompleteness.Partial,
+                ConceptualUnderstanding.Partial,
+                AnswerRelevance.Relevant));
         }
     }
 

@@ -22,6 +22,103 @@ public sealed class AnswerEvaluationValidatorTests
     }
 
     [Fact]
+    public void AcceptsMisconceptionQuoteOnlyWhenCorrectionHasApprovedEvidence()
+    {
+        var input = _input with { Answer = "A neural network memorizes exact examples." };
+        var result = ValidResult() with
+        {
+            Correctness = AnswerCorrectness.Incorrect,
+            Misconceptions =
+            [
+                new AnswerEvaluationFinding(
+                    "learns patterns from examples",
+                    "A neural network learns patterns from examples.",
+                    input.Answer)
+            ],
+            EvidenceUsed = ["A neural network learns patterns from examples."],
+            Feedback = "A neural network learns patterns from examples."
+        };
+
+        var validated = _validator.Validate(result, input, allowFollowUp: true);
+
+        Assert.Equal(input.Answer, Assert.Single(validated.Misconceptions).LearnerAnswerQuote);
+    }
+
+    [Fact]
+    public void RejectsLearnerAnswerQuoteAsTheOnlyFactualEvidence()
+    {
+        const string answerQuote = "A neural network memorizes exact examples.";
+        var input = _input with { Answer = answerQuote };
+        var result = ValidResult() with
+        {
+            EvidenceUsed = [answerQuote],
+            Feedback = answerQuote,
+            Misconceptions =
+            [
+                new AnswerEvaluationFinding(
+                    answerQuote,
+                    answerQuote,
+                    answerQuote)
+            ]
+        };
+
+        var exception = Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, input, allowFollowUp: true));
+
+        Assert.Equal(AnswerEvaluationValidationFailure.UnsupportedFactualClaim, exception.Failure);
+        Assert.DoesNotContain(answerQuote, exception.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RejectsMisconceptionQuoteNotPresentInTheLearnerAnswer()
+    {
+        var result = ValidResult() with
+        {
+            Misconceptions =
+            [
+                new AnswerEvaluationFinding(
+                    "learns patterns from examples",
+                    "A neural network learns patterns from examples.",
+                    "A quote not in the submitted answer.")
+            ]
+        };
+
+        var exception = Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, _input, allowFollowUp: true));
+
+        Assert.Equal(AnswerEvaluationValidationFailure.ContractViolation, exception.Failure);
+    }
+
+    [Fact]
+    public void RejectsEmptyMisconceptionQuote()
+    {
+        var result = ValidResult() with
+        {
+            Misconceptions =
+            [
+                new AnswerEvaluationFinding(
+                    "learns patterns from examples",
+                    "A neural network learns patterns from examples.",
+                    string.Empty)
+            ]
+        };
+
+        Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, _input, allowFollowUp: true));
+    }
+
+    [Fact]
+    public void RejectsMissingEvaluationDimension()
+    {
+        var result = ValidResult() with { Relevance = null };
+
+        var exception = Assert.Throws<InvalidAnswerEvaluationException>(
+            () => _validator.Validate(result, _input, allowFollowUp: true));
+
+        Assert.Equal(AnswerEvaluationValidationFailure.ContractViolation, exception.Failure);
+    }
+
+    [Fact]
     public void RejectsFindingsNotGroundedInApprovedEvidence()
     {
         var result = ValidResult() with
@@ -161,6 +258,7 @@ public sealed class AnswerEvaluationValidatorTests
             "How does this approved evidence relate to your answer: “A neural network learns patterns from examples.”?",
             AnswerEvaluationFollowUpFormatter.Format(validated));
         Assert.Null(AnswerEvaluationFollowUpFormatter.Format(validated with { ContractVersion = "1.0" }));
+        Assert.NotNull(AnswerEvaluationFollowUpFormatter.Format(validated with { ContractVersion = "1.1" }));
     }
 
     private static AnswerEvaluationResult ValidResult() =>
@@ -174,5 +272,8 @@ public sealed class AnswerEvaluationValidatorTests
             SchedulingRating.Good,
             0.9,
             null,
-            false);
+            false,
+            AnswerCompleteness.Partial,
+            ConceptualUnderstanding.Partial,
+            AnswerRelevance.Relevant);
 }

@@ -2,10 +2,13 @@ namespace PersonalLearning.Application.ReviewSessions;
 
 public static class AnswerEvaluationFollowUpFormatter
 {
+    private const string PreviousContractVersion = "1.1";
+
     public static string? Format(AnswerEvaluationResult? evaluation)
     {
         if (evaluation is null ||
-            evaluation.ContractVersion != AnswerEvaluationValidator.CurrentContractVersion ||
+            (evaluation.ContractVersion != AnswerEvaluationValidator.CurrentContractVersion &&
+             evaluation.ContractVersion != PreviousContractVersion) ||
             !evaluation.FollowUpPurposeful ||
             string.IsNullOrWhiteSpace(evaluation.FollowUpEvidence) ||
             evaluation.FollowUpEvidence.Length > 400 ||

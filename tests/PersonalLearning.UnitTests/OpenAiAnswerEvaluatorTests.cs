@@ -39,6 +39,9 @@ public sealed class OpenAiAnswerEvaluatorTests
             OpenAiAnswerEvaluator.PromptVersion,
             root.GetProperty("input")[0].GetProperty("content").GetString()!
                 .Split('.')[0].Split(' ').Last());
+        var systemPrompt = root.GetProperty("input")[0].GetProperty("content").GetString()!;
+        Assert.Contains("learnerAnswerQuote", systemPrompt, StringComparison.Ordinal);
+        Assert.Contains("not evidence that the quoted fact is true", systemPrompt, StringComparison.Ordinal);
 
         var content = root.GetProperty("input")[1].GetProperty("content").GetString();
         using var projectedContext = JsonDocument.Parse(content!);
@@ -239,6 +242,18 @@ public sealed class OpenAiAnswerEvaluatorTests
             .GetProperty("schema").GetProperty("properties");
         Assert.True(properties.TryGetProperty("followUpEvidence", out _));
         Assert.False(properties.TryGetProperty("followUpQuestion", out _));
+        Assert.True(properties.TryGetProperty("completeness", out _));
+        Assert.True(properties.TryGetProperty("conceptualUnderstanding", out _));
+        Assert.True(properties.TryGetProperty("relevance", out _));
+        var omissionQuote = properties.GetProperty("omissions").GetProperty("items")
+            .GetProperty("properties").GetProperty("learnerAnswerQuote");
+        Assert.Equal(
+            new[] { "string", "null" },
+            omissionQuote.GetProperty("type").EnumerateArray().Select(value => value.GetString()));
+        var misconceptionQuote = properties.GetProperty("misconceptions").GetProperty("items")
+            .GetProperty("properties").GetProperty("learnerAnswerQuote");
+        Assert.Equal("string", misconceptionQuote.GetProperty("type").GetString());
+        Assert.Equal(1, misconceptionQuote.GetProperty("minLength").GetInt32());
     }
 
     [Fact]
@@ -306,7 +321,10 @@ public sealed class OpenAiAnswerEvaluatorTests
             SchedulingRating.Good,
             0.9,
             followUpEvidence,
-            followUpEvidence is not null), JsonOptions);
+            followUpEvidence is not null,
+            AnswerCompleteness.Complete,
+            ConceptualUnderstanding.Demonstrated,
+            AnswerRelevance.Relevant), JsonOptions);
         return JsonSerializer.Serialize(new
         {
             status = "completed",

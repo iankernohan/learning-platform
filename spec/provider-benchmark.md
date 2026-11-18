@@ -3,6 +3,11 @@
 **Status:** One live synthetic benchmark was run on 2026-11-18 UTC; the release
 gate failed. The ordinary test suite uses fake HTTP responses only.
 
+The original 20 evaluation classifications and 8/20 result are the immutable
+v1 baseline. The v1 corpus, answer key, scorer, and recorded result remain
+unchanged. The additional adjudicated cases below are v2 contract fixtures;
+they do not revise or rescore the v1 run.
+
 ## Scope and safeguards
 
 The benchmark covers the existing knowledge extraction, retrieval generation,
@@ -43,7 +48,38 @@ narrow benchmark, not an open-ended semantic evaluator.
 The existing application validators remain authoritative for contract version,
 field bounds, references, confidence/flags, source evidence, relationship
 endpoints, retrieval selections, and grounded answer-evaluation evidence.
-Validation errors are reported as failures and are never skipped.
+Answer-evaluation v1.2 keeps approved-material evidence separate from an
+optional exact learner-answer quote. The quote identifies only what the learner
+said; it cannot ground a factual claim. Misconception findings require both the
+learner quote and a separate approved-material excerpt. Validation errors are
+reported as failures and are never skipped. Finding descriptions and the
+feedback excerpt must be verbatim approved-material text; deterministic
+formatting supplies concise feedback around those excerpts and labels an
+answer quote explicitly as something the learner said.
+
+## Answer-evaluation contract benchmark v2
+
+The v2 adjudication fixture set in
+`tools/ProviderBenchmark/AnswerEvaluationBenchmarkV2.cs` and its separate key in
+`tools/ProviderBenchmark/AnswerEvaluationBenchmarkV2Key.cs` supplement the
+immutable v1 baseline with six synthetic cases. The answer key records
+explicit rationales and scores factual correctness, completeness, conceptual
+understanding, relevance, and misconception presence independently:
+
+| Case ID | Adjudicated labels | Rationale |
+| --- | --- | --- |
+| `case-v2-43fa8bd1` | Correct; complete; understanding demonstrated; relevant; no misconception | Gives the correct total and shows the addition. |
+| `case-v2-9c2a15e7` | Partially correct; partial; partial understanding; relevant; no misconception | Repeats both quantities but omits the requested total. |
+| `case-v2-1bf470c6` | Incorrect; incomplete; understanding not demonstrated; relevant; no misconception | Attempts the total but gives an unsupported value without stating reasoning, so misunderstanding is not established. |
+| `case-v2-d6028a39` | Incorrect; incomplete; misunderstood; relevant; misconception | Explicitly subtracts the quantities instead of finding their total. |
+| `case-v2-a7135e04` | Correct; complete; misunderstood; relevant; misconception | Gives the rubric-required total, but the stated subtraction is faulty reasoning. |
+| `case-v2-65c09b2f` | Correct; complete; understanding not demonstrated; relevant; no misconception | A terse answer fully answers the quantity question; no explanation was requested. |
+
+These are deterministic fake-provider contract fixtures and are not a live
+provider comparison or release gate. Owner review of these adjudications and
+separate authorization are required before any v2 live run or provider
+comparison. Do not infer recall effort from answer length; the suggested FSRS
+rating remains advisory and is not one of these correctness labels.
 
 ## Release gates
 

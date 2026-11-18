@@ -24,6 +24,9 @@ public sealed record ReviewSessionCurrentItemResponse(
 
 public sealed record AnswerEvaluationResponse(
     string Correctness,
+    string? Completeness,
+    string? ConceptualUnderstanding,
+    string? Relevance,
     IReadOnlyList<AnswerEvaluationFinding> Omissions,
     IReadOnlyList<AnswerEvaluationFinding> Misconceptions,
     IReadOnlyList<string> EvidenceUsed,

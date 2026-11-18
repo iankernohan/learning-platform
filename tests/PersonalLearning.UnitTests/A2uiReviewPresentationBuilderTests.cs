@@ -25,9 +25,40 @@ public sealed class A2uiReviewPresentationBuilderTests
         var evaluated = A2uiReviewPresentationBuilder.Build(Presentation() with
         {
             Feedback = "Useful feedback.",
-            SuggestedRating = "Good"
+            SuggestedRating = "Good",
+            Correctness = "Correct",
+            Completeness = "Complete",
+            ConceptualUnderstanding = "Misunderstood",
+            Relevance = "Relevant",
+            Misconceptions =
+            [
+                new A2uiReviewMisconception(
+                    "The approved material says otherwise.",
+                    "I thought the opposite.")
+            ]
         });
         var evaluatedComponents = evaluated.GetProperty("createSurface").GetProperty("components");
+        Assert.Contains(
+            evaluatedComponents.EnumerateArray(),
+            component => component.TryGetProperty("text", out var text) &&
+                         text.GetString() ==
+                         "Correctness: Correct · Completeness: Complete · " +
+                         "Conceptual understanding: Misunderstood · Relevance: Relevant");
+        Assert.Contains(
+            evaluatedComponents.EnumerateArray(),
+            component => component.TryGetProperty("text", out var text) &&
+                         text.GetString() ==
+                         "You wrote: “I thought the opposite.”.");
+        Assert.Contains(
+            evaluatedComponents.EnumerateArray(),
+            component => component.TryGetProperty("text", out var text) &&
+                         text.GetString() ==
+                         "Approved-material correction: The approved material says otherwise.");
+        Assert.Contains(
+            evaluatedComponents.EnumerateArray(),
+            component => component.TryGetProperty("text", out var text) &&
+                         text.GetString() ==
+                         "Suggested recall rating (advisory): Good");
         Assert.Contains(
             evaluatedComponents.EnumerateArray(),
             component => component.GetProperty("component").GetString() == "ChoicePicker" &&
@@ -94,7 +125,11 @@ public sealed class A2uiReviewPresentationBuilderTests
             [],
             [],
             [],
-            "Good");
+            "Good",
+            "Correct",
+            "Complete",
+            "Demonstrated",
+            "Relevant");
 
     private static JsonElement Message() => A2uiReviewPresentationBuilder.Build(Presentation());
 

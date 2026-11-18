@@ -1,14 +1,21 @@
 export type ReviewRating = 'Again' | 'Hard' | 'Good' | 'Easy'
 export type AnswerCorrectness = 'Incorrect' | 'PartiallyCorrect' | 'Correct'
+export type AnswerCompleteness = 'Complete' | 'Partial' | 'Incomplete'
+export type ConceptualUnderstanding = 'Demonstrated' | 'Partial' | 'NotDemonstrated' | 'Misunderstood'
+export type AnswerRelevance = 'Relevant' | 'PartiallyRelevant' | 'Irrelevant'
 
 export interface AnswerEvaluationFinding {
   description: string
   evidence: string
+  learnerAnswerQuote?: string | null
 }
 
 export interface AnswerEvaluation {
   contractVersion: string
   correctness: AnswerCorrectness
+  completeness?: AnswerCompleteness | null
+  conceptualUnderstanding?: ConceptualUnderstanding | null
+  relevance?: AnswerRelevance | null
   omissions: AnswerEvaluationFinding[]
   misconceptions: AnswerEvaluationFinding[]
   evidenceUsed: string[]

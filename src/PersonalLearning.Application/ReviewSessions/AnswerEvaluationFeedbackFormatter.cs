@@ -16,7 +16,12 @@ public static class AnswerEvaluationFeedbackFormatter
         guidance.AddRange(evaluation.Omissions.Select(finding =>
             $"Important point to include: “{finding.Description}”."));
         guidance.AddRange(evaluation.Misconceptions.Select(finding =>
-            $"Review this misconception against the approved material: “{finding.Description}”."));
+        {
+            var answerQuote = FormatLearnerAnswerQuote(finding);
+            return answerQuote is null
+                ? $"Review this misconception against the approved material: “{finding.Description}”."
+                : $"{answerQuote} Review this misconception against the approved material: “{finding.Description}”.";
+        }));
         if (guidance.Count == 0)
         {
             guidance.Add($"Compare your answer with this approved evidence: “{evaluation.EvidenceUsed[0]}”.");
@@ -30,10 +35,19 @@ public static class AnswerEvaluationFeedbackFormatter
         string guidance)
     {
         return findings
-            .Select(finding => finding with
+            .Select(finding =>
             {
-                Description = $"{guidance}: “{finding.Description}”."
+                var answerQuote = FormatLearnerAnswerQuote(finding);
+                return finding with
+                {
+                    Description = answerQuote is null
+                        ? $"{guidance}: “{finding.Description}”."
+                        : $"{guidance}: {answerQuote} “{finding.Description}”."
+                };
             })
             .ToArray();
     }
+
+    private static string? FormatLearnerAnswerQuote(AnswerEvaluationFinding finding) =>
+        finding.LearnerAnswerQuote is null ? null : $"You wrote: “{finding.LearnerAnswerQuote}”.";
 }

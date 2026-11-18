@@ -7,8 +7,15 @@ import type { AnswerEvaluation, ReviewSession } from './reviewSessions'
 const evaluation = (followUpQuestion: string | null = null): AnswerEvaluation => ({
   contractVersion: '1.0',
   correctness: 'PartiallyCorrect',
+  completeness: 'Partial',
+  conceptualUnderstanding: 'Partial',
+  relevance: 'Relevant',
   omissions: [{ description: 'Explain how examples are used.', evidence: 'learns patterns from examples' }],
-  misconceptions: [],
+  misconceptions: [{
+    description: 'Networks do not store exact examples.',
+    evidence: 'A network learns patterns from examples.',
+    learnerAnswerQuote: 'It memorizes each example.',
+  }],
   evidenceUsed: ['learns patterns from examples'],
   feedback: 'You recalled the main idea; explain how examples are used.',
   suggestedRating: 'Good',
@@ -55,9 +62,25 @@ function a2ui(prompt: string, withFeedback = false) {
     { id: 'question', component: 'Text', text: prompt },
   ]
   if (withFeedback) {
-    children.push('feedback', 'ratingPicker', 'confirm')
+    children.push(
+      'feedback',
+      'evaluationDimensions',
+      'misconceptionQuote',
+      'misconception',
+      'suggestedRating',
+      'ratingPicker',
+      'confirm',
+    )
     components.push(
       { id: 'feedback', component: 'Text', text: 'Answer feedback.' },
+      {
+        id: 'evaluationDimensions',
+        component: 'Text',
+        text: 'Correctness: PartiallyCorrect · Completeness: Partial · Conceptual understanding: Partial · Relevance: Relevant',
+      },
+      { id: 'misconceptionQuote', component: 'Text', text: 'You wrote: “It memorizes each example.”.' },
+      { id: 'misconception', component: 'Text', text: 'Approved-material correction: Networks do not store exact examples.' },
+      { id: 'suggestedRating', component: 'Text', text: 'Suggested recall rating (advisory): Good' },
       {
         id: 'ratingPicker',
         component: 'ChoicePicker',
@@ -123,7 +146,8 @@ describe('review flow', () => {
       answer: 'A model that learns.',
       followUpAnswer: 'Examples help it find patterns.',
       evaluation: evaluation(),
-    })
+    }, { completedItems: 0, currentItemNumber: 1 })
+    readyToConfirm.a2ui = a2ui('What does a neural network learn?', true)
     const nextItem = session({
       sessionItemId: 'session-item-2',
       retrievalItemId: 'retrieval-2',
@@ -167,7 +191,12 @@ describe('review flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit follow-up' }))
 
     expect(await screen.findByText(/You recalled the main idea/)).toBeTruthy()
-    expect(screen.getByText(/Suggested rating:/)).toBeTruthy()
+    expect(screen.getByText(/Correctness: PartiallyCorrect · Completeness: Partial/)).toBeTruthy()
+    expect(screen.getByText('You wrote: “It memorizes each example.”.')).toBeTruthy()
+    expect(screen.getByText(
+      'Approved-material correction: Networks do not store exact examples.',
+    )).toBeTruthy()
+    expect(screen.getByText('Suggested recall rating (advisory): Good')).toBeTruthy()
     fireEvent.click(screen.getByLabelText('Hard'))
     expect((screen.getByLabelText('Hard') as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Confirm rating' }))
