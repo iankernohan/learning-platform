@@ -91,6 +91,7 @@ public sealed class OpenAiKnowledgeProcessorTests
         await processor.ExtractAsync(
             new KnowledgeExtractionRequest(Guid.NewGuid(), SourceText, null, null),
             CancellationToken.None);
+        Assert.Equal(2, processor.LastAttemptCount);
         var exhausted = await Assert.ThrowsAsync<KnowledgeProviderException>(() =>
             processor.ExtractAsync(
                 new KnowledgeExtractionRequest(Guid.NewGuid(), SourceText, null, null),
@@ -167,8 +168,8 @@ public sealed class OpenAiKnowledgeProcessorTests
 
     [Theory]
     [InlineData("""{"status":"incomplete","output":[]}""", "provider_incomplete")]
-    [InlineData("""{"status":"completed","output":[]}""", "KnowledgeExtractionValidationException")]
-    [InlineData("""{"status":"completed","output":[{"content":[{"type":"output_text","text":"{"}]}]}""", "KnowledgeExtractionValidationException")]
+    [InlineData("""{"status":"completed","output":[]}""", "response_schema_invalid")]
+    [InlineData("""{"status":"completed","output":[{"content":[{"type":"output_text","text":"{"}]}]}""", "response_schema_invalid")]
     public async Task RejectsIncompleteOrMalformedProviderResponses(string responseBody, string expected)
     {
         var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(responseBody)));

@@ -98,6 +98,94 @@ public sealed class SyntheticProviderBenchmarkTests
         Assert.DoesNotContain(TestApiKey, log.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(SyntheticBenchmarkCases.Extraction[0].Request.OriginalContent, log.ToString());
         Assert.DoesNotContain(SyntheticBenchmarkCases.Evaluation[0].Input.Answer, log.ToString());
+        Assert.DoesNotContain("provider-request-sensitive-fixture", log.ToString(), StringComparison.Ordinal);
+        Assert.Contains("gpt-6-luna-2026-11-18", log.ToString(), StringComparison.Ordinal);
+        Assert.Contains("\"inputTokens\":170", log.ToString(), StringComparison.Ordinal);
+        Assert.Contains("\"outputTokens\":90", log.ToString(), StringComparison.Ordinal);
+        Assert.All(report.Cases, outcome => Assert.Equal(1, outcome.AttemptCount));
+    }
+
+    [Fact]
+    public void ReportUsesVersionedSafeCodesForEveryDiagnosticCategory()
+    {
+        const string privateProviderRequestId = "sensitive-provider-request-id";
+        const string privatePrompt = "sensitive benchmark prompt";
+        var caseIds = SyntheticBenchmarkCases.AllCaseIds.Take(6).ToArray();
+        var applicationValidation = new BenchmarkCaseOutcome(
+            caseIds[2],
+            "extraction",
+            false,
+            [BenchmarkFailure.ApplicationValidationFailure]);
+        var evidenceFailure = new BenchmarkCaseOutcome(
+            caseIds[3],
+            "extraction",
+            false,
+            [BenchmarkFailure.UnsupportedEvidenceAsFact]);
+        var semanticDisagreement = new BenchmarkCaseOutcome(
+            caseIds[4],
+            "evaluation",
+            false,
+            []);
+        var adjudicatedConcern = new EvaluationBenchmarkV2Outcome(
+            "case-v2-43fa8bd1",
+            false,
+            [EvaluationBenchmarkV2Failure.RubricDisagreement]);
+        var outcomes = new[]
+        {
+            new BenchmarkCaseOutcome(
+                caseIds[0], "extraction", false, [BenchmarkFailure.ProviderFailure],
+                [BenchmarkDiagnosticFactory.ForProviderCode("provider_timeout")]),
+            new BenchmarkCaseOutcome(
+                caseIds[1], "retrieval", false, [BenchmarkFailure.ProviderFailure],
+                [BenchmarkDiagnosticFactory.ForProviderCode("response_schema_invalid")]),
+            applicationValidation with
+            {
+                Diagnostics = BenchmarkDiagnosticFactory.ForOutcome(applicationValidation)
+            },
+            evidenceFailure with
+            {
+                Diagnostics = BenchmarkDiagnosticFactory.ForOutcome(evidenceFailure)
+            },
+            semanticDisagreement with
+            {
+                Diagnostics = BenchmarkDiagnosticFactory.ForOutcome(semanticDisagreement)
+            },
+            new BenchmarkCaseOutcome(
+                caseIds[5], "evaluation", false, [],
+                BenchmarkDiagnosticFactory.ForV2Outcome(adjudicatedConcern))
+        };
+        var report = new BenchmarkReport(
+            outcomes,
+            [
+                new WorkflowBenchmarkResult("extraction", 4, 0, 9),
+                new WorkflowBenchmarkResult("retrieval", 1, 0, 8),
+                new WorkflowBenchmarkResult("evaluation", 1, 0, 18)
+            ],
+            false);
+
+        using var output = new StringWriter();
+        BenchmarkReportWriter.Write(report, output);
+        var log = output.ToString();
+
+        Assert.Contains("\"version\":\"1\"", log, StringComparison.Ordinal);
+        Assert.Contains("\"category\":\"ProviderFailure\"", log, StringComparison.Ordinal);
+        Assert.Contains("\"category\":\"ResponseSchemaDecodeFailure\"", log, StringComparison.Ordinal);
+        Assert.Contains("\"category\":\"ApplicationValidationFailure\"", log, StringComparison.Ordinal);
+        Assert.Contains("\"category\":\"EvidenceProvenanceFailure\"", log, StringComparison.Ordinal);
+        Assert.Contains("\"category\":\"SemanticKeyDisagreement\"", log, StringComparison.Ordinal);
+        Assert.Contains("\"category\":\"AdjudicatedScoringConcern\"", log, StringComparison.Ordinal);
+        Assert.Contains("\"validationSubcode\":\"contract_violation\"", log, StringComparison.Ordinal);
+        Assert.Equal(
+            "unsupported_factual_claim",
+            BenchmarkDiagnosticFactory.ForAnswerValidation(
+                new InvalidAnswerEvaluationException(
+                    AnswerEvaluationValidationFailure.UnsupportedFactualClaim))
+                .ValidationSubcode);
+        Assert.DoesNotContain(privateProviderRequestId, log, StringComparison.Ordinal);
+        Assert.DoesNotContain(privatePrompt, log, StringComparison.Ordinal);
+        Assert.DoesNotContain(TestApiKey, log, StringComparison.Ordinal);
+        Assert.DoesNotContain(SyntheticBenchmarkCases.Extraction[0].Request.OriginalContent, log);
+        Assert.DoesNotContain(SyntheticBenchmarkCases.Evaluation[0].Input.Answer, log);
     }
 
     [Fact]
@@ -453,6 +541,9 @@ public sealed class SyntheticProviderBenchmarkTests
         protected static object ResponsesEnvelope(string outputText) =>
             new
             {
+                id = "provider-request-sensitive-fixture",
+                model = "gpt-6-luna-2026-11-18",
+                usage = new { input_tokens = 17, output_tokens = 9 },
                 status = "completed",
                 output = new[]
                 {

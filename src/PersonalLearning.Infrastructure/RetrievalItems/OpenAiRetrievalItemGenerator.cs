@@ -3,7 +3,9 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PersonalLearning.Application.Ai;
 using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Infrastructure.Ai;
 using PersonalLearning.Infrastructure.Knowledge;
 
 namespace PersonalLearning.Infrastructure.RetrievalItems;
@@ -38,7 +40,7 @@ public sealed record OpenAiRetrievalItemGeneratorOptions(
     }
 }
 
-public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator
+public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IProviderCallDiagnostics
 {
     public const string Model = OpenAiKnowledgeProcessor.Model;
     public const string PromptVersion = "retrieval-generation-v1";
@@ -57,6 +59,12 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator
     private readonly OpenAiRetrievalItemGeneratorOptions _options;
     private int _requestsStarted;
 
+    public int LastAttemptCount { get; private set; }
+
+    public ProviderUsage? LastUsage { get; private set; }
+
+    public string? LastModelSnapshot { get; private set; }
+
     public OpenAiRetrievalItemGenerator(
         HttpClient httpClient,
         string apiKey,
@@ -73,6 +81,9 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        LastAttemptCount = 0;
+        LastUsage = null;
+        LastModelSnapshot = null;
 
         var projection = CreateProjection(request);
         var projectionBytes = JsonSerializer.SerializeToUtf8Bytes(projection.Value, ProviderJsonOptions);
@@ -125,6 +136,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator
                     throw new RetrievalItemProviderException("request_budget_exhausted");
                 }
 
+                LastAttemptCount++;
                 using var message = new HttpRequestMessage(HttpMethod.Post, ResponsesEndpoint)
                 {
                     Content = new ByteArrayContent(payload)
@@ -167,6 +179,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator
                         response,
                         _options.MaxResponseBytes,
                         deadline.Token);
+                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes);
                     return ParseOutput(responseBytes, projection.ConceptIds, projection.ConnectionIds);
                 }
             }
@@ -330,7 +343,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator
                     {
                         if (contractJson is not null)
                         {
-                            throw new RetrievalItemGenerationValidationException();
+                            throw new RetrievalItemProviderException("response_schema_invalid");
                         }
 
                         contractJson = text.GetString();
@@ -340,7 +353,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator
 
             if (string.IsNullOrWhiteSpace(contractJson))
             {
-                throw new RetrievalItemGenerationValidationException();
+                throw new RetrievalItemProviderException("response_schema_invalid");
             }
 
             var contract = JsonSerializer.Deserialize<ProviderContract>(contractJson, ProviderJsonOptions);
@@ -349,7 +362,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator
                 contract.Items is null ||
                 contract.Items.Count is < 1 or > 50)
             {
-                throw new RetrievalItemGenerationValidationException();
+                throw new RetrievalItemProviderException("response_schema_invalid");
             }
 
             var generatedItems = contract.Items.Select(item =>
@@ -360,7 +373,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator
                     item.ConceptAliases.Any(alias => alias is null || !conceptIds.ContainsKey(alias)) ||
                     (item.RelationshipAlias is not null && !connectionIds.ContainsKey(item.RelationshipAlias)))
                 {
-                    throw new RetrievalItemGenerationValidationException();
+                throw new RetrievalItemProviderException("response_schema_invalid");
                 }
 
                 return new GeneratedRetrievalItem(
@@ -375,11 +388,11 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator
         }
         catch (JsonException)
         {
-            throw new RetrievalItemGenerationValidationException();
+            throw new RetrievalItemProviderException("response_schema_invalid");
         }
         catch (InvalidOperationException)
         {
-            throw new RetrievalItemGenerationValidationException();
+            throw new RetrievalItemProviderException("response_schema_invalid");
         }
     }
 

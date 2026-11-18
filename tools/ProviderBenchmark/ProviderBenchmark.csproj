@@ -8,6 +8,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="BenchmarkScoring.cs" LogicalName="ProviderBenchmark.BenchmarkScoring.cs" />
+    <EmbeddedResource Include="AnswerEvaluationBenchmarkV2.cs" LogicalName="ProviderBenchmark.AnswerEvaluationBenchmarkV2.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\PersonalLearning.Application\PersonalLearning.Application.csproj" />
     <ProjectReference Include="..\..\src\PersonalLearning.Domain\PersonalLearning.Domain.csproj" />
     <ProjectReference Include="..\..\src\PersonalLearning.Infrastructure\PersonalLearning.Infrastructure.csproj" />

@@ -1,0 +1,159 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using PersonalLearning.Application.Knowledge;
+using PersonalLearning.Application.ReviewSessions;
+using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Infrastructure.Knowledge;
+using PersonalLearning.Infrastructure.ReviewSessions;
+using PersonalLearning.Infrastructure.RetrievalItems;
+
+namespace ProviderBenchmark;
+
+public static class BenchmarkRunManifestFactory
+{
+    private const string ScorerResource = "ProviderBenchmark.BenchmarkScoring.cs";
+    private const string V2ScorerResource = "ProviderBenchmark.AnswerEvaluationBenchmarkV2.cs";
+
+    public static BenchmarkRunManifest Create(BenchmarkReport report)
+    {
+        var workflows = new[]
+        {
+            CreateWorkflow(report, "extraction", OpenAiKnowledgeProcessor.PromptVersion,
+                KnowledgeExtractionVersions.Current, OpenAiKnowledgeProcessor.Model),
+            CreateWorkflow(report, "retrieval", OpenAiRetrievalItemGenerator.PromptVersion,
+                RetrievalItemGenerationVersions.Current, OpenAiRetrievalItemGenerator.Model),
+            CreateWorkflow(report, "evaluation", OpenAiAnswerEvaluator.PromptVersion,
+                AnswerEvaluationValidator.CurrentContractVersion, OpenAiAnswerEvaluator.Model)
+        };
+        var outcomes = report.Cases;
+        var settings = new BenchmarkRunSettings(
+            BenchmarkCostPreflight.MaximumRetriesPerCase,
+            BenchmarkCostPreflight.MaximumAttemptsPerCase,
+            20,
+            131_072,
+            BenchmarkCostPreflight.MaximumRequestBytesPerAttempt,
+            262_144,
+            BenchmarkCostPreflight.MaximumOutputTokensPerAttempt,
+            BenchmarkCostPreflight.MaximumBudgetUsd,
+            true,
+            true);
+        return new BenchmarkRunManifest(
+            "1",
+            "SHA-256",
+            Hash(SerializeDatasetMaterial()),
+            Hash(SerializeRubricMaterial()),
+            Hash(ScorerMaterial()),
+            outcomes.Count,
+            outcomes.Sum(outcome => Math.Max(0, outcome.AttemptCount)),
+            BenchmarkCostPreflight.MaximumAttemptCount,
+            settings,
+            report.Passed ? "passed" : "failed",
+            workflows);
+    }
+
+    private static BenchmarkWorkflowManifest CreateWorkflow(
+        BenchmarkReport report,
+        string workflow,
+        string promptVersion,
+        string schemaVersion,
+        string modelIdentifier)
+    {
+        var outcomes = report.Cases.Where(outcome => outcome.Workflow == workflow).ToArray();
+        var summary = report.Workflows.FirstOrDefault(result => result.Workflow == workflow);
+        var snapshots = outcomes.Select(outcome => outcome.ModelSnapshot)
+            .Where(IsSafeModelIdentifier)
+            .Select(value => value!)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        var usages = outcomes.Select(outcome => outcome.ProviderUsage)
+            .Where(usage => usage is not null)
+            .Select(usage => usage!)
+            .ToArray();
+        var usage = usages.Length == 0
+            ? null
+            : new PersonalLearning.Application.Ai.ProviderUsage(
+                SumReturned(usages.Select(value => value.InputTokens)),
+                SumReturned(usages.Select(value => value.OutputTokens)),
+                SumReturned(usages.Select(value => value.CostUsd)));
+        return new BenchmarkWorkflowManifest(
+            workflow,
+            promptVersion,
+            schemaVersion,
+            modelIdentifier,
+            snapshots,
+            outcomes.Length,
+            summary?.Required ?? 0,
+            outcomes.Sum(outcome => Math.Max(0, outcome.AttemptCount)),
+            summary is not null &&
+                summary.Cases == outcomes.Length &&
+                summary.Passed >= summary.Required
+                    ? "passed"
+                    : "failed",
+            usage);
+    }
+
+    private static object GetDatasetMaterial() => new
+    {
+        extraction = SyntheticBenchmarkCases.Extraction,
+        retrieval = SyntheticBenchmarkCases.Retrieval,
+        evaluation = SyntheticBenchmarkCases.Evaluation,
+        evaluationV2 = AnswerEvaluationBenchmarkV2.Cases
+    };
+
+    private static object GetRubricMaterial() => new
+    {
+        extraction = SyntheticBenchmarkCases.Extraction.Select(testCase =>
+            new { testCase.Id, Expected = SyntheticBenchmarkAnswerKey.ForExtraction(testCase.Id) }),
+        retrieval = SyntheticBenchmarkCases.Retrieval.Select(testCase =>
+            new { testCase.Id, Expected = SyntheticBenchmarkAnswerKey.ForRetrieval(testCase.Id) }),
+        evaluation = SyntheticBenchmarkCases.Evaluation.Select(testCase =>
+            new { testCase.Id, Expected = SyntheticBenchmarkAnswerKey.ForEvaluation(testCase.Id) }),
+        evaluationV2 = AnswerEvaluationBenchmarkV2.Cases.Select(testCase =>
+            new { testCase.Id, Expected = AnswerEvaluationBenchmarkV2.ForCase(testCase.Id) })
+    };
+
+    private static byte[] ScorerMaterial()
+    {
+        using var buffer = new MemoryStream();
+        using var writer = new BinaryWriter(buffer);
+        foreach (var resourceName in new[] { ScorerResource, V2ScorerResource })
+        {
+            using var stream = typeof(BenchmarkRunManifestFactory).Assembly
+                .GetManifestResourceStream(resourceName)
+                ?? throw new InvalidOperationException("Benchmark scorer fingerprint resource is unavailable.");
+            writer.Write(resourceName);
+            writer.Write(SHA256.HashData(stream));
+        }
+
+        writer.Flush();
+        return buffer.ToArray();
+    }
+
+    private static byte[] SerializeDatasetMaterial() =>
+        JsonSerializer.SerializeToUtf8Bytes(GetDatasetMaterial());
+
+    private static byte[] SerializeRubricMaterial() =>
+        JsonSerializer.SerializeToUtf8Bytes(GetRubricMaterial());
+
+    private static string Hash(byte[] material) =>
+        Convert.ToHexString(SHA256.HashData(material)).ToLowerInvariant();
+
+    private static int? SumReturned(IEnumerable<int?> values)
+    {
+        var returned = values.Where(value => value.HasValue).Select(value => value!.Value).ToArray();
+        return returned.Length == 0 ? null : returned.Sum();
+    }
+
+    private static decimal? SumReturned(IEnumerable<decimal?> values)
+    {
+        var returned = values.Where(value => value.HasValue).Select(value => value!.Value).ToArray();
+        return returned.Length == 0 ? null : returned.Sum();
+    }
+
+    private static bool IsSafeModelIdentifier(string? value) =>
+        !string.IsNullOrEmpty(value) &&
+        value.Length <= 100 &&
+        value.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-');
+}

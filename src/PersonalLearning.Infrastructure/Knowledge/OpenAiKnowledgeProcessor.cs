@@ -3,8 +3,10 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PersonalLearning.Application.Ai;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Domain.Knowledge;
+using PersonalLearning.Infrastructure.Ai;
 
 namespace PersonalLearning.Infrastructure.Knowledge;
 
@@ -38,7 +40,7 @@ public sealed record OpenAiKnowledgeProcessorOptions(
     }
 }
 
-public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor
+public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor, IProviderCallDiagnostics
 {
     public const string Model = "gpt-6-luna";
     public const string PromptVersion = "knowledge-extraction-v1";
@@ -58,6 +60,12 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor
     private readonly OpenAiKnowledgeProcessorOptions _options;
     private int _requestsStarted;
 
+    public int LastAttemptCount { get; private set; }
+
+    public ProviderUsage? LastUsage { get; private set; }
+
+    public string? LastModelSnapshot { get; private set; }
+
     public OpenAiKnowledgeProcessor(
         HttpClient httpClient,
         string apiKey,
@@ -74,6 +82,9 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        LastAttemptCount = 0;
+        LastUsage = null;
+        LastModelSnapshot = null;
 
         var sourceBytes = Encoding.UTF8.GetByteCount(request.OriginalContent);
         if (sourceBytes > _options.MaxInputBytes)
@@ -125,6 +136,7 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor
                     throw new KnowledgeProviderException("request_budget_exhausted");
                 }
 
+                LastAttemptCount++;
                 using var message = new HttpRequestMessage(HttpMethod.Post, ResponsesEndpoint)
                 {
                     Content = new ByteArrayContent(payload)
@@ -167,6 +179,7 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor
                         response,
                         _options.MaxResponseBytes,
                         deadline.Token);
+                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes);
                     return ParseExtraction(responseBytes);
                 }
             }
@@ -263,7 +276,7 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor
                     {
                         if (extractionJson is not null)
                         {
-                            throw new KnowledgeExtractionValidationException();
+                            throw new KnowledgeProviderException("response_schema_invalid");
                         }
 
                         extractionJson = text.GetString();
@@ -273,21 +286,21 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor
 
             if (string.IsNullOrWhiteSpace(extractionJson))
             {
-                throw new KnowledgeExtractionValidationException();
+                throw new KnowledgeProviderException("response_schema_invalid");
             }
 
             return JsonSerializer.Deserialize<KnowledgeExtractionContract>(
                        extractionJson,
                        ExtractionJsonOptions)
-                   ?? throw new KnowledgeExtractionValidationException();
+                   ?? throw new KnowledgeProviderException("response_schema_invalid");
         }
         catch (JsonException)
         {
-            throw new KnowledgeExtractionValidationException();
+            throw new KnowledgeProviderException("response_schema_invalid");
         }
         catch (InvalidOperationException)
         {
-            throw new KnowledgeExtractionValidationException();
+            throw new KnowledgeProviderException("response_schema_invalid");
         }
     }
 

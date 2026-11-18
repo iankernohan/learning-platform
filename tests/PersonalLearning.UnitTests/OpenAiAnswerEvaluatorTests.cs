@@ -99,6 +99,7 @@ public sealed class OpenAiAnswerEvaluatorTests
         });
 
         await evaluator.EvaluateAsync(Input(), CancellationToken.None);
+        Assert.Equal(2, evaluator.LastAttemptCount);
         var exhausted = await Assert.ThrowsAsync<AnswerEvaluationProviderException>(() =>
             evaluator.EvaluateAsync(Input(), CancellationToken.None));
 
@@ -165,8 +166,8 @@ public sealed class OpenAiAnswerEvaluatorTests
 
     [Theory]
     [InlineData("""{"status":"incomplete","output":[]}""", "provider_incomplete")]
-    [InlineData("""{"status":"completed","output":[]}""", "InvalidAnswerEvaluationException")]
-    [InlineData("""{"status":"completed","output":[{"content":[{"type":"output_text","text":"{"}]}]}""", "InvalidAnswerEvaluationException")]
+    [InlineData("""{"status":"completed","output":[]}""", "response_schema_invalid")]
+    [InlineData("""{"status":"completed","output":[{"content":[{"type":"output_text","text":"{"}]}]}""", "response_schema_invalid")]
     public async Task RejectsIncompleteOrMalformedProviderResponses(string body, string expected)
     {
         var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(body)));
