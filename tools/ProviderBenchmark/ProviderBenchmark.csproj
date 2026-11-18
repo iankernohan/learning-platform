@@ -8,6 +8,16 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="BenchmarkScoring.cs" LogicalName="ProviderBenchmark.BenchmarkScoring.cs" />
+    <EmbeddedResource Include="..\..\src\PersonalLearning.Application\Knowledge\KnowledgeExtractionValidator.cs"
+                      LogicalName="PersonalLearning.Application.Knowledge.KnowledgeExtractionValidator.cs" />
+    <EmbeddedResource Include="..\..\src\PersonalLearning.Application\RetrievalItems\RetrievalItemGenerationValidator.cs"
+                      LogicalName="PersonalLearning.Application.RetrievalItems.RetrievalItemGenerationValidator.cs" />
+    <EmbeddedResource Include="..\..\src\PersonalLearning.Application\ReviewSessions\AnswerEvaluationValidator.cs"
+                      LogicalName="PersonalLearning.Application.ReviewSessions.AnswerEvaluationValidator.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\PersonalLearning.Application\PersonalLearning.Application.csproj" />
     <ProjectReference Include="..\..\src\PersonalLearning.Domain\PersonalLearning.Domain.csproj" />
     <ProjectReference Include="..\..\src\PersonalLearning.Infrastructure\PersonalLearning.Infrastructure.csproj" />

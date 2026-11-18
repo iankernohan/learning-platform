@@ -238,3 +238,60 @@ also unverified. Check provider billing records before any further paid use.
 Do not rerun or retry failed cases to change this result. The failed release
 gate blocks activation; this run does not authorize live user-content
 processing, deployment, or a spending-limit change.
+
+## Versioned diagnostics and comparison manifest
+
+Future report lines include a versioned diagnostic category, workflow stage,
+normalized case status, and bounded attempt count. Safe categories distinguish
+provider/transport failures, response/schema decode failures, application
+validation (with a closed-set validation subcode), evidence provenance
+failures, semantic/key disagreement, and adjudicated scoring concerns.
+Provider codes are normalized through an allowlist; exception messages, raw
+responses, prompts, answers, source text, credentials, and provider request IDs
+are never serialized. A model snapshot and token/cost usage are emitted only
+when the provider returned those fields and the values pass bounded format
+checks. A missing usage/cost field remains absent; the preflight estimate is
+not billed-cost evidence.
+
+Each run manifest fingerprints only the exact v1 dataset and cases executed
+by `BenchmarkRunner`, their separate v1 rubric and answer key, and the active
+v1 scorer plus its extraction, retrieval, and answer-evaluation validator
+implementations using SHA-256. The six adjudication v2 fixtures are not part
+of this run and therefore do not affect these fingerprints. It also records
+workflow prompt/schema versions, configured model identifiers, response
+model snapshots when returned, case/attempt counts, normalized status,
+thresholds, and fixed execution/cost safeguards. The old v1 run record above
+is immutable: its missing attempt counts, usage, and snapshots are not inferred
+from its aggregate results or backfilled into its historical record.
+
+Example sanitized JSON-lines shape from fake-only fixtures (hashes are
+placeholders, not fingerprints of a live or historical run):
+
+```json
+manifest={"manifestVersion":"1","hashAlgorithm":"SHA-256","datasetHash":"<sha256>","rubricHash":"<sha256>","scorerHash":"<sha256>","caseCount":40,"attemptCount":40,"maximumAttempts":120,"settings":{"maximumRetriesPerCase":2,"maximumAttemptsPerCase":3,"requestTimeoutSeconds":20,"maximumInputBytes":131072,"maximumRequestBytes":262144,"maximumResponseBytes":262144,"maximumOutputTokens":2048,"samplingConfiguration":"provider-defaults","maximumEstimatedBudgetUsd":5,"providerSideHardLimitRequired":true,"currentRateVerificationRequired":true},"status":"passed","workflows":[{"workflow":"extraction","providerIdentifier":"openai","promptVersion":"knowledge-extraction-v1","schemaVersion":"1.0","modelIdentifier":"gpt-6-luna","modelSnapshots":["gpt-6-luna-2026-11-18"],"caseCount":10,"requiredPasses":9,"attemptCount":10,"status":"passed","providerUsage":{"inputTokens":170,"outputTokens":90}}]}
+{"type":"case","case_id":"case-7f03a2c1","workflow":"extraction","status":"passed","attempt_count":1,"diagnostics":[],"provider_usage":{"inputTokens":17,"outputTokens":9},"model_snapshot":"gpt-6-luna-2026-11-18"}
+{"type":"case","case_id":"case-19d6b840","workflow":"extraction","status":"failed","attempt_count":1,"diagnostics":[{"version":"1","stage":"EvidenceValidation","category":"EvidenceProvenanceFailure","code":"evidence_provenance_failure"}]}
+```
+
+### Matched provider comparison protocol
+
+A future comparison is a separate, owner-authorized operation after v2
+adjudication criteria are approved. Do not compare unlike runs. Both providers
+must use the same approved synthetic corpus and answer key (identical dataset
+and rubric hashes), scorer hash, workflow contract/schema versions, and case
+set. Use the same fixed case order, retry policy, per-attempt timeout, input,
+request, response, and output limits; equivalent sampling settings; the same
+thresholds and zero-tolerance rules; and comparable provider region/API
+configuration. Record all prompt versions and model identifiers/snapshots. If
+provider-specific prompt or adapter differences are unavoidable, disclose
+them and describe the result as a workflow comparison, not an isolated model
+comparison.
+
+Run each provider under the same current-rate preflight and provider-side hard
+spend ceiling, with independently verified remaining headroom. Compare
+returned usage only when present and treat local cost calculations as upper
+bounds; verify actual billing separately. Never persist raw request/response
+bodies for diagnosis. A matched comparison should use a pre-approved repeat
+and analysis plan; one 40-case run is a screening signal, not statistical
+proof of provider quality or reliability. This protocol does not authorize a
+live run, new spend, or changes to the immutable PR #73 historical result.

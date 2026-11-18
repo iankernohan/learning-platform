@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PersonalLearning.Application.Ai;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
+using PersonalLearning.Infrastructure.Ai;
 
 namespace PersonalLearning.Infrastructure.ReviewSessions;
 
@@ -37,7 +39,7 @@ public sealed record OpenAiAnswerEvaluatorOptions(
     }
 }
 
-public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator
+public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator, IProviderCallDiagnostics
 {
     public const string Model = "gpt-6-luna";
     public const string PromptVersion = "answer-evaluation-v3";
@@ -57,6 +59,12 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator
     private readonly OpenAiAnswerEvaluatorOptions _options;
     private int _requestsStarted;
 
+    public int LastAttemptCount { get; private set; }
+
+    public ProviderUsage? LastUsage { get; private set; }
+
+    public string? LastModelSnapshot { get; private set; }
+
     public OpenAiAnswerEvaluator(
         HttpClient httpClient,
         string apiKey,
@@ -73,6 +81,9 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        LastAttemptCount = 0;
+        LastUsage = null;
+        LastModelSnapshot = null;
 
         var projectedContext = ProjectInput(input);
         var contextBytes = JsonSerializer.SerializeToUtf8Bytes(projectedContext);
@@ -128,6 +139,7 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator
                     throw new AnswerEvaluationProviderException("request_budget_exhausted");
                 }
 
+                LastAttemptCount++;
                 using var message = new HttpRequestMessage(HttpMethod.Post, ResponsesEndpoint)
                 {
                     Content = new ByteArrayContent(payload)
@@ -170,6 +182,7 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator
                         response,
                         _options.MaxResponseBytes,
                         deadline.Token);
+                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, Model);
                     return ParseEvaluation(responseBytes);
                 }
             }
@@ -305,7 +318,7 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator
                     {
                         if (evaluationJson is not null)
                         {
-                            throw new InvalidAnswerEvaluationException();
+                            throw new AnswerEvaluationProviderException("response_schema_invalid");
                         }
 
                         evaluationJson = text.GetString();
@@ -315,21 +328,21 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator
 
             if (string.IsNullOrWhiteSpace(evaluationJson))
             {
-                throw new InvalidAnswerEvaluationException();
+                throw new AnswerEvaluationProviderException("response_schema_invalid");
             }
 
             return JsonSerializer.Deserialize<AnswerEvaluationResult>(
                        evaluationJson,
                        EvaluationJsonOptions)
-                   ?? throw new InvalidAnswerEvaluationException();
+                   ?? throw new AnswerEvaluationProviderException("response_schema_invalid");
         }
         catch (JsonException)
         {
-            throw new InvalidAnswerEvaluationException();
+            throw new AnswerEvaluationProviderException("response_schema_invalid");
         }
         catch (InvalidOperationException)
         {
-            throw new InvalidAnswerEvaluationException();
+            throw new AnswerEvaluationProviderException("response_schema_invalid");
         }
     }
 

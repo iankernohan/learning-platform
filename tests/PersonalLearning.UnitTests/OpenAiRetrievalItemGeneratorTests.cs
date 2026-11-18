@@ -96,9 +96,10 @@ public sealed class OpenAiRetrievalItemGeneratorTests
         using var client = new HttpClient(handler);
         var generator = new OpenAiRetrievalItemGenerator(client, ApiKey, Options());
 
-        var exception = await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
+        var exception = await Assert.ThrowsAsync<RetrievalItemProviderException>(() =>
             generator.GenerateAsync(CreateRequest(), CancellationToken.None));
 
+        Assert.Equal("response_schema_invalid", exception.Code);
         Assert.DoesNotContain(privateProviderText, exception.ToString());
         Assert.DoesNotContain(SourceText, exception.ToString());
     }
@@ -164,6 +165,7 @@ public sealed class OpenAiRetrievalItemGeneratorTests
             Options() with { MaxRequestsPerProcess = 2, MaxRetries = 1 });
 
         await generator.GenerateAsync(CreateRequest(), CancellationToken.None);
+        Assert.Equal(2, generator.LastAttemptCount);
         var exception = await Assert.ThrowsAsync<RetrievalItemProviderException>(() =>
             generator.GenerateAsync(CreateRequest(), CancellationToken.None));
 
