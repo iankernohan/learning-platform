@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using PersonalLearning.Application.Ai;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.RetrievalItems;
@@ -44,7 +45,7 @@ public static class BenchmarkRunManifestFactory
             Hash(SerializeRubricMaterial()),
             Hash(ScorerMaterial()),
             outcomes.Count,
-            outcomes.Sum(outcome => Math.Max(0, outcome.AttemptCount)),
+            SumAttempts(outcomes),
             BenchmarkCostPreflight.MaximumAttemptCount,
             settings,
             report.Passed ? "passed" : "failed",
@@ -66,7 +67,7 @@ public static class BenchmarkRunManifestFactory
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
-        var usages = outcomes.Select(outcome => outcome.ProviderUsage)
+        var usages = outcomes.Select(outcome => SafeUsage(outcome.ProviderUsage))
             .Where(usage => usage is not null)
             .Select(usage => usage!)
             .ToArray();
@@ -84,7 +85,7 @@ public static class BenchmarkRunManifestFactory
             snapshots,
             outcomes.Length,
             summary?.Required ?? 0,
-            outcomes.Sum(outcome => Math.Max(0, outcome.AttemptCount)),
+            SumAttempts(outcomes),
             summary is not null &&
                 summary.Cases == outcomes.Length &&
                 summary.Passed >= summary.Required
@@ -138,6 +139,26 @@ public static class BenchmarkRunManifestFactory
 
     private static string Hash(byte[] material) =>
         Convert.ToHexString(SHA256.HashData(material)).ToLowerInvariant();
+
+    private static int SumAttempts(IEnumerable<BenchmarkCaseOutcome> outcomes) =>
+        outcomes.Sum(outcome =>
+            Math.Clamp(outcome.AttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase));
+
+    private static ProviderUsage? SafeUsage(ProviderUsage? usage)
+    {
+        if (usage is null)
+        {
+            return null;
+        }
+
+        var safe = new ProviderUsage(
+            usage.InputTokens is >= 0 and <= 10_000_000 ? usage.InputTokens : null,
+            usage.OutputTokens is >= 0 and <= 10_000_000 ? usage.OutputTokens : null,
+            usage.CostUsd is >= 0 and <= 1_000 ? usage.CostUsd : null);
+        return safe.InputTokens is null && safe.OutputTokens is null && safe.CostUsd is null
+            ? null
+            : safe;
+    }
 
     private static int? SumReturned(IEnumerable<int?> values)
     {

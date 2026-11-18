@@ -210,7 +210,7 @@ public static class BenchmarkReportWriter
                 case_id = safeCaseId,
                 workflow = SafeWorkflow(outcome.Workflow),
                 status = outcome.Passed ? "passed" : "failed",
-                attempt_count = Math.Clamp(outcome.AttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptCount),
+                attempt_count = Math.Clamp(outcome.AttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase),
                 diagnostics,
                 provider_usage = SafeUsage(outcome.ProviderUsage),
                 model_snapshot = IsSafeModelIdentifier(outcome.ModelSnapshot) ? outcome.ModelSnapshot : null
@@ -220,8 +220,10 @@ public static class BenchmarkReportWriter
         foreach (var workflow in report.Workflows)
         {
             writer.WriteLine(
-                $"aggregate workflow={workflow.Workflow} " +
-                $"passed={workflow.Passed}/{workflow.Cases} required={workflow.Required}");
+                $"aggregate workflow={SafeWorkflow(workflow.Workflow)} " +
+                $"passed={Math.Clamp(workflow.Passed, 0, BenchmarkScoring.LogicalCallCount)}/" +
+                $"{Math.Clamp(workflow.Cases, 0, BenchmarkScoring.LogicalCallCount)} " +
+                $"required={Math.Clamp(workflow.Required, 0, BenchmarkScoring.LogicalCallCount)}");
         }
 
         writer.WriteLine($"release_gate={(report.Passed ? "pass" : "fail")}");
@@ -258,6 +260,10 @@ public static class BenchmarkReportWriter
         Enum.IsDefined(diagnostic.Category) &&
         (diagnostic.Code is
             "provider_failure" or
+            "provider_timeout" or
+            "provider_unavailable" or
+            "provider_refusal" or
+            "provider_request_failed" or
             "response_schema_decode_failure" or
             "application_validation_failure" or
             "evidence_provenance_failure" or
@@ -268,5 +274,6 @@ public static class BenchmarkReportWriter
             "unsupported_factual_claim" or
             "input_limit_exceeded" or
             "request_limit_exceeded" or
+            "request_budget_exhausted" or
             "invalid_input");
 }

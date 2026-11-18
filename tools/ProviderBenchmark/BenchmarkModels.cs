@@ -66,6 +66,7 @@ public enum BenchmarkDiagnosticCategory
 public enum BenchmarkDiagnosticStage
 {
     Transport,
+    ProviderResponse,
     ResponseDecode,
     ApplicationValidation,
     EvidenceValidation,

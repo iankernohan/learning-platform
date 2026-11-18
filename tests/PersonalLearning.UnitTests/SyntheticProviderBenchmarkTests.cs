@@ -103,6 +103,22 @@ public sealed class SyntheticProviderBenchmarkTests
         Assert.Contains("\"inputTokens\":170", log.ToString(), StringComparison.Ordinal);
         Assert.Contains("\"outputTokens\":90", log.ToString(), StringComparison.Ordinal);
         Assert.All(report.Cases, outcome => Assert.Equal(1, outcome.AttemptCount));
+
+        using var manifest = JsonDocument.Parse(log.ToString().Split('\n')[0]["manifest=".Length..]);
+        var root = manifest.RootElement;
+        Assert.Equal("1", root.GetProperty("manifestVersion").GetString());
+        Assert.Equal("SHA-256", root.GetProperty("hashAlgorithm").GetString());
+        Assert.Matches("^[0-9a-f]{64}$", root.GetProperty("datasetHash").GetString());
+        Assert.Matches("^[0-9a-f]{64}$", root.GetProperty("rubricHash").GetString());
+        Assert.Matches("^[0-9a-f]{64}$", root.GetProperty("scorerHash").GetString());
+        var extraction = root.GetProperty("workflows")[0];
+        Assert.Equal("knowledge-extraction-v1", extraction.GetProperty("promptVersion").GetString());
+        Assert.Equal("1.0", extraction.GetProperty("schemaVersion").GetString());
+        Assert.Equal("gpt-6-luna", extraction.GetProperty("modelIdentifier").GetString());
+        Assert.Equal(
+            "gpt-6-luna-2026-11-18",
+            extraction.GetProperty("modelSnapshots")[0].GetString());
+        Assert.False(extraction.GetProperty("providerUsage").TryGetProperty("costUsd", out _));
     }
 
     [Fact]
@@ -186,6 +202,7 @@ public sealed class SyntheticProviderBenchmarkTests
         Assert.DoesNotContain(TestApiKey, log, StringComparison.Ordinal);
         Assert.DoesNotContain(SyntheticBenchmarkCases.Extraction[0].Request.OriginalContent, log);
         Assert.DoesNotContain(SyntheticBenchmarkCases.Evaluation[0].Input.Answer, log);
+        Assert.DoesNotContain("\"providerUsage\"", log, StringComparison.Ordinal);
     }
 
     [Fact]

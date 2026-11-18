@@ -53,7 +53,7 @@ public static class BenchmarkDiagnosticFactory
     public static BenchmarkDiagnostic ForProviderCode(string? code) =>
         code switch
         {
-            "response_schema_invalid" or "provider_incomplete" =>
+            "response_schema_invalid" or "provider_incomplete" or "response_limit_exceeded" =>
                 Create(
                     BenchmarkDiagnosticStage.ResponseDecode,
                     BenchmarkDiagnosticCategory.ResponseSchemaDecodeFailure,
@@ -64,11 +64,26 @@ public static class BenchmarkDiagnosticFactory
                     BenchmarkDiagnosticCategory.ApplicationValidationFailure,
                     "application_validation_failure",
                     code),
-            _ =>
+            "request_budget_exhausted" =>
+                Create(
+                    BenchmarkDiagnosticStage.ApplicationValidation,
+                    BenchmarkDiagnosticCategory.ApplicationValidationFailure,
+                    "application_validation_failure",
+                    "request_budget_exhausted"),
+            "provider_timeout" or "provider_unavailable" =>
                 Create(
                     BenchmarkDiagnosticStage.Transport,
                     BenchmarkDiagnosticCategory.ProviderFailure,
-                    "provider_failure")
+                    code),
+            "provider_refusal" or "provider_request_failed" =>
+                Create(
+                    BenchmarkDiagnosticStage.ProviderResponse,
+                    BenchmarkDiagnosticCategory.ProviderFailure,
+                    code),
+            _ => Create(
+                BenchmarkDiagnosticStage.Transport,
+                BenchmarkDiagnosticCategory.ProviderFailure,
+                "provider_failure")
         };
 
     public static BenchmarkDiagnostic ForAnswerValidation(InvalidAnswerEvaluationException exception) =>
