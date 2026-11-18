@@ -1,7 +1,9 @@
 # Synthetic provider benchmark
 
-**Status:** One live synthetic benchmark was run on 2026-11-18 UTC; the release
-gate failed. The ordinary test suite uses fake HTTP responses only.
+**Status:** One live synthetic v1 benchmark was run on 2026-11-18 UTC; its
+release gate failed. A separately authorized live v2 screening run also took
+place on 2026-11-18 UTC. The v2 run is not a release gate. The ordinary test
+suite uses fake HTTP responses only.
 
 The original 20 evaluation classifications and 8/20 result are the immutable
 v1 baseline. The v1 corpus, answer key, scorer, and recorded result remain
@@ -306,6 +308,77 @@ actual spend evidence**; remaining organization-limit headroom after the run is
 also unverified. Check provider billing records before any further paid use.
 Do not rerun or retry failed cases to change this result. The failed release
 gate blocks activation; this run does not authorize live user-content
+processing, deployment, or a spending-limit change.
+
+## Live v2 screening run record
+
+This separate record supplements, and does not revise or rescore, the immutable
+v1 result above.
+
+- Run date: **2026-11-18 UTC**.
+- Provider/model: **OpenAI GPT-6 Luna (`gpt-6-luna`)**. A metadata-only model
+  lookup verified access; the v2 report did not emit a dated model snapshot.
+- Authorization and safeguards: the owner accepted the v2 criteria, attested
+  sufficient headroom under the existing $5 organization-level limit, approved
+  the safeguards, and explicitly authorized this synthetic run. No billing
+  settings were changed. The repository's documented enforcement-lag risk
+  remains applicable.
+- Input: the 17 fixed synthetic v2 cases only. No user content was used.
+- Current standard rates checked on the official OpenAI pricing page:
+  **$0.10/M input and $0.50/M output**.
+- Preflight: **allowed**. It used the owner-reported prior-run cost of $0.0003
+  to pass $4.9997 as remaining budget. The conservative preflight ceiling
+  was **$3.280896** for up to 120 attempts; the CLI displayed the remaining
+  amount rounded to $5.00. The preflight does not independently inspect account
+  billing.
+- Sanitized command:
+
+  ```powershell
+  dotnet run --no-build --project tools/ProviderBenchmark -- --mode live-synthetic --benchmark-version v2 --workflow all --input-usd-per-million 0.10 --output-usd-per-million 0.50 --rates-verified-on 2026-11-18 --remaining-budget-usd 4.9997 --independent-authorization true --provider-hard-limit-verified true --disclosure-verified true --data-transmission-approved true --provider-controls-verified true --confirm-synthetic-only true
+  ```
+- Execution: **17/17 cases attempted once; 17 HTTP attempts total, no retries**.
+  No provider failures were reported.
+- Results: extraction **0/5**, retrieval **1/6**, answer evaluation **4/6**.
+  The runner reports v2 scores separately and applies no release threshold;
+  `status=completed` means execution completed, not provider readiness.
+- Extraction failures: `case-v2-extraction-01`, `case-v2-extraction-02`,
+  `case-v2-extraction-03`, and `case-v2-extraction-05` each had
+  `MissingRequiredConcept` and `UnadjudicatedClaim`;
+  `case-v2-extraction-04` had `UnadjudicatedClaim`.
+- Retrieval failures: `case-v2-retrieval-01` had `RedundantSelection`;
+  `case-v2-retrieval-02` had `NoGoSelection`;
+  `case-v2-retrieval-03` and `case-v2-retrieval-04` each had
+  `ValidButNotKeyedSelection`; `case-v2-retrieval-06` had the validation
+  failure `ApplicationContractFailure`. `case-v2-retrieval-05` passed.
+- Evaluation failures: `case-v2-9c2a15e7` and `case-v2-1bf470c6` each had
+  `RubricDisagreement`. The other four evaluation cases passed.
+- Extraction manifest: dataset `synthetic-extraction-v2`, rubric
+  `grounded-extraction-rubric-v2`, dataset SHA-256
+  `9861d43fac965a9c42f39a97f43d6adfd65256f97bbacea83f21b972919ca86c`, rubric
+  SHA-256 `66399a1baedef63ca323d44d59c651ba75b89f60cc84bfdbf3473fbbfc911a3f`,
+  scorer SHA-256
+  `eec94b10b735c3ef47d7ea093280ffa5344e9229e8a58a7afa8fc1a62cd32f7c`.
+- Retrieval manifest: dataset `synthetic-retrieval-v2`, rubric
+  `retrieval-selection-utility-v2`, dataset SHA-256
+  `45437ff4e6abe027c51e9a035e429664846d7164925951879220bac9549e2d6c`, rubric
+  SHA-256 `a7f1e28c0506cf4ed2e78a403a12d1b4f1f3a5cee6b35d3f40edfe39b644d21c`,
+  scorer SHA-256
+  `bbcb36392c1b82da5704faba64487560f335eee0f5a60da53aeac978bcf208d8`.
+- Evaluation manifest: dataset `synthetic-answer-evaluation-v2`, rubric
+  `adjudicated-answer-evaluation-rubric-v2`, dataset SHA-256
+  `2e9f1a03936f9fe3ec40eb7897790354f9e585f6dd94a63356461cc8c9b3809a`, rubric
+  SHA-256 `7ce8b0ee41ac7e4e5681eff09a8b30263790390496d9ecb547fc0da7fd306fc3`,
+  scorer SHA-256
+  `a3b6b1c66aa484f21f23f7897a02ec7c3067c4b43c46ca7e34ab941dfaf59edd`.
+
+Usage and cost limitation: the v2 report emitted attempt counts, but not actual
+provider token usage or billed cost. The prior v1 run's owner-reported $0.0003
+is not this v2 run's billed cost. Therefore actual v2 usage and cost are
+**unknown from the run record**; verify them in provider billing records before
+any further paid use. The $3.280896 figure is only the conservative preflight
+ceiling, not actual spend evidence. Do not rerun or retry failed cases to
+change these results. The historical v1 release failure remains unchanged;
+this v2 screening does not authorize provider activation, real user-content
 processing, deployment, or a spending-limit change.
 
 ## Versioned diagnostics and comparison manifest
