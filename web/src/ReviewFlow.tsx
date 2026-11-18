@@ -169,6 +169,13 @@ export function ReviewFlow({ token }: { token: string }) {
           </Box>}
           {evaluation && <Stack spacing={1}>
             <Alert severity="info">{evaluation.feedback}</Alert>
+            {evaluation.completeness && evaluation.conceptualUnderstanding && evaluation.relevance && (
+              <Typography variant="body2">
+                Correctness: {evaluation.correctness} · Completeness: {evaluation.completeness}
+                {' · '}Conceptual understanding: {evaluation.conceptualUnderstanding}
+                {' · '}Relevance: {evaluation.relevance}
+              </Typography>
+            )}
             {evaluation.omissions.map((finding, index) => (
               <Typography key={`omission-${index}`}>Omission: {finding.description}</Typography>
             ))}
@@ -181,7 +188,7 @@ export function ReviewFlow({ token }: { token: string }) {
           </Stack>}
           {readyToConfirm && evaluation && <Stack spacing={1}>
             <Typography>
-              Suggested rating: <strong>{evaluation.suggestedRating}</strong>
+              Suggested recall rating (advisory): <strong>{evaluation.suggestedRating}</strong>
             </Typography>
             <FormControl>
               <Typography component="legend">Confirm or change your recall rating</Typography>

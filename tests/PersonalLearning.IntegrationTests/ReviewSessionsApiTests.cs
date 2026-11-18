@@ -1231,7 +1231,10 @@ public sealed class ReviewSessionsApiTests
                 SchedulingRating.Good,
                 0.9,
                 input.FollowUpAnswer is null ? followUpEvidence : null,
-                input.FollowUpAnswer is null && followUpEvidence is not null));
+                input.FollowUpAnswer is null && followUpEvidence is not null,
+                AnswerCompleteness.Complete,
+                ConceptualUnderstanding.Demonstrated,
+                AnswerRelevance.Relevant));
         }
     }
 }

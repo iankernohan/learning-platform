@@ -17,8 +17,18 @@ public sealed class AnswerEvaluationProviderException(string code)
     public string Code { get; } = code;
 }
 
-public sealed class InvalidAnswerEvaluationException() :
-    Exception("The answer evaluation could not be validated.");
+public enum AnswerEvaluationValidationFailure
+{
+    ContractViolation,
+    UnsupportedFactualClaim
+}
+
+public sealed class InvalidAnswerEvaluationException(
+    AnswerEvaluationValidationFailure failure = AnswerEvaluationValidationFailure.ContractViolation) :
+    Exception("The answer evaluation could not be validated.")
+{
+    public AnswerEvaluationValidationFailure Failure { get; } = failure;
+}
 
 public sealed class ReviewSessionNotFoundException() :
     Exception("The review session was not found.");

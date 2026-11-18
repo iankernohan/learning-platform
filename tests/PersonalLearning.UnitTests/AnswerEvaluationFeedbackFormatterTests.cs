@@ -11,7 +11,8 @@ public sealed class AnswerEvaluationFeedbackFormatterTests
             "A neural network learns patterns from examples.");
         var misconception = new AnswerEvaluationFinding(
             "network stores exact examples",
-            "A neural network does not store exact examples.");
+            "A neural network does not store exact examples.",
+            "It memorizes exact examples.");
         var evaluation = new AnswerEvaluationResult(
             AnswerEvaluationValidator.CurrentContractVersion,
             AnswerCorrectness.PartiallyCorrect,
@@ -22,7 +23,10 @@ public sealed class AnswerEvaluationFeedbackFormatterTests
             SchedulingRating.Hard,
             0.8,
             null,
-            false);
+            false,
+            AnswerCompleteness.Partial,
+            ConceptualUnderstanding.Partial,
+            AnswerRelevance.Relevant);
 
         var feedback = AnswerEvaluationFeedbackFormatter.FormatFeedback(evaluation);
         var formattedOmission = Assert.Single(AnswerEvaluationFeedbackFormatter.FormatFindings(
@@ -36,6 +40,7 @@ public sealed class AnswerEvaluationFeedbackFormatterTests
         Assert.Contains("Important point to include:", feedback, StringComparison.Ordinal);
         Assert.Contains(omission.Description, feedback, StringComparison.Ordinal);
         Assert.Contains("Review this misconception against the approved material:", feedback, StringComparison.Ordinal);
+        Assert.Contains("You wrote: “It memorizes exact examples.”", feedback, StringComparison.Ordinal);
         Assert.Contains(misconception.Description, feedback, StringComparison.Ordinal);
         Assert.StartsWith("Important point to include:", formattedOmission.Description, StringComparison.Ordinal);
         Assert.Equal(omission.Evidence, formattedOmission.Evidence);
@@ -43,6 +48,7 @@ public sealed class AnswerEvaluationFeedbackFormatterTests
             "Review this misconception against the approved material:",
             formattedMisconception.Description,
             StringComparison.Ordinal);
+        Assert.Contains("You wrote: “It memorizes exact examples.”", formattedMisconception.Description, StringComparison.Ordinal);
         Assert.Equal(misconception.Evidence, formattedMisconception.Evidence);
     }
 
@@ -60,7 +66,10 @@ public sealed class AnswerEvaluationFeedbackFormatterTests
             SchedulingRating.Good,
             0.9,
             null,
-            false);
+            false,
+            AnswerCompleteness.Complete,
+            ConceptualUnderstanding.Demonstrated,
+            AnswerRelevance.Relevant);
 
         var feedback = AnswerEvaluationFeedbackFormatter.FormatFeedback(evaluation);
 

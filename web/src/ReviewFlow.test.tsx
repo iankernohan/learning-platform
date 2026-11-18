@@ -7,6 +7,9 @@ import type { AnswerEvaluation, ReviewSession } from './reviewSessions'
 const evaluation = (followUpQuestion: string | null = null): AnswerEvaluation => ({
   contractVersion: '1.0',
   correctness: 'PartiallyCorrect',
+  completeness: 'Partial',
+  conceptualUnderstanding: 'Partial',
+  relevance: 'Relevant',
   omissions: [{ description: 'Explain how examples are used.', evidence: 'learns patterns from examples' }],
   misconceptions: [],
   evidenceUsed: ['learns patterns from examples'],
@@ -167,7 +170,8 @@ describe('review flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit follow-up' }))
 
     expect(await screen.findByText(/You recalled the main idea/)).toBeTruthy()
-    expect(screen.getByText(/Suggested rating:/)).toBeTruthy()
+    expect(screen.getByText(/Correctness: PartiallyCorrect · Completeness: Partial/)).toBeTruthy()
+    expect(screen.getByText(/Suggested recall rating \(advisory\):/)).toBeTruthy()
     fireEvent.click(screen.getByLabelText('Hard'))
     expect((screen.getByLabelText('Hard') as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Confirm rating' }))

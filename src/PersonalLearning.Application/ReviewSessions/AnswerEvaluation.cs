@@ -9,7 +9,32 @@ public enum AnswerCorrectness
     Correct
 }
 
-public sealed record AnswerEvaluationFinding(string Description, string Evidence);
+public enum AnswerCompleteness
+{
+    Complete,
+    Partial,
+    Incomplete
+}
+
+public enum ConceptualUnderstanding
+{
+    Demonstrated,
+    Partial,
+    NotDemonstrated,
+    Misunderstood
+}
+
+public enum AnswerRelevance
+{
+    Relevant,
+    PartiallyRelevant,
+    Irrelevant
+}
+
+public sealed record AnswerEvaluationFinding(
+    string Description,
+    string Evidence,
+    string? LearnerAnswerQuote = null);
 
 public sealed record AnswerEvaluationResult(
     string ContractVersion,
@@ -21,7 +46,10 @@ public sealed record AnswerEvaluationResult(
     SchedulingRating SuggestedRating,
     double Confidence,
     string? FollowUpEvidence,
-    bool FollowUpPurposeful);
+    bool FollowUpPurposeful,
+    AnswerCompleteness? Completeness = null,
+    ConceptualUnderstanding? ConceptualUnderstanding = null,
+    AnswerRelevance? Relevance = null);
 
 public sealed record AnswerEvaluationInput(
     string Prompt,

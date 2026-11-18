@@ -2,7 +2,7 @@ namespace PersonalLearning.Application.ReviewSessions;
 
 public sealed class AnswerEvaluationValidator
 {
-    public const string CurrentContractVersion = "1.1";
+    public const string CurrentContractVersion = "1.2";
     public const int MaximumFindingsPerCategory = 5;
 
     public AnswerEvaluationResult Validate(
@@ -15,6 +15,12 @@ public sealed class AnswerEvaluationValidator
 
         if (result.ContractVersion != CurrentContractVersion ||
             !Enum.IsDefined(result.Correctness) ||
+            result.Completeness is null ||
+            !Enum.IsDefined(result.Completeness.Value) ||
+            result.ConceptualUnderstanding is null ||
+            !Enum.IsDefined(result.ConceptualUnderstanding.Value) ||
+            result.Relevance is null ||
+            !Enum.IsDefined(result.Relevance.Value) ||
             !Enum.IsDefined(result.SuggestedRating) ||
             !double.IsFinite(result.Confidence) ||
             result.Confidence is < 0 or > 1 ||
@@ -42,20 +48,26 @@ public sealed class AnswerEvaluationValidator
 
         if (result.EvidenceUsed.Any(evidence =>
                 string.IsNullOrWhiteSpace(evidence) ||
-                evidence.Length > 1_000 ||
-                !IsGrounded(evidence, input)))
+                evidence.Length > 1_000))
         {
             throw new InvalidAnswerEvaluationException();
         }
 
-        ValidateFindings(result.Omissions, input);
-        ValidateFindings(result.Misconceptions, input);
+        if (result.EvidenceUsed.Any(evidence => !IsGrounded(evidence, input)))
+        {
+            throw new InvalidAnswerEvaluationException(
+                AnswerEvaluationValidationFailure.UnsupportedFactualClaim);
+        }
+
+        ValidateFindings(result.Omissions, input, requireLearnerAnswerQuote: false);
+        ValidateFindings(result.Misconceptions, input, requireLearnerAnswerQuote: true);
         return result;
     }
 
     private static void ValidateFindings(
         IReadOnlyList<AnswerEvaluationFinding> findings,
-        AnswerEvaluationInput input)
+        AnswerEvaluationInput input,
+        bool requireLearnerAnswerQuote)
     {
         foreach (var finding in findings)
         {
@@ -65,12 +77,25 @@ public sealed class AnswerEvaluationValidator
                 string.IsNullOrWhiteSpace(finding.Evidence) ||
                 finding.Evidence.Length > 1_000 ||
                 !finding.Evidence.Contains(finding.Description, StringComparison.Ordinal) ||
-                !IsGrounded(finding.Evidence, input))
+                (requireLearnerAnswerQuote && finding.LearnerAnswerQuote is null) ||
+                (finding.LearnerAnswerQuote is not null &&
+                 (string.IsNullOrWhiteSpace(finding.LearnerAnswerQuote) ||
+                  finding.LearnerAnswerQuote.Length > 1_000 ||
+                  !GetCurrentAnswer(input).Contains(finding.LearnerAnswerQuote, StringComparison.Ordinal))))
             {
                 throw new InvalidAnswerEvaluationException();
             }
+
+            if (!IsGrounded(finding.Evidence, input))
+            {
+                throw new InvalidAnswerEvaluationException(
+                    AnswerEvaluationValidationFailure.UnsupportedFactualClaim);
+            }
         }
     }
+
+    private static string GetCurrentAnswer(AnswerEvaluationInput input) =>
+        input.FollowUpAnswer ?? input.Answer;
 
     private static bool IsGrounded(string evidence, AnswerEvaluationInput input) =>
         input.SourceEvidence.Any(source => source.Contains(evidence, StringComparison.Ordinal)) ||

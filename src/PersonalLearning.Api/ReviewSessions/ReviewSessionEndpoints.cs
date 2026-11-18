@@ -224,6 +224,9 @@ public static class ReviewSessionEndpoints
         var followUpQuestion = AnswerEvaluationFollowUpFormatter.Format(evaluation);
         return new(
             evaluation.Correctness.ToString(),
+            evaluation.Completeness?.ToString(),
+            evaluation.ConceptualUnderstanding?.ToString(),
+            evaluation.Relevance?.ToString(),
             AnswerEvaluationFeedbackFormatter.FormatFindings(
                 evaluation.Omissions,
                 "Important point to include"),

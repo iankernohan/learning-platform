@@ -28,8 +28,11 @@ public sealed class SyntheticProviderBenchmarkTests
 
         var kinds = SyntheticBenchmarkCases.Evaluation
             .Select(testCase => SyntheticBenchmarkAnswerKey.ForEvaluation(testCase.Id).Kind)
-            .ToHashSet();
-        Assert.Equal(Enum.GetValues<EvaluationAnswerKind>().ToHashSet(), kinds);
+            .ToArray();
+        Assert.Equal(Enum.GetValues<EvaluationAnswerKind>().ToHashSet(), kinds.ToHashSet());
+        Assert.All(
+            Enum.GetValues<EvaluationAnswerKind>(),
+            kind => Assert.Equal(4, kinds.Count(actual => actual == kind)));
         Assert.All(SyntheticBenchmarkCases.AllCaseIds, id =>
             Assert.Matches("^case-[0-9a-f]{8}$", id));
         Assert.DoesNotContain(
@@ -252,7 +255,10 @@ public sealed class SyntheticProviderBenchmarkTests
             SchedulingRating.Good,
             0.9,
             null,
-            false);
+            false,
+            AnswerCompleteness.Complete,
+            ConceptualUnderstanding.Demonstrated,
+            AnswerRelevance.Relevant);
         var unsupportedEvidence = materiallyIncorrectAnswer with
         {
             EvidenceUsed = ["This evidence is absent from the source."],
@@ -573,7 +579,24 @@ public sealed class SyntheticProviderBenchmarkTests
                     : SchedulingRating.Good,
                 0.9,
                 null,
-                false);
+                false,
+                expected.Kind switch
+                {
+                    EvaluationAnswerKind.PartiallyCorrect or EvaluationAnswerKind.CorrectPoorExplanation =>
+                        AnswerCompleteness.Partial,
+                    EvaluationAnswerKind.Incorrect or EvaluationAnswerKind.PlausibleMisconception =>
+                        AnswerCompleteness.Incomplete,
+                    _ => AnswerCompleteness.Complete
+                },
+                expected.Kind switch
+                {
+                    EvaluationAnswerKind.PartiallyCorrect => ConceptualUnderstanding.Partial,
+                    EvaluationAnswerKind.Incorrect or EvaluationAnswerKind.PlausibleMisconception =>
+                        ConceptualUnderstanding.Misunderstood,
+                    EvaluationAnswerKind.CorrectPoorExplanation => ConceptualUnderstanding.NotDemonstrated,
+                    _ => ConceptualUnderstanding.Demonstrated
+                },
+                AnswerRelevance.Relevant);
             return JsonResponse(ResponsesEnvelope(JsonSerializer.Serialize(
                 result,
                 new JsonSerializerOptions(JsonSerializerDefaults.Web)

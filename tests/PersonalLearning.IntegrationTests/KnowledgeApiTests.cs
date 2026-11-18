@@ -1627,7 +1627,10 @@ public sealed class KnowledgeApiTests
                 SchedulingRating.Good,
                 0.9,
                 null,
-                false));
+                false,
+                AnswerCompleteness.Complete,
+                ConceptualUnderstanding.Demonstrated,
+                AnswerRelevance.Relevant));
         }
     }
 }
