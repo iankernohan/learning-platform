@@ -255,13 +255,14 @@ not billed-cost evidence.
 
 Each run manifest fingerprints only the exact v1 dataset and cases executed
 by `BenchmarkRunner`, their separate v1 rubric and answer key, and the active
-v1 scorer implementation using SHA-256. The six adjudication v2 fixtures are
-not part of this run and therefore do not affect these fingerprints. It also records
-workflow prompt/schema versions, configured model identifiers, response model
-snapshots when returned, case/attempt counts, normalized status, thresholds,
-and fixed execution/cost safeguards. The old v1 run record above is immutable:
-its missing attempt counts, usage, and snapshots are not inferred from its
-aggregate results or backfilled into its historical record.
+v1 scorer plus its extraction, retrieval, and answer-evaluation validator
+implementations using SHA-256. The six adjudication v2 fixtures are not part
+of this run and therefore do not affect these fingerprints. It also records
+workflow prompt/schema versions, configured model identifiers, response
+model snapshots when returned, case/attempt counts, normalized status,
+thresholds, and fixed execution/cost safeguards. The old v1 run record above
+is immutable: its missing attempt counts, usage, and snapshots are not inferred
+from its aggregate results or backfilled into its historical record.
 
 Example sanitized JSON-lines shape from fake-only fixtures (hashes are
 placeholders, not fingerprints of a live or historical run):

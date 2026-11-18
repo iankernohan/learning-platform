@@ -12,7 +12,13 @@ namespace ProviderBenchmark;
 
 public static class BenchmarkRunManifestFactory
 {
-    private const string ScorerResource = "ProviderBenchmark.BenchmarkScoring.cs";
+    private static readonly string[] ScorerResources =
+    [
+        "ProviderBenchmark.BenchmarkScoring.cs",
+        "PersonalLearning.Application.Knowledge.KnowledgeExtractionValidator.cs",
+        "PersonalLearning.Application.RetrievalItems.RetrievalItemGenerationValidator.cs",
+        "PersonalLearning.Application.ReviewSessions.AnswerEvaluationValidator.cs"
+    ];
 
     public static BenchmarkRunManifest Create(BenchmarkReport report)
     {
@@ -116,11 +122,14 @@ public static class BenchmarkRunManifestFactory
     {
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
-        using var stream = typeof(BenchmarkRunManifestFactory).Assembly
-            .GetManifestResourceStream(ScorerResource)
-            ?? throw new InvalidOperationException("Benchmark scorer fingerprint resource is unavailable.");
-        writer.Write(ScorerResource);
-        writer.Write(SHA256.HashData(stream));
+        foreach (var resourceName in ScorerResources)
+        {
+            using var stream = typeof(BenchmarkRunManifestFactory).Assembly
+                .GetManifestResourceStream(resourceName)
+                ?? throw new InvalidOperationException("Benchmark scorer fingerprint resource is unavailable.");
+            writer.Write(resourceName);
+            writer.Write(SHA256.HashData(stream));
+        }
 
         writer.Flush();
         return buffer.ToArray();

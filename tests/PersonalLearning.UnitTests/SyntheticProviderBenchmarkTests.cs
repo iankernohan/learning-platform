@@ -118,8 +118,18 @@ public sealed class SyntheticProviderBenchmarkTests
             "ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af",
             root.GetProperty("rubricHash").GetString());
         Assert.Equal(
-            "ad1e6c4827957cfe1b87dca84def08f6bf7e3e225d3f2e2946bdc8acb575e437",
+            "8e9e6b29d380304e34333301e8243ceeb1a65e7f94e92966c61863547fe32491",
             root.GetProperty("scorerHash").GetString());
+        var scorerResources = typeof(BenchmarkRunManifestFactory).Assembly.GetManifestResourceNames();
+        Assert.Contains(
+            "PersonalLearning.Application.Knowledge.KnowledgeExtractionValidator.cs",
+            scorerResources);
+        Assert.Contains(
+            "PersonalLearning.Application.RetrievalItems.RetrievalItemGenerationValidator.cs",
+            scorerResources);
+        Assert.Contains(
+            "PersonalLearning.Application.ReviewSessions.AnswerEvaluationValidator.cs",
+            scorerResources);
         var extraction = root.GetProperty("workflows")[0];
         Assert.Equal("knowledge-extraction-v1", extraction.GetProperty("promptVersion").GetString());
         Assert.Equal("1.0", extraction.GetProperty("schemaVersion").GetString());
