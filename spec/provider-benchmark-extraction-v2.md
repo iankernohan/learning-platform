@@ -1,11 +1,12 @@
 # Synthetic extraction benchmark v2
 
-**Status:** Local adjudication fixtures only; not a provider run.
+**Status:** Local adjudication fixtures with a separately selectable v2 runner
+path; not a provider run or authorization to spend.
 
 This version is separate from the immutable extraction v1 scorer, its fixed
 answer key, manifest fingerprints, release thresholds, and recorded 2026-11-18
 run in `provider-benchmark.md`. It does not change application validation or
-join the benchmark runner. No live v2 run is authorized by these fixtures.
+join the v1 runner. No live v2 run is authorized by these fixtures.
 
 ## Dataset and rubric
 
@@ -53,7 +54,10 @@ substring matching or an uncalibrated second-model judge.
 | `case-v2-extraction-04` | “Evaporation changes liquid water into ice” fails as `UnsupportedFactualContent` although its cited excerpt is an exact source substring; the source only says liquid particles enter the gas phase. |
 | `case-v2-extraction-05` | A relationship with an absent endpoint yields `InvalidReference`. |
 
-The unit tests call only the local scorer and application validator. They do
-not construct provider clients or make network calls. The v2 fixtures are not
-included in v1 hashes, reports, thresholds, or run records. Any future live
-v2 run requires owner review of the criteria and explicit authorization.
+The scorer unit tests call only the local scorer and application validator.
+Runner integration tests use existing provider adapters with in-memory fake
+HTTP responses; they make no network calls. The v2 fixtures are not included
+in v1 hashes, reports, thresholds, or run records. Any future live v2 run
+requires owner review of the criteria, independent verification of actual
+billing and remaining spend headroom, and separate authorization for both the
+paid synthetic run and credential use.

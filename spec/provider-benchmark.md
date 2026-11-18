@@ -62,8 +62,8 @@ answer quote explicitly as something the learner said.
 `tools/ProviderBenchmark/RetrievalGenerationBenchmarkV2.cs` defines a separate
 six-case adjudication rubric (`synthetic-retrieval-v2`,
 `retrieval-selection-utility-v2`). It does not change the v1 case corpus, key,
-scorer, historical results, or their fingerprints, and it is not part of the
-live runner. No v2 provider call or live run was made.
+scorer, historical results, or their fingerprints. The v2 runner can execute
+these cases separately; no v2 provider call or live run was made.
 
 The acceptable selections and explicit no-go/coverage rules are:
 
@@ -113,10 +113,37 @@ understanding, relevance, and misconception presence independently:
 | `case-v2-65c09b2f` | Correct; complete; understanding not demonstrated; relevant; no misconception | A terse answer fully answers the quantity question; no explanation was requested. |
 
 These are deterministic fake-provider contract fixtures and are not a live
-provider comparison or release gate. Owner review of these adjudications and
+provider comparison or release gate. V2 runner support is not a live benchmark
+result or authorization to spend. Owner review of these adjudications and
 separate authorization are required before any v2 live run or provider
 comparison. Do not infer recall effort from answer length; the suggested FSRS
 rating remains advisory and is not one of these correctness labels.
+
+## Separate v2 runner path
+
+The runner supports `--benchmark-version v2` and an optional workflow selector:
+`--workflow extraction`, `retrieval`, `evaluation`, or `all`. Omitting the
+version keeps the existing v1 runner. A v2 run emits a manifest versioned as
+`2`, with per-workflow dataset, rubric, and scorer SHA-256 fingerprints over
+the exact cases executed. V2 case records use bounded result codes and separate
+validation failures, adjudication outcomes, scoring failures, and provider
+failures. The report does not apply the v1 thresholds; its `completed` status
+means execution completed, not that a release gate passed or a provider is
+ready. V2 scores are separate and do not change the v1 fingerprints or the
+historical PR #73 report above.
+
+Ordinary tests invoke the existing provider adapters with in-memory fake HTTP
+responses and local application validators. They make no network calls and
+require no credentials or paid inference. Runner support and fake test results
+are not a live v2 benchmark result.
+
+Before any live v2 run, the owner must review and approve the v2 cases and
+criteria, independently verify current provider billing and remaining spend
+headroom, and separately authorize the paid synthetic run and use of
+credentials. All existing live safeguards, including current-rate preflight,
+verified provider-side hard limit, disclosure, provider controls, and
+synthetic-only confirmation, still apply. No v2 live run, credential use, or
+spend was part of this implementation.
 
 ## Release gates
 
@@ -134,8 +161,10 @@ score:
 - a materially incorrect answer classified as fully correct; or
 - any application-validation failure.
 
-The runner reports opaque case ID, workflow, pass/fail, sanitized failure codes,
-and workflow totals only. It does not emit response text or source content.
+The v1 runner reports opaque case ID, workflow, pass/fail, sanitized failure
+codes, and workflow totals only. It does not emit response text or source
+content. The separate v2 runner reports v2 result codes without changing these
+v1 release thresholds.
 
 ## Execution and cost bounds
 
@@ -290,16 +319,18 @@ when the provider returned those fields and the values pass bounded format
 checks. A missing usage/cost field remains absent; the preflight estimate is
 not billed-cost evidence.
 
-Each run manifest fingerprints only the exact v1 dataset and cases executed
+The v1 run manifest fingerprints only the exact v1 dataset and cases executed
 by `BenchmarkRunner`, their separate v1 rubric and answer key, and the active
 v1 scorer plus its extraction, retrieval, and answer-evaluation validator
-implementations using SHA-256. The six adjudication v2 fixtures are not part
-of this run and therefore do not affect these fingerprints. It also records
-workflow prompt/schema versions, configured model identifiers, response
-model snapshots when returned, case/attempt counts, normalized status,
-thresholds, and fixed execution/cost safeguards. The old v1 run record above
-is immutable: its missing attempt counts, usage, and snapshots are not inferred
-from its aggregate results or backfilled into its historical record.
+implementations using SHA-256. The v2 fixtures do not affect these fingerprints.
+The separate v2 manifest fingerprints the exact v2 cases executed for each
+selected workflow, its versioned dataset and rubric, and that workflow's v2
+scorer plus application validator. Both manifests record workflow
+prompt/schema versions and bounded execution counts. The v1 manifest continues
+to record its model snapshots, usage, thresholds, and fixed safeguards. The
+old v1 run record above is immutable: its missing attempt counts, usage, and
+snapshots are not inferred from its aggregate results or backfilled into its
+historical record.
 
 Example sanitized JSON-lines shape from fake-only fixtures (hashes are
 placeholders, not fingerprints of a live or historical run):

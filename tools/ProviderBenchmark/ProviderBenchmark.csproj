@@ -9,6 +9,16 @@
 
   <ItemGroup>
     <EmbeddedResource Include="BenchmarkScoring.cs" LogicalName="ProviderBenchmark.BenchmarkScoring.cs" />
+    <EmbeddedResource Include="SyntheticExtractionBenchmarkV2.cs"
+                      LogicalName="ProviderBenchmark.SyntheticExtractionBenchmarkV2.cs" />
+    <EmbeddedResource Include="RetrievalGenerationBenchmarkV2.cs"
+                      LogicalName="ProviderBenchmark.RetrievalGenerationBenchmarkV2.cs" />
+    <EmbeddedResource Include="AnswerEvaluationBenchmarkV2.cs"
+                      LogicalName="ProviderBenchmark.AnswerEvaluationBenchmarkV2.cs" />
+    <EmbeddedResource Include="AnswerEvaluationBenchmarkV2Key.cs"
+                      LogicalName="ProviderBenchmark.AnswerEvaluationBenchmarkV2Key.cs" />
+    <EmbeddedResource Include="BenchmarkV2Scoring.cs"
+                      LogicalName="ProviderBenchmark.BenchmarkV2Scoring.cs" />
     <EmbeddedResource Include="..\..\src\PersonalLearning.Application\Knowledge\KnowledgeExtractionValidator.cs"
                       LogicalName="PersonalLearning.Application.Knowledge.KnowledgeExtractionValidator.cs" />
     <EmbeddedResource Include="..\..\src\PersonalLearning.Application\RetrievalItems\RetrievalItemGenerationValidator.cs"
