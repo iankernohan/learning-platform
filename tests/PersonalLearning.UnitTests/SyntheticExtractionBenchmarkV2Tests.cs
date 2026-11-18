@@ -8,7 +8,19 @@ public sealed class SyntheticExtractionBenchmarkV2Tests
     public void SupportedParaphraseAndAlternativeEvidencePass()
     {
         var testCase = SyntheticExtractionBenchmarkV2.Cases[0];
-        var paraphrase = SyntheticExtractionBenchmarkV2.Score(testCase);
+        var paraphrase = SyntheticExtractionBenchmarkV2.Score(testCase with
+        {
+            Output = testCase.Output with
+            {
+                Concepts =
+                [
+                    testCase.Output.Concepts[0] with
+                    {
+                        Definition = "Information represented using bits."
+                    }
+                ]
+            }
+        });
         var alternateEvidence = SyntheticExtractionBenchmarkV2.Score(testCase with
         {
             Output = testCase.Output with
