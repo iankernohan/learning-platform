@@ -162,7 +162,7 @@ public static class ProviderBenchmarkCommand
             }
         }
 
-        var version = options.GetValueOrDefault("--benchmark-version", "v1").ToLowerInvariant();
+        var version = options.GetValueOrDefault("--benchmark-version", "v1");
         var workflow = options.GetValueOrDefault("--workflow", "all").ToLowerInvariant();
         return options.TryGetValue("--mode", out var mode) &&
             mode is "preflight" or "live-synthetic" &&
