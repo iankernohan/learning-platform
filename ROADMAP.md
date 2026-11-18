@@ -7,7 +7,7 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-11-17, `main` contains the .NET modular monolith, React frontend,
+As of 2026-11-18, `main` contains the .NET modular monolith, React frontend,
 PostgreSQL migrations, and CI. Authentication, source capture, source-linked
 knowledge review and retrieval generation, retrieval-item editing/activation,
 review sessions, review settings, and a read-only progress dashboard are
@@ -30,6 +30,20 @@ The provider decision record was merged in PR #61; its backend and frontend
 checks passed. Both CI jobs also passed on the later merge commit `b3d87c7`
 in run [44124865442](https://github.com/iankernohan/learning-platform/actions/runs/44124865442).
 
+PRs #69–#72 added and verified consent enforcement, the fake-testable
+benchmark runner, provider workflow hardening, and the owner-supplied provider
+controls record. PR #73 recorded the first owner-authorized live synthetic
+benchmark. Its immutable v1 result failed the release gate: extraction 0/10,
+retrieval 0/10, and answer evaluation 8/20. The preflight estimate was
+$3.280896 against owner-reported $5 remaining headroom, but actual provider
+usage and billed cost were not captured; billing and current headroom must be
+verified before any further paid call. PRs #78–#81 completed the v2 scoring
+and diagnostic follow-ups for #74–#77. They add separate adjudication
+fixtures/scorers and preserve the v1 run, but v2 is not connected to the live
+runner and has not been run with a provider. Backend and frontend checks
+passed for those PRs; both CI jobs passed on current `main` at `71fb47e` in
+run [44337488627](https://github.com/iankernohan/learning-platform/actions/runs/44337488627).
+
 The full learning lifecycle is **not yet available with the default
 configuration**: all three model-backed workflows remain unavailable and
 fail closed. The owner has approved minimized payloads for all three
@@ -47,19 +61,19 @@ generating an owner-controlled key. The owner corrected the limit scope: the
 only configured $5 budget is organization-level, with no reset configured;
 there is no separate $5 monthly project limit. OpenAI documentation says
 organization limits apply across projects, so other organization projects
-can share that budget. Actual organization usage and available limit were not
-verified; prepaid credit balance does not establish spend-limit headroom.
-The owner additionally confirmed Global project geography, all models enabled
-in Model Usage, and $5 remaining prepaid balance. Both alerts are configured
-for the expected owner email, but alert-specific delivery is unverified. The
-owner accepts the possibility of slight overspending due to enforcement lag;
-the $5 target is not an absolute ceiling. No key provisioning, paid benchmark,
-provider activation, or deployment is authorized. Benchmark usage remains
-within the approved $5 monthly maximum-target from merged PR #68, but no
-additional allowance or limit increase is approved; execution requires
-separate explicit owner authorization and verified budget headroom. The
-synthetic benchmark has not yet been run. See
-`spec/ai-provider-data-handling-decision.md`.
+can share that budget. Actual organization usage and available headroom after
+the PR #73 run are unverified; prepaid credit balance does not establish
+spend-limit headroom. The owner additionally confirmed Global project
+geography, all models enabled in Model Usage, and $5 remaining prepaid balance
+before the run. Both alerts are configured for the expected owner email, but
+alert-specific delivery is unverified. The owner accepts the possibility of
+slight overspending due to enforcement lag; the $5 target is not an absolute
+ceiling. No further paid benchmark, credential provisioning, provider
+activation, or deployment is authorized. No additional allowance or limit
+increase is approved. Any future paid run requires separate explicit owner
+authorization, review of the revised v2 criteria, and verified actual billing
+and remaining spend headroom. See
+`spec/ai-provider-data-handling-decision.md` and `spec/provider-benchmark.md`.
 
 The progress dashboard, full-lifecycle integration coverage, and A2UI
 presentation are implemented and verified in merged PRs #55, #56, and #59.
@@ -67,9 +81,12 @@ GitHub milestones 6–9 are closed after verifying their implementation
 outcomes and passing CI. Issue #57 is closed by PR #59; its stale
 `factory:ready` label has been removed. The next milestone plans disclosure,
 provider safeguards, synthetic benchmarking, and activation readiness.
-Live provider activation remains blocked on implementation and operational
-verification, and deployment remains unstarted pending review of hosting
-limits and any recurring costs.
+Consent, adapter safeguards, and the owner controls record have merged, but
+the benchmark release gate failed. The v2 scoring and diagnostic follow-ups
+are merged; the next implementation is to wire those scorers into the
+benchmark runner before reconsidering a v2 run. Live provider activation
+remains blocked on that work and operational verification, and deployment
+remains unstarted pending review of hosting limits and any recurring costs.
 
 ## Delivery sequence
 
@@ -88,36 +105,28 @@ capabilities or planned work outside those milestones.
 | 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged (#31, #36). Gated answer-evaluation adapter merged in #45; live use remains approval-gated. | Implemented; GitHub milestone closed |
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation with allowlisted components/actions and ordinary React fallback merged in #59. | Implemented; GitHub milestone closed |
-| 10. Benchmarked, Controlled AI Provider Readiness | Implement disclosure and consent, verify and harden all three existing adapters, prepare owner-controlled provider safeguards, and run the synthetic benchmark inside the existing $5 monthly budget. Document all activation prerequisites and evidence; neither deployment nor live user-content processing is authorized by this milestone. | Planned; activation blocked on implementation and operational verification |
+| 10. Benchmarked, Controlled AI Provider Readiness | Consent enforcement, adapter hardening, benchmark v1 runner, and owner controls record merged (#62–#65, #69–#72). The live v1 run failed its release thresholds (#66/#73); v2 adjudication and diagnostics follow-ups merged (#74–#81), but the v2 scorers are not wired into the live runner. Activation remains blocked. | In progress; benchmark gate failed, v2 runner integration and owner verification remain |
 | Deployment & Operations | Hosting, secrets, migration release procedure, and operational limits after current plan and recurring-cost review. | Not started; approval required for material cost |
 
 ## Next work and dependencies
 
-1. **Disclosure and consent (#62):** Implement and test informed user consent and
-   contextual disclosure, with backend enforcement and safe failure when
-   consent or provider configuration is missing.
-2. **Provider safeguards (#64):** The owner establishes a dedicated API project and
-   verifies the $5 limit and $1/$4 alerts, including actual enforcement and
-   limitations. If a hard limit is unavailable or cannot be verified, stop
-   and bring the limitation to the owner; alerts and application counters
-   alone are not equivalent.
-3. **Adapter verification (#65):** Verify the selected model, endpoint, terms, region,
-   minimized payloads, local output validation, sanitized logging and bounded
-   limits for extraction, retrieval generation and answer evaluation. Use
-   fake clients for ordinary tests; no user content may be transmitted.
-4. **Synthetic benchmark (#63, then #66):** Prepare fixed, pre-scored synthetic
-   fixtures and blind rubrics, then run only when the owner has authorized the operational
-   prerequisites and the verified controls and available budget permit it.
-   Meet 9/10 extraction, 8/10 retrieval and 18/20 evaluation, with no
-   zero-tolerance failures. Stop if the remaining monthly budget is
-   insufficient; estimate and report the additional cost without increasing
-   limits.
-5. **Controlled activation readiness (#67):** Record evidence and every outstanding
-   prerequisite; deployment, credential provisioning, and production
-   activation remain separate owner decisions. Do not treat a readiness
-   issue, adapter implementation, or environment flags as permission to
-   transmit real user content.
-6. **Deployment and operations are not started.** Review current hosting
+1. **Wire adjudicated v2 scoring into the runner (#82):** Execute the merged v2
+   extraction, retrieval, and answer-evaluation scorers through a separately
+   versioned fake-testable path. Preserve the v1 scorer, fingerprints,
+   thresholds, and failed PR #73 record; do not make a paid provider call.
+2. **Reassess the synthetic benchmark (#66):** Keep #66 open: the v1 release
+   gate failed, and the merged v2 fixtures are not a live benchmark result.
+   After #82, require owner review of v2 criteria, verified actual billing and
+   available spend headroom, and separate explicit authorization before any
+   paid synthetic rerun. Retain the release thresholds and fail-closed
+   behavior unless the owner approves a change.
+3. **Controlled activation readiness (#67):** Remains blocked until the
+   benchmark and all operational criteria have verified evidence. Record
+   outstanding prerequisites; deployment, credential provisioning, and
+   production activation remain separate owner decisions. Do not treat a
+   readiness issue, adapter implementation, or environment flags as
+   permission to transmit real user content.
+4. **Deployment and operations are not started.** Review current hosting
    limits and migration/release procedures, then obtain owner approval before
    adopting a paid service or materially increasing recurring cost.
 
