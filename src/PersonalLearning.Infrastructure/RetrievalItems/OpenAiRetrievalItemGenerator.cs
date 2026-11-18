@@ -373,7 +373,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
                     item.ConceptAliases.Any(alias => alias is null || !conceptIds.ContainsKey(alias)) ||
                     (item.RelationshipAlias is not null && !connectionIds.ContainsKey(item.RelationshipAlias)))
                 {
-                throw new RetrievalItemProviderException("response_schema_invalid");
+                    throw new RetrievalItemProviderException("response_schema_invalid");
                 }
 
                 return new GeneratedRetrievalItem(
