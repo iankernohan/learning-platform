@@ -148,6 +148,73 @@ verified provider-side hard limit, disclosure, provider controls, and
 synthetic-only confirmation, still apply. No v2 live run, credential use, or
 spend was part of this implementation.
 
+## Luna context-and-tools experiment
+
+The opt-in `--benchmark-version v2 --experiment luna-context-tools-v1` path
+adds benchmark-only, versioned workflow instructions to the existing system
+prompts. Extraction instructions emphasize semantic support, exact evidence,
+unique identifiers and valid relationship endpoints. Retrieval instructions
+describe exercise selection, approved aliases, application evidence and
+connection endpoints. Evaluation instructions distinguish correctness,
+completeness, understanding and relevance, require approved quotations and
+learner quotes for misconceptions, and keep ratings advisory. The existing
+structured-output schemas and original instructions remain in place.
+
+Before each single provider request, local deterministic functions add
+untrusted-data aids to the user context:
+
+- Extraction: up to 100 exact source substrings, split at sentence/newline
+  boundaries or 1,000 characters; the complete original source remains present.
+- Retrieval: concept aliases with application-evidence availability, plus
+  relationship aliases whose distinct endpoints exist in the supplied concept
+  projection. The original approved concepts and relationships remain present.
+- Evaluation: up to 100 distinct exact excerpts from approved source evidence,
+  reference answer and rubric, never from the learner answer or question.
+
+These are precomputed aids, not interactive model-callable tools, an answer
+key, semantic judgments, or guarantees that a selection is valid. Evidence
+matching does not prove a claim is supported. Existing alias decoding,
+application validators and V2 scorers still reject invalid output; no output
+is repaired or accepted by the aids. The normal V1 and V2 paths, all datasets,
+rubrics, scorers, thresholds and historical results are unchanged. The enriched
+request is checked again against the existing 262,144-byte request ceiling;
+there are no extra provider calls, retries, dependencies, storage or runtime
+provider configuration changes. Requests can become larger, increasing actual
+token use within the existing worst-case preflight bound. Oversize requests
+fail rather than being truncated or sent. The V2 manifest appends
+`+luna-context-tools-v1` to each affected prompt version; retain the exact
+source revision along with the sanitized report for attribution. V2 case
+records now also include provider-reported model snapshots and bounded usage
+when available and safely formatted; missing metadata stays absent.
+
+Fake-only tests exercise the local aids and all three existing adapters with
+in-memory HTTP responses. The experiment has **not** been run live. The
+recorded V1 result is not a V2 baseline; the V2 cases are small, public
+adjudication fixtures, so even a positive comparison is only a screening
+signal and may not generalize. V2 does not apply the V1 release gate. No result
+from this experiment authorizes real-user processing or changes provider
+selection.
+
+For a controlled comparison, first obtain explicit owner approval of the V2
+cases, a prospective paired analysis/repeat plan, both synthetic runs and
+credential use. Independently verify current rates, clock, billing and
+remaining hard-limit headroom, provider controls and disclosure before each
+run; stop if both runs cannot fit the approved budget. At the historical rates
+below, two existing 120-attempt preflight ceilings total **$6.561792**, more
+than the recorded $5 limit; current rates and actual remaining headroom must
+be verified, and the limit must not be increased without owner approval.
+Run the existing V2 `all` path once without the experiment switch and once with
+`--experiment luna-context-tools-v1`, using the same model snapshot, order,
+limits and settings. The existing documented live command and all its
+confirmations apply to **each** run. Compare matched case outcomes and
+validation/adjudication categories, verify identical dataset/rubric/scorer
+hashes, and record prompt versions, revision and actual billing separately.
+The model alias cannot pin a snapshot; if returned identifiers are absent,
+only the alias, or different across cases, do not claim a controlled
+same-snapshot comparison.
+These two runs vary instructions and precomputed aids together, so they cannot
+attribute any difference to either component independently.
+
 ## Release gates
 
 All three case counts must be present. The required minima are:

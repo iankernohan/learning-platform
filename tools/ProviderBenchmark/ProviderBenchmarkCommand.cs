@@ -12,6 +12,7 @@ public static class ProviderBenchmarkCommand
     [
         "--mode",
         "--benchmark-version",
+        "--experiment",
         "--workflow",
         "--input-usd-per-million",
         "--output-usd-per-million",
@@ -86,9 +87,10 @@ public static class ProviderBenchmarkCommand
             return 2;
         }
 
-        using var knowledgeClient = CreateProviderClient();
-        using var retrievalClient = CreateProviderClient();
-        using var evaluationClient = CreateProviderClient();
+        var experiment = options.ContainsKey("--experiment");
+        using var knowledgeClient = CreateProviderClient("extraction", experiment);
+        using var retrievalClient = CreateProviderClient("retrieval", experiment);
+        using var evaluationClient = CreateProviderClient("evaluation", experiment);
         var knowledgeOptions = new OpenAiKnowledgeProcessorOptions(
             DataTransmissionApproved: true,
             ProviderControlsVerified: true,
@@ -124,7 +126,8 @@ public static class ProviderBenchmarkCommand
         var runner = new BenchmarkRunner(
             new OpenAiKnowledgeProcessor(knowledgeClient, apiKey, knowledgeOptions),
             new OpenAiRetrievalItemGenerator(retrievalClient, apiKey, retrievalOptions),
-            new OpenAiAnswerEvaluator(evaluationClient, apiKey, evaluationOptions));
+            new OpenAiAnswerEvaluator(evaluationClient, apiKey, evaluationOptions),
+            experiment);
 
         if (options.GetValueOrDefault("--benchmark-version", "v1") == "v2")
         {
@@ -139,8 +142,10 @@ public static class ProviderBenchmarkCommand
         return report.Passed ? 0 : 1;
     }
 
-    private static HttpClient CreateProviderClient() =>
-        new(new HttpClientHandler(), disposeHandler: true)
+    private static HttpClient CreateProviderClient(string workflow, bool experiment) =>
+        new(experiment
+            ? new LunaContextExperimentHandler(workflow, new HttpClientHandler())
+            : new HttpClientHandler(), disposeHandler: true)
         {
             Timeout = Timeout.InfiniteTimeSpan
         };
@@ -167,6 +172,8 @@ public static class ProviderBenchmarkCommand
         return options.TryGetValue("--mode", out var mode) &&
             mode is "preflight" or "live-synthetic" &&
             version is "v1" or "v2" &&
+            (!options.TryGetValue("--experiment", out var experiment) ||
+             (version == "v2" && experiment == LunaContextExperimentHandler.Version)) &&
             workflow is "all" or "extraction" or "retrieval" or "evaluation" &&
             (version == "v2" || workflow == "all") &&
             HasRequiredPreflightOptions(options);
