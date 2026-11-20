@@ -176,13 +176,27 @@ The V2-only experiment has two explicit arms:
 - `--experiment luna-context-tools-v1` adds exactly the same specialist
   instructions plus the deterministic aids below.
 
-Both use the existing system prompts. Extraction instructions emphasize
-semantic support, exact evidence, unique identifiers and valid relationship
-endpoints. Retrieval instructions describe exercise selection, approved
-aliases, application evidence and connection endpoints. Evaluation instructions distinguish correctness,
-completeness, understanding and relevance, require approved quotations and
-learner quotes for misconceptions, and keep ratings advisory. The existing
-structured-output schemas and original instructions remain in place.
+Both arms use the same specialist instructions per workflow and retain the
+existing system prompts, structured-output schemas, validators, datasets,
+rubrics and scorers. Extraction guidance distinguishes meaningful concepts
+from incidental mentions, definitions from explanations and examples, and
+explicitly supported facts and relationships from inferences. Retrieval
+guidance prioritizes educational value, useful coverage and justified exercise
+diversity while avoiding redundant practice. Evaluation adds only a focused
+reminder not to infer misunderstanding from brevity; its existing detailed
+system prompt remains authoritative for the evaluation distinctions and
+grounding rules.
+
+### Context inventory
+
+The original projected user context is unchanged in both experiment arms.
+Fields deliberately omitted by the existing adapters remain omitted.
+
+| Workflow | Existing user context and purpose | Aid and information overlap |
+| --- | --- | --- |
+| Extraction | `untrusted_source_text` is the complete source needed to interpret concepts and relationships and verify exact evidence. Source ID and optional subject/topic metadata are not sent. | The combined arm adds bounded exact substrings from that same source. They add no facts and duplicate text, but may make evidence easier to locate. |
+| Retrieval | `concepts` provide aliases, names, definitions, explanations, source evidence and optional application evidence; `relationships` provide aliases, endpoint aliases, type and source evidence. These approved projections let Luna choose without exposing database IDs or the full source. | Availability flags and eligible relationship endpoints are derived from fields already supplied. They add no knowledge; they restate structural eligibility for convenience. |
+| Evaluation | The projected context contains the question, reference answer, rubric, approved source evidence, current answer, and `follow_up_context` (null unless evaluating a follow-up; then its question and the previous answer). The current answer is the follow-up answer when present. | The combined arm adds up to 100 exact excerpts total, separated by source evidence, reference answer and rubric. These duplicate the corresponding inputs and add no evidence; the separate fields preserve provenance. No excerpts are drawn from the learner answer or question. |
 
 In the combined arm, before each single provider request, local deterministic
 functions add one `deterministic_aids` field alongside the unchanged projected
@@ -193,8 +207,9 @@ user-context fields:
 - Retrieval: concept aliases with application-evidence availability, plus
   relationship aliases whose distinct endpoints exist in the supplied concept
   projection. The original approved concepts and relationships remain present.
-- Evaluation: up to 100 distinct exact excerpts from approved source evidence,
-  reference answer and rubric, never from the learner answer or question.
+- Evaluation: up to 100 exact excerpts total from approved source evidence,
+  reference answer and rubric, kept in separate provenance-labelled fields and
+  never drawn from the learner answer or question.
 
 These are precomputed aids, not interactive model-callable tools, an answer
 key, semantic judgments, or guarantees that a selection is valid. Evidence

@@ -51,7 +51,7 @@ public sealed class LunaContextExperimentTests
     }
 
     [Fact]
-    public void EvaluationCandidatesExcludeLearnerAndQuestionAndRemainExactApprovedSubstrings()
+    public void EvaluationCandidatesRetainTheProvenanceOfExactApprovedSubstrings()
     {
         var context = JsonNode.Parse("""
             {"untrusted_evaluation_context": {
@@ -61,12 +61,40 @@ public sealed class LunaContextExperimentTests
             }}
             """)!.AsObject();
         var aids = JsonSerializer.SerializeToElement(LunaContextTools.Create("evaluation", context));
-        var candidates = aids.GetProperty("approved_excerpts").EnumerateArray()
+        var sourceExcerpts = aids.GetProperty("source_evidence_excerpts").EnumerateArray()
+            .Select(value => value.GetString()).ToArray();
+        var referenceExcerpts = aids.GetProperty("reference_answer_excerpts").EnumerateArray()
+            .Select(value => value.GetString()).ToArray();
+        var rubricExcerpts = aids.GetProperty("rubric_excerpts").EnumerateArray()
             .Select(value => value.GetString()).ToArray();
 
-        Assert.Equal(new[] { "Source evidence.", "Reference fact.", "Approved rubric." }, candidates);
-        Assert.DoesNotContain("Learner claim.", candidates);
-        Assert.DoesNotContain("Question only.", candidates);
+        Assert.Equal(new[] { "Source evidence." }, sourceExcerpts);
+        Assert.Equal(new[] { "Reference fact." }, referenceExcerpts);
+        Assert.Equal(new[] { "Approved rubric." }, rubricExcerpts);
+        Assert.DoesNotContain("Learner claim.", sourceExcerpts.Concat(referenceExcerpts).Concat(rubricExcerpts));
+        Assert.DoesNotContain("Question only.", sourceExcerpts.Concat(referenceExcerpts).Concat(rubricExcerpts));
+    }
+
+    [Fact]
+    public void EvaluationExcerptsShareTheExistingTotalCandidateLimit()
+    {
+        var source = string.Join(' ', Enumerable.Range(0, 101).Select(index => $"Source {index}."));
+        var context = JsonNode.Parse(JsonSerializer.Serialize(new
+        {
+            untrusted_evaluation_context = new
+            {
+                question = "Question?",
+                answer = "Learner answer.",
+                reference_answer = "Reference answer.",
+                evaluation_rubric = "Rubric.",
+                approved_source_evidence = new[] { source }
+            }
+        }))!.AsObject();
+        var aids = JsonSerializer.SerializeToElement(LunaContextTools.Create("evaluation", context));
+
+        Assert.Equal(100, aids.GetProperty("source_evidence_excerpts").GetArrayLength());
+        Assert.Empty(aids.GetProperty("reference_answer_excerpts").EnumerateArray());
+        Assert.Empty(aids.GetProperty("rubric_excerpts").EnumerateArray());
     }
 
     [Fact]
@@ -164,6 +192,32 @@ public sealed class LunaContextExperimentTests
         Assert.Equal(baselineInput[1].GetRawText(), instructionsInput[1].GetRawText());
         Assert.Equal(instructionsInput[0].GetRawText(), combinedInput[0].GetRawText());
         Assert.StartsWith("original instruction\n", instructionsInput[0].GetProperty("content").GetString());
+        var addedInstructions = instructionsInput[0].GetProperty("content").GetString()!;
+        switch (workflow)
+        {
+            case "extraction":
+                Assert.Contains("incidental mentions", addedInstructions, StringComparison.Ordinal);
+                Assert.Contains("definition", addedInstructions, StringComparison.Ordinal);
+                Assert.Contains("explanation", addedInstructions, StringComparison.Ordinal);
+                Assert.Contains("example", addedInstructions, StringComparison.Ordinal);
+                Assert.Contains("explicitly states", addedInstructions, StringComparison.Ordinal);
+                break;
+            case "retrieval":
+                Assert.Contains("educational value", addedInstructions, StringComparison.Ordinal);
+                Assert.Contains("redundant selections", addedInstructions, StringComparison.Ordinal);
+                Assert.Contains("Recall", addedInstructions, StringComparison.Ordinal);
+                Assert.Contains("Explanation", addedInstructions, StringComparison.Ordinal);
+                Assert.Contains("Application", addedInstructions, StringComparison.Ordinal);
+                Assert.Contains("Connection", addedInstructions, StringComparison.Ordinal);
+                break;
+            case "evaluation":
+                Assert.Contains("Do not infer misunderstanding from a short answer", addedInstructions, StringComparison.Ordinal);
+                Assert.DoesNotContain("learnerAnswerQuote", addedInstructions, StringComparison.Ordinal);
+                Assert.DoesNotContain("Report correctness", addedInstructions, StringComparison.Ordinal);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(workflow));
+        }
         var combinedContext = JsonNode.Parse(combinedInput[1].GetProperty("content").GetString()!)!.AsObject();
         Assert.True(combinedContext.Remove("deterministic_aids"));
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(context), combinedContext));
