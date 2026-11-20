@@ -1,7 +1,8 @@
 # Synthetic extraction benchmark v2
 
 **Status:** Local adjudication fixtures with a separately selectable v2 runner
-path; not a provider run or authorization to spend.
+path. A separate live v2 screen was recorded; these fixtures do not authorize
+further spending.
 
 This version is separate from the immutable extraction v1 scorer, its fixed
 answer key, manifest fingerprints, release thresholds, and recorded 2026-11-18

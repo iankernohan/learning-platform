@@ -1,7 +1,8 @@
 # Synthetic provider benchmark
 
-**Status:** One live synthetic benchmark was run on 2026-11-18 UTC; the release
-gate failed. The ordinary test suite uses fake HTTP responses only.
+**Status:** A live synthetic v1 benchmark and a separate v2 screen were run on
+2026-11-18 UTC. The v1 release gate failed; v2 is not a release gate. The
+ordinary test suite uses fake HTTP responses only.
 
 The original 20 evaluation classifications and 8/20 result are the immutable
 v1 baseline. The v1 corpus, answer key, scorer, and recorded result remain
@@ -63,7 +64,7 @@ answer quote explicitly as something the learner said.
 six-case adjudication rubric (`synthetic-retrieval-v2`,
 `retrieval-selection-utility-v2`). It does not change the v1 case corpus, key,
 scorer, historical results, or their fingerprints. The v2 runner can execute
-these cases separately; no v2 provider call or live run was made.
+these cases separately; a live v2 screen was subsequently recorded below.
 
 The acceptable selections and explicit no-go/coverage rules are:
 
@@ -115,10 +116,9 @@ understanding, relevance, and misconception presence independently:
 | `case-v2-a7135e04` | Correct; complete; misunderstood; relevant; misconception | Gives the rubric-required total, but the stated subtraction is faulty reasoning. |
 | `case-v2-65c09b2f` | Correct; complete; understanding not demonstrated; relevant; no misconception | A terse answer fully answers the quantity question; no explanation was requested. |
 
-These are deterministic fake-provider contract fixtures and are not a live
-provider comparison or release gate. V2 runner support is not a live benchmark
-result or authorization to spend. Owner review of these adjudications and
-separate authorization are required before any v2 live run or provider
+These are adjudicated contract fixtures, not a release gate. The separately
+recorded v2 screen is not a matched provider comparison. Owner review of these
+adjudications and separate authorization are required before any future v2 run or provider
 comparison. Do not infer recall effort from answer length; the suggested FSRS
 rating remains advisory and is not one of these correctness labels.
 
@@ -145,23 +145,48 @@ criteria, independently verify current provider billing and remaining spend
 headroom, and separately authorize the paid synthetic run and use of
 credentials. All existing live safeguards, including current-rate preflight,
 verified provider-side hard limit, disclosure, provider controls, and
-synthetic-only confirmation, still apply. No v2 live run, credential use, or
-spend was part of this implementation.
+synthetic-only confirmation, still apply. The experiment described below has
+not been run live.
+
+## Recorded v2 screen
+
+The owner reported a separately authorized synthetic-only GPT-6 Luna v2
+screen on 2026-11-18: extraction **0/5**, retrieval **1/6**, and answer
+evaluation **4/6**. All 17 cases were attempted once, without provider failures;
+retrieval `case-v2-retrieval-06` had `ApplicationContractFailure`. This is a
+screening result, not a replacement for the failed v1 release gate, and it did
+not use the experiment arms described below.
+
+The issue's [execution update](https://github.com/iankernohan/learning-platform/issues/66#issuecomment-6993591470)
+records the result and an allowed $3.280896 preflight ceiling, not actual cost.
+The more detailed sanitized case codes, fingerprints, and owner-reported
+aggregate billing are in the proposed record in
+[PR #86](https://github.com/iankernohan/learning-platform/pull/86), which is
+still open. Its record states that pre-run organization-limit headroom was not
+verified; preflight did not inspect billing. Do not treat either the screen or
+the proposed record as authorization for further spending or activation.
+Verify current actual billing and headroom before any future paid request.
 
 ## Luna context-and-tools experiment
 
-The opt-in `--benchmark-version v2 --experiment luna-context-tools-v1` path
-adds benchmark-only, versioned workflow instructions to the existing system
-prompts. Extraction instructions emphasize semantic support, exact evidence,
-unique identifiers and valid relationship endpoints. Retrieval instructions
-describe exercise selection, approved aliases, application evidence and
-connection endpoints. Evaluation instructions distinguish correctness,
+The V2-only experiment has two explicit arms:
+
+- `--experiment luna-instructions-v1` adds specialist instructions only;
+  the original user-context content remains unchanged.
+- `--experiment luna-context-tools-v1` adds exactly the same specialist
+  instructions plus the deterministic aids below.
+
+Both use the existing system prompts. Extraction instructions emphasize
+semantic support, exact evidence, unique identifiers and valid relationship
+endpoints. Retrieval instructions describe exercise selection, approved
+aliases, application evidence and connection endpoints. Evaluation instructions distinguish correctness,
 completeness, understanding and relevance, require approved quotations and
 learner quotes for misconceptions, and keep ratings advisory. The existing
 structured-output schemas and original instructions remain in place.
 
-Before each single provider request, local deterministic functions add
-untrusted-data aids to the user context:
+In the combined arm, before each single provider request, local deterministic
+functions add one `deterministic_aids` field alongside the unchanged projected
+user-context fields:
 
 - Extraction: up to 100 exact source substrings, split at sentence/newline
   boundaries or 1,000 characters; the complete original source remains present.
@@ -182,38 +207,46 @@ there are no extra provider calls, retries, dependencies, storage or runtime
 provider configuration changes. Requests can become larger, increasing actual
 token use within the existing worst-case preflight bound. Oversize requests
 fail rather than being truncated or sent. The V2 manifest appends
-`+luna-context-tools-v1` to each affected prompt version; retain the exact
+`+luna-instructions-v1` or `+luna-context-tools-v1` to each affected prompt
+version to distinguish arms; retain the exact
 source revision along with the sanitized report for attribution. V2 case
 records now also include provider-reported model snapshots and bounded usage
 when available and safely formatted; missing metadata stays absent.
 
 Fake-only tests exercise the local aids and all three existing adapters with
 in-memory HTTP responses. The experiment has **not** been run live. The
-recorded V1 result is not a V2 baseline; the V2 cases are small, public
+recorded V1 result is not a V2 baseline, and the historical V2 screen lacks a
+reported dated model snapshot and is not by itself a controlled matched run.
+The V2 cases are small, public
 adjudication fixtures, so even a positive comparison is only a screening
 signal and may not generalize. V2 does not apply the V1 release gate. No result
 from this experiment authorizes real-user processing or changes provider
 selection.
 
 For a controlled comparison, first obtain explicit owner approval of the V2
-cases, a prospective paired analysis/repeat plan, both synthetic runs and
+cases, a prospective paired analysis/repeat plan, the proposed synthetic runs and
 credential use. Independently verify current rates, clock, billing and
 remaining hard-limit headroom, provider controls and disclosure before each
-run; stop if both runs cannot fit the approved budget. At the historical rates
+run; stop if the planned runs cannot fit the approved budget. At the historical rates
 below, two existing 120-attempt preflight ceilings total **$6.561792**, more
 than the recorded $5 limit; current rates and actual remaining headroom must
 be verified, and the limit must not be increased without owner approval.
-Run the existing V2 `all` path once without the experiment switch and once with
-`--experiment luna-context-tools-v1`, using the same model snapshot, order,
-limits and settings. The existing documented live command and all its
+To isolate instruction changes, compare a fresh baseline without the switch
+with `--experiment luna-instructions-v1`. To separately evaluate the aids,
+compare that instructions-only arm with `--experiment luna-context-tools-v1`;
+the specialist instructions are identical in both. Each arm uses the V2 `all`
+path. Three worst-case preflight ceilings at the historical rates total
+**$9.842688**, exceeding the recorded $5 limit. Do not infer sufficient
+headroom or authorization from an earlier screen. Use the same model snapshot,
+order, limits and settings. The existing documented live command and all its
 confirmations apply to **each** run. Compare matched case outcomes and
 validation/adjudication categories, verify identical dataset/rubric/scorer
 hashes, and record prompt versions, revision and actual billing separately.
 The model alias cannot pin a snapshot; if returned identifiers are absent,
 only the alias, or different across cases, do not claim a controlled
-same-snapshot comparison.
-These two runs vary instructions and precomputed aids together, so they cannot
-attribute any difference to either component independently.
+same-snapshot comparison. Comparisons are screening signals, not proof of
+causation or generalization; ordinary fake tests do not establish model
+compliance or efficacy.
 
 ## Release gates
 

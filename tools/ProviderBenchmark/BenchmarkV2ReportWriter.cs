@@ -26,7 +26,7 @@ public static class BenchmarkV2ReportWriter
                 Categories = outcome.Categories.Where(Enum.IsDefined).ToArray()
             })
             .ToArray();
-        var manifest = BenchmarkV2RunManifestFactory.Create(outcomes, report.LunaContextExperiment);
+        var manifest = BenchmarkV2RunManifestFactory.Create(outcomes, report.LunaExperiment);
         writer.WriteLine($"manifest_v2={JsonSerializer.Serialize(manifest, ReportJsonOptions)}");
         foreach (var outcome in outcomes)
         {

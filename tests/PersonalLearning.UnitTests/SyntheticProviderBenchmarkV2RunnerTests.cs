@@ -169,15 +169,17 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
         Assert.Equal("8e9e6b29d380304e34333301e8243ceeb1a65e7f94e92966c61863547fe32491", v1Manifest.ScorerHash);
     }
 
-    [Fact]
-    public async Task ExperimentUsesSameAdaptersAndScorersWithBoundedLocalAids()
+    [Theory]
+    [InlineData(LunaExperimentArm.InstructionsOnly)]
+    [InlineData(LunaExperimentArm.InstructionsAndAids)]
+    public async Task ExperimentUsesSameAdaptersAndScorers(LunaExperimentArm experiment)
     {
         var baseline = await CreateRunner(new ExtractionHandler(), new RetrievalHandler(), new EvaluationHandler())
             .RunV2Async();
         var extraction = new ExtractionHandler();
         var retrieval = new RetrievalHandler();
         var evaluation = new EvaluationHandler();
-        var report = await CreateRunner(extraction, retrieval, evaluation, experiment: true).RunV2Async();
+        var report = await CreateRunner(extraction, retrieval, evaluation, experiment).RunV2Async();
 
         Assert.Equal(baseline.Cases.Count, report.Cases.Count);
         for (var index = 0; index < baseline.Cases.Count; index++)
@@ -194,23 +196,23 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
             var manifest = report.Manifest.Workflows[index];
             Assert.Equal((oldManifest.DatasetHash, oldManifest.RubricHash, oldManifest.ScorerHash),
                 (manifest.DatasetHash, manifest.RubricHash, manifest.ScorerHash));
-            Assert.Equal(oldManifest.PromptVersion + "+" + LunaContextExperimentHandler.Version, manifest.PromptVersion);
+            Assert.Equal(oldManifest.PromptVersion + "+" + LunaContextExperimentHandler.VersionFor(experiment), manifest.PromptVersion);
         }
 
         foreach (var handler in new FakeHandler[] { extraction, retrieval, evaluation })
         {
             using var request = JsonDocument.Parse(handler.LastRequest!);
             var input = request.RootElement.GetProperty("input");
-            Assert.Contains(LunaContextExperimentHandler.Version, input[0].GetProperty("content").GetString());
+            Assert.Contains(LunaContextExperimentHandler.InstructionsVersion, input[0].GetProperty("content").GetString());
             using var context = JsonDocument.Parse(input[1].GetProperty("content").GetString()!);
-            Assert.True(context.RootElement.TryGetProperty("original_context", out _));
-            Assert.True(context.RootElement.TryGetProperty("deterministic_aids", out _));
+            Assert.Equal(experiment == LunaExperimentArm.InstructionsAndAids,
+                context.RootElement.TryGetProperty("deterministic_aids", out _));
             Assert.False(request.RootElement.GetProperty("store").GetBoolean());
         }
 
         using var output = new StringWriter();
         BenchmarkV2ReportWriter.Write(report, output);
-        Assert.Contains(LunaContextExperimentHandler.Version, output.ToString());
+        Assert.Contains(LunaContextExperimentHandler.VersionFor(experiment)!, output.ToString());
         Assert.DoesNotContain(SyntheticExtractionBenchmarkV2.Cases[0].Source, output.ToString());
     }
 
@@ -218,14 +220,14 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
         ExtractionHandler extractionHandler,
         RetrievalHandler retrievalHandler,
         EvaluationHandler evaluationHandler,
-        bool experiment = false)
+        LunaExperimentArm experiment = LunaExperimentArm.None)
     {
-        var extractionClient = new HttpClient(experiment
-            ? new LunaContextExperimentHandler("extraction", extractionHandler) : extractionHandler);
-        var retrievalClient = new HttpClient(experiment
-            ? new LunaContextExperimentHandler("retrieval", retrievalHandler) : retrievalHandler);
-        var evaluationClient = new HttpClient(experiment
-            ? new LunaContextExperimentHandler("evaluation", evaluationHandler) : evaluationHandler);
+        var extractionClient = new HttpClient(experiment != LunaExperimentArm.None
+            ? new LunaContextExperimentHandler("extraction", experiment, extractionHandler) : extractionHandler);
+        var retrievalClient = new HttpClient(experiment != LunaExperimentArm.None
+            ? new LunaContextExperimentHandler("retrieval", experiment, retrievalHandler) : retrievalHandler);
+        var evaluationClient = new HttpClient(experiment != LunaExperimentArm.None
+            ? new LunaContextExperimentHandler("evaluation", experiment, evaluationHandler) : evaluationHandler);
         return new BenchmarkRunner(
             new OpenAiKnowledgeProcessor(
                 extractionClient,
@@ -341,8 +343,7 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
                 .GetProperty("content")
                 .GetString();
             using var projection = JsonDocument.Parse(projectionJson!);
-            var original = projection.RootElement.TryGetProperty("original_context", out var wrapped)
-                ? wrapped : projection.RootElement;
+            var original = projection.RootElement;
             var conceptAliases = original.GetProperty("concepts")
                 .EnumerateArray()
                 .ToDictionary(

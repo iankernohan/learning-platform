@@ -13,7 +13,7 @@ public static class BenchmarkV2RunManifestFactory
 {
     public static BenchmarkV2RunManifest Create(
         IReadOnlyList<BenchmarkV2CaseOutcome> outcomes,
-        bool lunaContextExperiment = false)
+        LunaExperimentArm lunaExperiment = LunaExperimentArm.None)
     {
         var workflows = new List<BenchmarkV2WorkflowManifest>();
         AddWorkflow("extraction");
@@ -96,7 +96,9 @@ public static class BenchmarkV2RunManifestFactory
         }
 
         string ExperimentPrompt(string promptVersion) =>
-            lunaContextExperiment ? $"{promptVersion}+{LunaContextExperimentHandler.Version}" : promptVersion;
+            LunaContextExperimentHandler.VersionFor(lunaExperiment) is { } version
+                ? $"{promptVersion}+{version}"
+                : promptVersion;
     }
 
     private static BenchmarkV2WorkflowManifest CreateWorkflow(

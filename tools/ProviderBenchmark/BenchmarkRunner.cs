@@ -13,7 +13,7 @@ public sealed class BenchmarkRunner(
     IKnowledgeProcessor knowledgeProcessor,
     IRetrievalItemGenerator retrievalItemGenerator,
     IAnswerEvaluator answerEvaluator,
-    bool lunaContextExperiment = false)
+    LunaExperimentArm lunaExperiment = LunaExperimentArm.None)
 {
     public async Task<BenchmarkReport> RunAsync(CancellationToken cancellationToken)
     {
@@ -242,8 +242,8 @@ public sealed class BenchmarkRunner(
         return new BenchmarkV2Report(
             outcomes,
             workflowResults,
-            BenchmarkV2RunManifestFactory.Create(outcomes, lunaContextExperiment),
-            lunaContextExperiment);
+            BenchmarkV2RunManifestFactory.Create(outcomes, lunaExperiment),
+            lunaExperiment);
     }
 
     private static async Task<BenchmarkV2CaseOutcome> ExecuteV2CaseAsync<TOutput>(

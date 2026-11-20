@@ -227,4 +227,4 @@ public sealed record BenchmarkV2Report(
     IReadOnlyList<BenchmarkV2CaseOutcome> Cases,
     IReadOnlyList<BenchmarkV2WorkflowResult> Workflows,
     BenchmarkV2RunManifest Manifest,
-    bool LunaContextExperiment = false);
+    LunaExperimentArm LunaExperiment = LunaExperimentArm.None);
