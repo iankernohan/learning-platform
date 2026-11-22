@@ -174,7 +174,7 @@ public static class ProviderBenchmarkCommand
             version is "v1" or "v2" &&
             (!options.TryGetValue("--experiment", out var experiment) ||
              (version == "v2" && experiment is LunaContextExperimentHandler.InstructionsVersion
-                 or LunaContextExperimentHandler.CombinedVersion)) &&
+                 or LunaContextExperimentHandler.ReducedContextVersion)) &&
             workflow is "all" or "extraction" or "retrieval" or "evaluation" &&
             (version == "v2" || workflow == "all") &&
             HasRequiredPreflightOptions(options);
@@ -194,7 +194,7 @@ public static class ProviderBenchmarkCommand
     {
         null => LunaExperimentArm.None,
         LunaContextExperimentHandler.InstructionsVersion => LunaExperimentArm.InstructionsOnly,
-        LunaContextExperimentHandler.CombinedVersion => LunaExperimentArm.InstructionsAndAids,
+        LunaContextExperimentHandler.ReducedContextVersion => LunaExperimentArm.InstructionsAndReducedContext,
         _ => throw new ArgumentOutOfRangeException(nameof(experiment))
     };
 
