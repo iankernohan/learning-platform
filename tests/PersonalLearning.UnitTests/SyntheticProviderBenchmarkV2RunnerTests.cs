@@ -196,7 +196,10 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
             var manifest = report.Manifest.Workflows[index];
             Assert.Equal((oldManifest.DatasetHash, oldManifest.RubricHash, oldManifest.ScorerHash),
                 (manifest.DatasetHash, manifest.RubricHash, manifest.ScorerHash));
-            Assert.Equal(oldManifest.PromptVersion + "+" + LunaContextExperimentHandler.VersionFor(experiment), manifest.PromptVersion);
+            var workflowVersion = LunaContextExperimentHandler.VersionFor(experiment, manifest.Workflow);
+            Assert.Equal(
+                workflowVersion is null ? oldManifest.PromptVersion : oldManifest.PromptVersion + "+" + workflowVersion,
+                manifest.PromptVersion);
         }
 
         foreach (var (handler, workflow) in new (FakeHandler Handler, string Workflow)[]
