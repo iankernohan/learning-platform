@@ -4,6 +4,11 @@
 **Status:** Proposed implementation baseline  
 **Last updated:** 2026-11-14
 
+**Owner update, 2026-11-22:** The owner manages costs, budgets, billing, and
+spending limits; agents must not investigate or enforce them as prerequisites.
+Historical cost guidance below does not impose an agent task or gate. Approval
+boundaries for new services and other high-impact changes remain in force.
+
 ## 1. Architectural goals
 
 The architecture should support a complete personal learning lifecycle while remaining inexpensive, understandable, and easy to operate.

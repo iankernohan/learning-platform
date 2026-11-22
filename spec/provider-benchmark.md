@@ -1,5 +1,41 @@
 # Synthetic provider benchmark
 
+## Owner decision and authorized next screening — 2026-11-22
+
+The owner manages costs, budgets, billing, and spending limits. Earlier
+cost-related requirements and figures in this document are historical, not
+prerequisites for agents; do not make up confirmations to satisfy the existing
+runner. The owner authorizes the Developer to remove its cost-related
+preflight and spending-limit checks for this screening, with fake-only tests,
+while retaining the synthetic-only, explicit authorization, disclosure,
+data-transmission, provider-control, secure credential, request-size, timeout,
+and bounded-retry safeguards. The current executable still enforces the old
+checks until that work is implemented; this document does not bypass them.
+
+The owner approves the existing v2 cases and adjudication criteria and
+authorizes one synthetic-only run of each arm, in order: baseline (no
+experiment), `luna-instructions-v1`, and `luna-minimal-context-v1`. Each runs
+all workflows (5 extraction, 6 retrieval, and 6 evaluation cases). This permits
+51 logical case calls plus existing bounded retries, not repeated runs or
+real-user content. The owner will supply `OPENAI_API_KEY` securely in the
+Developer session environment; never put it in an issue, command argument, log,
+or repository. The owner confirms the previously documented dedicated Global
+project and data-handling controls remain intended. Verify applicable current
+model/endpoint, provider data controls, disclosure, and terms before calling;
+stop on missing access or unverified privacy safeguards.
+
+Run fake-only tests before live execution. Compare matched per-case outcomes,
+failure/validation categories, and available token usage, retaining dataset,
+rubric, scorer and prompt fingerprints, model identifiers/snapshots, source
+revision, and the number of attempts. Do not retain raw prompts, answers, or
+responses, and do not invent missing usage or snapshots. The previous v2 screen
+is not a matched baseline. If snapshots are missing, alias-only, or different,
+report that limitation rather than claiming a same-snapshot comparison. One
+run per arm is a small screening signal, not proof of generalization or a
+release gate. Preserve the failed v1 result and thresholds. Neither this
+authorization nor screening results authorize real-content processing,
+production activation, deployment, or a provider change.
+
 **Status:** A live synthetic v1 benchmark and a separate v2 screen were run on
 2026-11-18 UTC. The v1 release gate failed; v2 is not a release gate. The
 ordinary test suite uses fake HTTP responses only.
@@ -140,13 +176,9 @@ responses and local application validators. They make no network calls and
 require no credentials or paid inference. Runner support and fake test results
 are not a live v2 benchmark result.
 
-Before any live v2 run, the owner must review and approve the v2 cases and
-criteria, independently verify current provider billing and remaining spend
-headroom, and separately authorize the paid synthetic run and use of
-credentials. All existing live safeguards, including current-rate preflight,
-verified provider-side hard limit, disclosure, provider controls, and
-synthetic-only confirmation, still apply. The experiment described below has
-not been run live.
+The owner has approved the next v2 screening as described above. Disclosure,
+provider controls, synthetic-only confirmation and the other non-cost
+safeguards still apply. The experiment described below has not been run live.
 
 ## Recorded v2 screen
 
@@ -163,9 +195,8 @@ The more detailed sanitized case codes, fingerprints, and owner-reported
 aggregate billing are in the proposed record in
 [PR #86](https://github.com/iankernohan/learning-platform/pull/86), which is
 still open. Its record states that pre-run organization-limit headroom was not
-verified; preflight did not inspect billing. Do not treat either the screen or
-the proposed record as authorization for further spending or activation.
-Verify current actual billing and headroom before any future paid request.
+verified; preflight did not inspect billing. Neither the screen nor the proposed
+record authorizes activation.
 
 ## Luna context-efficiency experiment
 
@@ -205,16 +236,15 @@ instructions from the effect of the retrieval context reduction.
 
 ### Measurement and interpretation
 
-Each V2 case record includes provider-reported input/output token usage and
-cost when returned and safely formatted. Compare matched case outcomes and
-validation/adjudication categories alongside summed input tokens, output
-tokens, and reported cost for each workflow/arm. Missing usage remains
-missing; do not substitute estimates or infer actual billing from the
-worst-case preflight. Record case counts, model snapshots, prompt versions,
-source revision, dataset/rubric/scorer hashes, and actual provider billing
-separately. The V2 manifest identifies the reduced-context suffix
-`+luna-minimal-context-v1` only for retrieval; extraction and evaluation retain
-`+luna-instructions-v1` because their context is unchanged in that arm.
+Each V2 case record includes provider-reported input/output token usage when
+returned and safely formatted. Compare matched case outcomes and
+validation/adjudication categories alongside summed input and output tokens
+for each workflow/arm. Missing usage remains missing; do not substitute
+estimates. Record case counts, model snapshots, prompt versions, source
+revision, and dataset/rubric/scorer hashes. The V2 manifest identifies the
+reduced-context suffix `+luna-minimal-context-v1` only for retrieval; extraction
+and evaluation retain `+luna-instructions-v1` because their context is unchanged
+in that arm.
 
 The experiment has **not** been run live. Fake-only tests verify request
 transformation, preservation/removal boundaries, request limits, and existing
@@ -225,23 +255,13 @@ fixtures and is a screening signal, not a release gate or proof of
 generalization. No result authorizes real-user processing, provider activation,
 or a change to provider selection.
 
-For a controlled comparison, obtain explicit owner approval of the V2 cases,
-paired analysis/repeat plan, synthetic runs, and credential use. Independently
-verify current rates, billing, remaining hard-limit headroom, provider controls,
-and disclosure before each paid run; stop if planned runs do not fit the
-approved budget. At historical rates, two 120-attempt worst-case preflight
-ceilings total **$6.561792**, above the recorded $5 limit; a three-run
-baseline/instructions/reduced-context comparison totals **$9.842688** at those
-historical ceilings. Both exceed the recorded $5 limit. Do not increase the
-limit to accommodate the experiment. Compare a fresh baseline, the
-instructions-only arm, and the reduced-context arm under the same model
-snapshot, order, limits, and settings where budget and authorization permit.
-The existing live command confirmations apply to each run. A model alias does
-not pin a snapshot; if returned identifiers are absent, alias-only, or differ
-across cases, do not claim a controlled same-snapshot comparison. Compare
-token use and score together: fewer tokens with materially worse quality is
-not an efficiency improvement, and a higher score alone does not establish
-better context design.
+Compare the authorized fresh baseline, instructions-only arm, and reduced-context
+arm under the same model snapshot, order, limits, and settings where possible.
+A model alias does not pin a snapshot; if returned identifiers are absent,
+alias-only, or differ across cases, do not claim a controlled same-snapshot
+comparison. Compare token use and score together: fewer tokens with materially
+worse quality is not an efficiency improvement, and a higher score alone does
+not establish better context design.
 
 ## Release gates
 
@@ -264,41 +284,25 @@ codes, and workflow totals only. It does not emit response text or source
 content. The separate v2 runner reports v2 result codes without changing these
 v1 release thresholds.
 
-## Execution and cost bounds
+## Existing runner execution and cost bounds
 
-Live mode is sequential and fixed at 40 logical workflow calls. The existing
-adapters are configured with:
+The following describes the current implementation, not a required spending
+policy. The Developer must remove cost-related gating before the authorized
+screening; do not supply false values or confirmations as a workaround.
 
-- at most two retries (three HTTP attempts per logical call; 120 maximum in
-  total, with per-workflow limits of 30, 30, and 60);
+Live mode is sequential: v1 has 40 logical workflow calls; v2 has 17 when all
+workflows are selected. The existing adapters are configured with:
+
+- at most two retries (three HTTP attempts per logical call; v1 has 120 maximum
+  in total, with per-workflow limits of 30, 30, and 60);
 - a 20-second deadline per attempt;
 - 131,072 input bytes, 262,144 request bytes, 262,144 response bytes, and
   2,048 output tokens per attempt; and
 - no command-line option to increase those limits.
 
-Cost preflight uses the 262,144-byte request ceiling plus a 1,024-token
-per-attempt framing allowance as a conservative input-token bound (263,168),
-and the 2,048 output-token ceiling. It multiplies both by all 120 possible
-attempts and the operator-supplied current input/output prices. For the
-GPT-6 Luna price snapshot of **$0.10/M input** and **$0.50/M output** recorded
-in `spec/ai-provider-data-handling-decision.md` on 2026-11-16, the worst-case
-estimate is:
-
-```text
-263,168 × 120 × $0.10 / 1,000,000
-+ 2,048 × 120 × $0.50 / 1,000,000
-= $3.280896
-```
-
-The prices can change. Before a live run, independently check the current
-model-specific provider rates and enter those rates with a verification date
-matching the current UTC date. The tool rejects stale rates. Supply the
-owner-verified remaining headroom under the existing organization-level hard
-limit. The remaining amount must be between zero and `$5`; execution stops if
-the worst-case estimate exceeds it. This limit does not reset monthly, so
-monthly usage is not a preflight input. Prepaid credit is not evidence of spend
-headroom. Application-side preflight is not a substitute for a verified
-provider-side hard spending limit.
+The current executable also requires cost-related preflight inputs and a
+spending-limit confirmation. These checks are a code blocker, not instructions
+to supply invented values.
 
 ## Commands
 
@@ -309,44 +313,9 @@ dotnet test tests/PersonalLearning.UnitTests/PersonalLearning.UnitTests.csproj \
   --filter FullyQualifiedName~SyntheticProviderBenchmarkTests
 ```
 
-Run a credential-free preflight after checking current rates and owner-verified
-remaining headroom. Replace the example rates, date, and remaining amount with
-verified values:
-
-```sh
-dotnet run --project tools/ProviderBenchmark -- \
-  --mode preflight \
-  --input-usd-per-million 0.10 \
-  --output-usd-per-million 0.50 \
-  --rates-verified-on "$(date -u +%F)" \
-  --remaining-budget-usd 5.00
-```
-
-A live **synthetic-only** run requires separate independent authorization,
-implemented disclosure, verified provider controls and region/terms, a
-configured and verified provider-side hard spend limit, current rates, and
-sufficient remaining budget. Provide the API key only through a protected
-server environment or secret manager; never put it in command arguments,
-source control, or logs. The runner additionally requires every explicit
-confirmation below and stops before creating provider clients if preflight or
-any confirmation fails:
-
-```sh
-dotnet run --project tools/ProviderBenchmark -- \
-  --mode live-synthetic \
-  --input-usd-per-million <current-input-rate> \
-  --output-usd-per-million <current-output-rate> \
-  --rates-verified-on "$(date -u +%F)" \
-  --remaining-budget-usd <verified-remaining-budget> \
-  --independent-authorization true \
-  --provider-hard-limit-verified true \
-  --disclosure-verified true \
-  --data-transmission-approved true \
-  --provider-controls-verified true \
-  --confirm-synthetic-only true
-```
-
-or benchmark spend was performed as part of this implementation.
+After removing the cost gates, the Developer must update the live commands to
+match the implementation. Keep the key in a protected environment or secret
+manager, never in arguments, source control, or logs.
 
 ## Live run record
 
@@ -398,9 +367,8 @@ Cost and usage limitations: the runner reports logical cases and its worst-case
 bound, but does not capture actual HTTP attempt counts, provider token usage,
 or actual billed cost. Therefore **$3.280896 is an upper-bound estimate, not
 actual spend evidence**; remaining organization-limit headroom after the run is
-also unverified. Check provider billing records before any further paid use.
-Do not rerun or retry failed cases to change this result. The failed release
-gate blocks activation; this run does not authorize live user-content
+also unverified. Do not rerun or retry failed cases to change this result. The
+failed release gate blocks activation; this run does not authorize live user-content
 processing, deployment, or a spending-limit change.
 
 ## Versioned diagnostics and comparison manifest
@@ -453,10 +421,7 @@ provider-specific prompt or adapter differences are unavoidable, disclose
 them and describe the result as a workflow comparison, not an isolated model
 comparison.
 
-Run each provider under the same current-rate preflight and provider-side hard
-spend ceiling, with independently verified remaining headroom. Compare
-returned usage only when present and treat local cost calculations as upper
-bounds; verify actual billing separately. Never persist raw request/response
+Compare returned usage only when present. Never persist raw request/response
 bodies for diagnosis. A matched comparison should use a pre-approved repeat
 and analysis plan; one 40-case run is a screening signal, not statistical
 proof of provider quality or reliability. This protocol does not authorize a
