@@ -229,7 +229,9 @@ paired analysis/repeat plan, synthetic runs, and credential use. Independently
 verify current rates, billing, remaining hard-limit headroom, provider controls,
 and disclosure before each paid run; stop if planned runs do not fit the
 approved budget. At historical rates, two 120-attempt worst-case preflight
-ceilings total **$6.561792**, above the recorded $5 limit. Do not increase the
+ceilings total **$6.561792**, above the recorded $5 limit; a three-run
+baseline/instructions/reduced-context comparison totals **$9.842688** at those
+historical ceilings. Both exceed the recorded $5 limit. Do not increase the
 limit to accommodate the experiment. Compare a fresh baseline, the
 instructions-only arm, and the reduced-context arm under the same model
 snapshot, order, limits, and settings where budget and authorization permit.
