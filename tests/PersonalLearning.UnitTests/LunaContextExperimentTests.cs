@@ -77,6 +77,9 @@ public sealed class LunaContextExperimentTests
         var reduced = await CaptureRequest("retrieval", LunaExperimentArm.InstructionsAndReducedContext, payload);
         using var instructionsDocument = JsonDocument.Parse(instructions);
         using var reducedDocument = JsonDocument.Parse(reduced);
+        Assert.Equal(
+            instructionsDocument.RootElement.GetProperty("input")[0].GetRawText(),
+            reducedDocument.RootElement.GetProperty("input")[0].GetRawText());
         var originalContext = JsonDocument.Parse(
             instructionsDocument.RootElement.GetProperty("input")[1].GetProperty("content").GetString()!);
         var reducedContext = JsonDocument.Parse(
