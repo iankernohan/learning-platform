@@ -217,10 +217,13 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
                 Assert.Equal(experiment == LunaExperimentArm.InstructionsOnly,
                     concept.TryGetProperty("evidence", out _));
             }
+            else if (workflow == "extraction")
+            {
+                Assert.True(context.RootElement.TryGetProperty("untrusted_source_text", out _));
+            }
             else
             {
-                Assert.Equal(experiment == LunaExperimentArm.InstructionsAndReducedContext ||
-                    experiment == LunaExperimentArm.InstructionsOnly, true);
+                Assert.True(context.RootElement.TryGetProperty("untrusted_evaluation_context", out _));
             }
             Assert.False(request.RootElement.GetProperty("store").GetBoolean());
         }
