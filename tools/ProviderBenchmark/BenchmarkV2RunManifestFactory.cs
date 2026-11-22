@@ -11,7 +11,9 @@ namespace ProviderBenchmark;
 
 public static class BenchmarkV2RunManifestFactory
 {
-    public static BenchmarkV2RunManifest Create(IReadOnlyList<BenchmarkV2CaseOutcome> outcomes)
+    public static BenchmarkV2RunManifest Create(
+        IReadOnlyList<BenchmarkV2CaseOutcome> outcomes,
+        LunaExperimentArm lunaExperiment = LunaExperimentArm.None)
     {
         var workflows = new List<BenchmarkV2WorkflowManifest>();
         AddWorkflow("extraction");
@@ -52,7 +54,7 @@ public static class BenchmarkV2RunManifestFactory
                         "ProviderBenchmark.SyntheticExtractionBenchmarkV2.cs",
                         "PersonalLearning.Application.Knowledge.KnowledgeExtractionValidator.cs"
                     ])),
-                    OpenAiKnowledgeProcessor.PromptVersion,
+                    ExperimentPrompt(workflow, OpenAiKnowledgeProcessor.PromptVersion),
                     KnowledgeExtractionVersions.Current,
                     workflowOutcomes,
                     passed),
@@ -68,7 +70,7 @@ public static class BenchmarkV2RunManifestFactory
                         "ProviderBenchmark.RetrievalGenerationBenchmarkV2.cs",
                         "PersonalLearning.Application.RetrievalItems.RetrievalItemGenerationValidator.cs"
                     ])),
-                    OpenAiRetrievalItemGenerator.PromptVersion,
+                    ExperimentPrompt(workflow, OpenAiRetrievalItemGenerator.PromptVersion),
                     RetrievalItemGenerationVersions.Current,
                     workflowOutcomes,
                     passed),
@@ -85,13 +87,18 @@ public static class BenchmarkV2RunManifestFactory
                         "ProviderBenchmark.AnswerEvaluationBenchmarkV2Key.cs",
                         "PersonalLearning.Application.ReviewSessions.AnswerEvaluationValidator.cs"
                     ])),
-                    OpenAiAnswerEvaluator.PromptVersion,
+                    ExperimentPrompt(workflow, OpenAiAnswerEvaluator.PromptVersion),
                     AnswerEvaluationValidator.CurrentContractVersion,
                     workflowOutcomes,
                     passed),
                 _ => throw new ArgumentOutOfRangeException(nameof(workflow))
             });
         }
+
+        string ExperimentPrompt(string workflow, string promptVersion) =>
+            LunaContextExperimentHandler.VersionFor(lunaExperiment, workflow) is { } version
+                ? $"{promptVersion}+{version}"
+                : promptVersion;
     }
 
     private static BenchmarkV2WorkflowManifest CreateWorkflow(

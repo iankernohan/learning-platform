@@ -194,7 +194,9 @@ public sealed record BenchmarkV2CaseOutcome(
     bool Passed,
     IReadOnlyList<BenchmarkV2ResultCode> ResultCodes,
     IReadOnlyList<BenchmarkV2OutcomeCategory> Categories,
-    int AttemptCount);
+    int AttemptCount,
+    ProviderUsage? ProviderUsage = null,
+    string? ModelSnapshot = null);
 
 public sealed record BenchmarkV2WorkflowResult(
     string Workflow,
@@ -224,4 +226,5 @@ public sealed record BenchmarkV2RunManifest(
 public sealed record BenchmarkV2Report(
     IReadOnlyList<BenchmarkV2CaseOutcome> Cases,
     IReadOnlyList<BenchmarkV2WorkflowResult> Workflows,
-    BenchmarkV2RunManifest Manifest);
+    BenchmarkV2RunManifest Manifest,
+    LunaExperimentArm LunaExperiment = LunaExperimentArm.None);

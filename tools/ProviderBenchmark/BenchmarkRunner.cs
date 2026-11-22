@@ -12,7 +12,8 @@ namespace ProviderBenchmark;
 public sealed class BenchmarkRunner(
     IKnowledgeProcessor knowledgeProcessor,
     IRetrievalItemGenerator retrievalItemGenerator,
-    IAnswerEvaluator answerEvaluator)
+    IAnswerEvaluator answerEvaluator,
+    LunaExperimentArm lunaExperiment = LunaExperimentArm.None)
 {
     public async Task<BenchmarkReport> RunAsync(CancellationToken cancellationToken)
     {
@@ -241,7 +242,8 @@ public sealed class BenchmarkRunner(
         return new BenchmarkV2Report(
             outcomes,
             workflowResults,
-            BenchmarkV2RunManifestFactory.Create(outcomes));
+            BenchmarkV2RunManifestFactory.Create(outcomes, lunaExperiment),
+            lunaExperiment);
     }
 
     private static async Task<BenchmarkV2CaseOutcome> ExecuteV2CaseAsync<TOutput>(
@@ -288,13 +290,16 @@ public sealed class BenchmarkRunner(
         IReadOnlyList<BenchmarkV2ResultCode> resultCodes,
         object provider)
     {
-        return BenchmarkV2Scoring.CreateCaseOutcome(
+        var outcome = BenchmarkV2Scoring.CreateCaseOutcome(
             caseId,
             workflow,
             resultCodes,
             provider is IProviderCallDiagnostics diagnostics
                 ? Math.Clamp(diagnostics.LastAttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase)
                 : 0);
+        return provider is IProviderCallDiagnostics metadata
+            ? outcome with { ProviderUsage = metadata.LastUsage, ModelSnapshot = metadata.LastModelSnapshot }
+            : outcome;
     }
 
     private static BenchmarkCaseOutcome Failed(

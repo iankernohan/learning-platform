@@ -1,7 +1,8 @@
 # Synthetic provider benchmark
 
-**Status:** One live synthetic benchmark was run on 2026-11-18 UTC; the release
-gate failed. The ordinary test suite uses fake HTTP responses only.
+**Status:** A live synthetic v1 benchmark and a separate v2 screen were run on
+2026-11-18 UTC. The v1 release gate failed; v2 is not a release gate. The
+ordinary test suite uses fake HTTP responses only.
 
 The original 20 evaluation classifications and 8/20 result are the immutable
 v1 baseline. The v1 corpus, answer key, scorer, and recorded result remain
@@ -63,7 +64,7 @@ answer quote explicitly as something the learner said.
 six-case adjudication rubric (`synthetic-retrieval-v2`,
 `retrieval-selection-utility-v2`). It does not change the v1 case corpus, key,
 scorer, historical results, or their fingerprints. The v2 runner can execute
-these cases separately; no v2 provider call or live run was made.
+these cases separately; a live v2 screen was subsequently recorded below.
 
 The acceptable selections and explicit no-go/coverage rules are:
 
@@ -115,10 +116,9 @@ understanding, relevance, and misconception presence independently:
 | `case-v2-a7135e04` | Correct; complete; misunderstood; relevant; misconception | Gives the rubric-required total, but the stated subtraction is faulty reasoning. |
 | `case-v2-65c09b2f` | Correct; complete; understanding not demonstrated; relevant; no misconception | A terse answer fully answers the quantity question; no explanation was requested. |
 
-These are deterministic fake-provider contract fixtures and are not a live
-provider comparison or release gate. V2 runner support is not a live benchmark
-result or authorization to spend. Owner review of these adjudications and
-separate authorization are required before any v2 live run or provider
+These are adjudicated contract fixtures, not a release gate. The separately
+recorded v2 screen is not a matched provider comparison. Owner review of these
+adjudications and separate authorization are required before any future v2 run or provider
 comparison. Do not infer recall effort from answer length; the suggested FSRS
 rating remains advisory and is not one of these correctness labels.
 
@@ -145,8 +145,103 @@ criteria, independently verify current provider billing and remaining spend
 headroom, and separately authorize the paid synthetic run and use of
 credentials. All existing live safeguards, including current-rate preflight,
 verified provider-side hard limit, disclosure, provider controls, and
-synthetic-only confirmation, still apply. No v2 live run, credential use, or
-spend was part of this implementation.
+synthetic-only confirmation, still apply. The experiment described below has
+not been run live.
+
+## Recorded v2 screen
+
+The owner reported a separately authorized synthetic-only GPT-6 Luna v2
+screen on 2026-11-18: extraction **0/5**, retrieval **1/6**, and answer
+evaluation **4/6**. All 17 cases were attempted once, without provider failures;
+retrieval `case-v2-retrieval-06` had `ApplicationContractFailure`. This is a
+screening result, not a replacement for the failed v1 release gate, and it did
+not use the experiment arms described below.
+
+The issue's [execution update](https://github.com/iankernohan/learning-platform/issues/66#issuecomment-6993591470)
+records the result and an allowed $3.280896 preflight ceiling, not actual cost.
+The more detailed sanitized case codes, fingerprints, and owner-reported
+aggregate billing are in the proposed record in
+[PR #86](https://github.com/iankernohan/learning-platform/pull/86), which is
+still open. Its record states that pre-run organization-limit headroom was not
+verified; preflight did not inspect billing. Do not treat either the screen or
+the proposed record as authorization for further spending or activation.
+Verify current actual billing and headroom before any future paid request.
+
+## Luna context-efficiency experiment
+
+The V2-only experiment separates specialist-instruction effects from a
+workflow-specific context-reduction test. It does not add tools, duplicate
+context, or alter application behavior.
+
+- `--experiment luna-instructions-v1` appends the specialist instructions
+  while preserving the original projected user context byte-for-byte.
+- `--experiment luna-minimal-context-v1` appends the identical specialist
+  instructions and applies the retrieval-only reduction described below.
+  Extraction and evaluation payloads remain unchanged from the
+  instructions-only arm.
+
+Both arms retain the existing system prompts, structured-output schemas,
+validators, datasets, rubrics, scorers and thresholds. The specialist
+instructions are identical between arms. Extraction guidance distinguishes
+meaningful concepts from incidental mentions, definitions from explanations
+and examples, and explicit source support from inference. Retrieval guidance
+prioritizes educational value, coverage and non-redundant exercise selection.
+Evaluation guidance avoids interpreting brevity as misunderstanding.
+
+### Workflow context necessity audit
+
+| Workflow | Context decision | Rationale |
+| --- | --- | --- |
+| Extraction | Preserve the complete original source text and metadata projection; no reduction. | Luna needs the source to identify concepts, distinguish incidental mentions, verify evidence, and establish explicit relationships. Replacing it with excerpts risks removing context and biasing extraction. |
+| Retrieval | Remove only each concept's `evidence` source quotation in the reduced-context arm. Preserve aliases, names, definitions, explanations, application evidence, and all relationship fields including relationship evidence. | Concept evidence repeats a quotation after the concept's definition and explanation have already been supplied. The remaining fields preserve the approved knowledge and application/relationship information needed to choose exercises. This is a testable hypothesis, not an assumption that evidence is never useful. |
+| Evaluation | Preserve question, learner answer, reference answer, rubric, approved source evidence, and follow-up context exactly; no reduction. | Each is independently necessary to assess correctness, completeness, demonstrated understanding, grounding, and follow-up meaning. Removing one would change the task rather than reduce redundant context. |
+
+The reduced arm is therefore deliberately workflow-specific: it reduces
+retrieval context only. It does not strip evidence from extraction or evaluation,
+and it does not add deterministic excerpts, flags, candidate lists, or
+re-encoded copies of existing data. The original baseline without the
+experiment switch remains available to distinguish the effect of specialist
+instructions from the effect of the retrieval context reduction.
+
+### Measurement and interpretation
+
+Each V2 case record includes provider-reported input/output token usage and
+cost when returned and safely formatted. Compare matched case outcomes and
+validation/adjudication categories alongside summed input tokens, output
+tokens, and reported cost for each workflow/arm. Missing usage remains
+missing; do not substitute estimates or infer actual billing from the
+worst-case preflight. Record case counts, model snapshots, prompt versions,
+source revision, dataset/rubric/scorer hashes, and actual provider billing
+separately. The V2 manifest identifies the reduced-context suffix
+`+luna-minimal-context-v1` only for retrieval; extraction and evaluation retain
+`+luna-instructions-v1` because their context is unchanged in that arm.
+
+The experiment has **not** been run live. Fake-only tests verify request
+transformation, preservation/removal boundaries, request limits, and existing
+adapter/validator behavior; they cannot establish model compliance or efficacy.
+The historical V2 screen is not a matched baseline, lacks a reported dated
+model snapshot, and did not use these arms. V2 has small public adjudication
+fixtures and is a screening signal, not a release gate or proof of
+generalization. No result authorizes real-user processing, provider activation,
+or a change to provider selection.
+
+For a controlled comparison, obtain explicit owner approval of the V2 cases,
+paired analysis/repeat plan, synthetic runs, and credential use. Independently
+verify current rates, billing, remaining hard-limit headroom, provider controls,
+and disclosure before each paid run; stop if planned runs do not fit the
+approved budget. At historical rates, two 120-attempt worst-case preflight
+ceilings total **$6.561792**, above the recorded $5 limit; a three-run
+baseline/instructions/reduced-context comparison totals **$9.842688** at those
+historical ceilings. Both exceed the recorded $5 limit. Do not increase the
+limit to accommodate the experiment. Compare a fresh baseline, the
+instructions-only arm, and the reduced-context arm under the same model
+snapshot, order, limits, and settings where budget and authorization permit.
+The existing live command confirmations apply to each run. A model alias does
+not pin a snapshot; if returned identifiers are absent, alias-only, or differ
+across cases, do not claim a controlled same-snapshot comparison. Compare
+token use and score together: fewer tokens with materially worse quality is
+not an efficiency improvement, and a higher score alone does not establish
+better context design.
 
 ## Release gates
 
