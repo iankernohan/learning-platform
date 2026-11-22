@@ -54,7 +54,7 @@ public static class BenchmarkV2RunManifestFactory
                         "ProviderBenchmark.SyntheticExtractionBenchmarkV2.cs",
                         "PersonalLearning.Application.Knowledge.KnowledgeExtractionValidator.cs"
                     ])),
-                    ExperimentPrompt(OpenAiKnowledgeProcessor.PromptVersion),
+                    ExperimentPrompt(workflow, OpenAiKnowledgeProcessor.PromptVersion),
                     KnowledgeExtractionVersions.Current,
                     workflowOutcomes,
                     passed),
@@ -70,7 +70,7 @@ public static class BenchmarkV2RunManifestFactory
                         "ProviderBenchmark.RetrievalGenerationBenchmarkV2.cs",
                         "PersonalLearning.Application.RetrievalItems.RetrievalItemGenerationValidator.cs"
                     ])),
-                    ExperimentPrompt(OpenAiRetrievalItemGenerator.PromptVersion),
+                    ExperimentPrompt(workflow, OpenAiRetrievalItemGenerator.PromptVersion),
                     RetrievalItemGenerationVersions.Current,
                     workflowOutcomes,
                     passed),
@@ -87,7 +87,7 @@ public static class BenchmarkV2RunManifestFactory
                         "ProviderBenchmark.AnswerEvaluationBenchmarkV2Key.cs",
                         "PersonalLearning.Application.ReviewSessions.AnswerEvaluationValidator.cs"
                     ])),
-                    ExperimentPrompt(OpenAiAnswerEvaluator.PromptVersion),
+                    ExperimentPrompt(workflow, OpenAiAnswerEvaluator.PromptVersion),
                     AnswerEvaluationValidator.CurrentContractVersion,
                     workflowOutcomes,
                     passed),
@@ -95,8 +95,8 @@ public static class BenchmarkV2RunManifestFactory
             });
         }
 
-        string ExperimentPrompt(string promptVersion) =>
-            LunaContextExperimentHandler.VersionFor(lunaExperiment) is { } version
+        string ExperimentPrompt(string workflow, string promptVersion) =>
+            LunaContextExperimentHandler.VersionFor(lunaExperiment, workflow) is { } version
                 ? $"{promptVersion}+{version}"
                 : promptVersion;
     }
