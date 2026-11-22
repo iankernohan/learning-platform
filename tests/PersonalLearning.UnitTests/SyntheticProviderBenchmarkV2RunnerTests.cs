@@ -171,7 +171,7 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
 
     [Theory]
     [InlineData(LunaExperimentArm.InstructionsOnly)]
-    [InlineData(LunaExperimentArm.InstructionsAndAids)]
+    [InlineData(LunaExperimentArm.InstructionsAndReducedContext)]
     public async Task ExperimentUsesSameAdaptersAndScorers(LunaExperimentArm experiment)
     {
         var baseline = await CreateRunner(new ExtractionHandler(), new RetrievalHandler(), new EvaluationHandler())
@@ -205,7 +205,7 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
             var input = request.RootElement.GetProperty("input");
             Assert.Contains(LunaContextExperimentHandler.InstructionsVersion, input[0].GetProperty("content").GetString());
             using var context = JsonDocument.Parse(input[1].GetProperty("content").GetString()!);
-            Assert.Equal(experiment == LunaExperimentArm.InstructionsAndAids,
+            Assert.Equal(experiment == LunaExperimentArm.InstructionsAndReducedContext,
                 context.RootElement.TryGetProperty("deterministic_aids", out _));
             Assert.False(request.RootElement.GetProperty("store").GetBoolean());
         }
