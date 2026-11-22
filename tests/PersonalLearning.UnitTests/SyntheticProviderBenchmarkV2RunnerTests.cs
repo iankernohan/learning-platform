@@ -233,7 +233,10 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
 
         using var output = new StringWriter();
         BenchmarkV2ReportWriter.Write(report, output);
-        Assert.Contains(LunaContextExperimentHandler.VersionFor(experiment)!, output.ToString());
+        foreach (var workflow in report.Manifest.Workflows)
+        {
+            Assert.Contains(workflow.PromptVersion, output.ToString());
+        }
         Assert.DoesNotContain(SyntheticExtractionBenchmarkV2.Cases[0].Source, output.ToString());
     }
 
