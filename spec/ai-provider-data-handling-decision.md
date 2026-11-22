@@ -1,5 +1,12 @@
 # AI provider and data-handling decision
 
+**Owner update, 2026-11-22:** The owner manages costs, budgets, billing, and
+spending limits. Earlier cost figures and account details below are historical,
+not current agent prerequisites or spending instructions. The owner has
+authorized one synthetic-only, three-arm Luna v2 screening, including protected
+credential use, as specified in `provider-benchmark.md`. This does not
+authorize production activation, deployment, or real-user content.
+
 **Research date:** 2026-11-16
 **Decision status:** **OWNER DECISIONS RECORDED** — GPT-6 Luna selected; data
 boundaries, required disclosure, monthly budget, and benchmark approved for the
