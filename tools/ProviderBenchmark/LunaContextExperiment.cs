@@ -20,11 +20,12 @@ public sealed class LunaContextExperimentHandler(
     public const string InstructionsVersion = "luna-instructions-v1";
     public const string ReducedContextVersion = "luna-minimal-context-v1";
 
-    public static string? VersionFor(LunaExperimentArm arm) => arm switch
+    public static string? VersionFor(LunaExperimentArm arm, string workflow) => arm switch
     {
         LunaExperimentArm.None => null,
         LunaExperimentArm.InstructionsOnly => InstructionsVersion,
-        LunaExperimentArm.InstructionsAndReducedContext => ReducedContextVersion,
+        LunaExperimentArm.InstructionsAndReducedContext when workflow == "retrieval" => ReducedContextVersion,
+        LunaExperimentArm.InstructionsAndReducedContext when workflow is "extraction" or "evaluation" => InstructionsVersion,
         _ => throw new ArgumentOutOfRangeException(nameof(arm))
     };
 
