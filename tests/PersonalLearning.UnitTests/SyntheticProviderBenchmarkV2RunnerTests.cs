@@ -199,14 +199,29 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
             Assert.Equal(oldManifest.PromptVersion + "+" + LunaContextExperimentHandler.VersionFor(experiment), manifest.PromptVersion);
         }
 
-        foreach (var handler in new FakeHandler[] { extraction, retrieval, evaluation })
+        foreach (var (handler, workflow) in new (FakeHandler Handler, string Workflow)[]
+        {
+            (extraction, "extraction"),
+            (retrieval, "retrieval"),
+            (evaluation, "evaluation")
+        })
         {
             using var request = JsonDocument.Parse(handler.LastRequest!);
             var input = request.RootElement.GetProperty("input");
             Assert.Contains(LunaContextExperimentHandler.InstructionsVersion, input[0].GetProperty("content").GetString());
             using var context = JsonDocument.Parse(input[1].GetProperty("content").GetString()!);
-            Assert.Equal(experiment == LunaExperimentArm.InstructionsAndReducedContext,
-                context.RootElement.TryGetProperty("deterministic_aids", out _));
+            Assert.False(context.RootElement.TryGetProperty("deterministic_aids", out _));
+            if (workflow == "retrieval")
+            {
+                var concept = context.RootElement.GetProperty("concepts")[0];
+                Assert.Equal(experiment == LunaExperimentArm.InstructionsOnly,
+                    concept.TryGetProperty("evidence", out _));
+            }
+            else
+            {
+                Assert.Equal(experiment == LunaExperimentArm.InstructionsAndReducedContext ||
+                    experiment == LunaExperimentArm.InstructionsOnly, true);
+            }
             Assert.False(request.RootElement.GetProperty("store").GetBoolean());
         }
 
