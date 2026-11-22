@@ -212,8 +212,9 @@ tokens, and reported cost for each workflow/arm. Missing usage remains
 missing; do not substitute estimates or infer actual billing from the
 worst-case preflight. Record case counts, model snapshots, prompt versions,
 source revision, dataset/rubric/scorer hashes, and actual provider billing
-separately. The V2 manifest distinguishes arms through prompt-version suffixes
-`+luna-instructions-v1` and `+luna-minimal-context-v1`.
+separately. The V2 manifest identifies the reduced-context suffix
+`+luna-minimal-context-v1` only for retrieval; extraction and evaluation retain
+`+luna-instructions-v1` because their context is unchanged in that arm.
 
 The experiment has **not** been run live. Fake-only tests verify request
 transformation, preservation/removal boundaries, request limits, and existing
