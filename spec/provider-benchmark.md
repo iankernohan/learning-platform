@@ -167,101 +167,78 @@ verified; preflight did not inspect billing. Do not treat either the screen or
 the proposed record as authorization for further spending or activation.
 Verify current actual billing and headroom before any future paid request.
 
-## Luna context-and-tools experiment
+## Luna context-efficiency experiment
 
-The V2-only experiment has two explicit arms:
+The V2-only experiment separates specialist-instruction effects from a
+workflow-specific context-reduction test. It does not add tools, duplicate
+context, or alter application behavior.
 
-- `--experiment luna-instructions-v1` adds specialist instructions only;
-  the original user-context content remains unchanged.
-- `--experiment luna-context-tools-v1` adds exactly the same specialist
-  instructions plus the deterministic aids below.
+- `--experiment luna-instructions-v1` appends the specialist instructions
+  while preserving the original projected user context byte-for-byte.
+- `--experiment luna-minimal-context-v1` appends the identical specialist
+  instructions and applies the retrieval-only reduction described below.
+  Extraction and evaluation payloads remain unchanged from the
+  instructions-only arm.
 
-Both arms use the same specialist instructions per workflow and retain the
-existing system prompts, structured-output schemas, validators, datasets,
-rubrics and scorers. Extraction guidance distinguishes meaningful concepts
-from incidental mentions, definitions from explanations and examples, and
-explicitly supported facts and relationships from inferences. Retrieval
-guidance prioritizes educational value, useful coverage and justified exercise
-diversity while avoiding redundant practice. Evaluation adds only a focused
-reminder not to infer misunderstanding from brevity; its existing detailed
-system prompt remains authoritative for the evaluation distinctions and
-grounding rules.
+Both arms retain the existing system prompts, structured-output schemas,
+validators, datasets, rubrics, scorers and thresholds. The specialist
+instructions are identical between arms. Extraction guidance distinguishes
+meaningful concepts from incidental mentions, definitions from explanations
+and examples, and explicit source support from inference. Retrieval guidance
+prioritizes educational value, coverage and non-redundant exercise selection.
+Evaluation guidance avoids interpreting brevity as misunderstanding.
 
-### Context inventory
+### Workflow context necessity audit
 
-The original projected user context is unchanged in both experiment arms.
-Fields deliberately omitted by the existing adapters remain omitted.
-
-| Workflow | Existing user context and purpose | Aid and information overlap |
+| Workflow | Context decision | Rationale |
 | --- | --- | --- |
-| Extraction | `untrusted_source_text` is the complete source needed to interpret concepts and relationships and verify exact evidence. Source ID and optional subject/topic metadata are not sent. | The combined arm adds bounded exact substrings from that same source. They add no facts and duplicate text, but may make evidence easier to locate. |
-| Retrieval | `concepts` provide aliases, names, definitions, explanations, source evidence and optional application evidence; `relationships` provide aliases, endpoint aliases, type and source evidence. These approved projections let Luna choose without exposing database IDs or the full source. | Availability flags and eligible relationship endpoints are derived from fields already supplied. They add no knowledge; they restate structural eligibility for convenience. |
-| Evaluation | The projected context contains the question, reference answer, rubric, approved source evidence, current answer, and `follow_up_context` (null unless evaluating a follow-up; then its question and the previous answer). The current answer is the follow-up answer when present. | The combined arm adds up to 100 exact excerpts total, separated by source evidence, reference answer and rubric. These duplicate the corresponding inputs and add no evidence; the separate fields preserve provenance. No excerpts are drawn from the learner answer or question. |
+| Extraction | Preserve the complete original source text and metadata projection; no reduction. | Luna needs the source to identify concepts, distinguish incidental mentions, verify evidence, and establish explicit relationships. Replacing it with excerpts risks removing context and biasing extraction. |
+| Retrieval | Remove only each concept's `evidence` source quotation in the reduced-context arm. Preserve aliases, names, definitions, explanations, application evidence, and all relationship fields including relationship evidence. | Concept evidence repeats a quotation after the concept's definition and explanation have already been supplied. The remaining fields preserve the approved knowledge and application/relationship information needed to choose exercises. This is a testable hypothesis, not an assumption that evidence is never useful. |
+| Evaluation | Preserve question, learner answer, reference answer, rubric, approved source evidence, and follow-up context exactly; no reduction. | Each is independently necessary to assess correctness, completeness, demonstrated understanding, grounding, and follow-up meaning. Removing one would change the task rather than reduce redundant context. |
 
-In the combined arm, before each single provider request, local deterministic
-functions add one `deterministic_aids` field alongside the unchanged projected
-user-context fields:
+The reduced arm is therefore deliberately workflow-specific: it reduces
+retrieval context only. It does not strip evidence from extraction or evaluation,
+and it does not add deterministic excerpts, flags, candidate lists, or
+re-encoded copies of existing data. The original baseline without the
+experiment switch remains available to distinguish the effect of specialist
+instructions from the effect of the retrieval context reduction.
 
-- Extraction: up to 100 exact source substrings, split at sentence/newline
-  boundaries or 1,000 characters; the complete original source remains present.
-- Retrieval: concept aliases with application-evidence availability, plus
-  relationship aliases whose distinct endpoints exist in the supplied concept
-  projection. The original approved concepts and relationships remain present.
-- Evaluation: up to 100 exact excerpts total from approved source evidence,
-  reference answer and rubric, kept in separate provenance-labelled fields and
-  never drawn from the learner answer or question.
+### Measurement and interpretation
 
-These are precomputed aids, not interactive model-callable tools, an answer
-key, semantic judgments, or guarantees that a selection is valid. Evidence
-matching does not prove a claim is supported. Existing alias decoding,
-application validators and V2 scorers still reject invalid output; no output
-is repaired or accepted by the aids. The normal V1 and V2 paths, all datasets,
-rubrics, scorers, thresholds and historical results are unchanged. The enriched
-request is checked again against the existing 262,144-byte request ceiling;
-there are no extra provider calls, retries, dependencies, storage or runtime
-provider configuration changes. Requests can become larger, increasing actual
-token use within the existing worst-case preflight bound. Oversize requests
-fail rather than being truncated or sent. The V2 manifest appends
-`+luna-instructions-v1` or `+luna-context-tools-v1` to each affected prompt
-version to distinguish arms; retain the exact
-source revision along with the sanitized report for attribution. V2 case
-records now also include provider-reported model snapshots and bounded usage
-when available and safely formatted; missing metadata stays absent.
+Each V2 case record includes provider-reported input/output token usage and
+cost when returned and safely formatted. Compare matched case outcomes and
+validation/adjudication categories alongside summed input tokens, output
+tokens, and reported cost for each workflow/arm. Missing usage remains
+missing; do not substitute estimates or infer actual billing from the
+worst-case preflight. Record case counts, model snapshots, prompt versions,
+source revision, dataset/rubric/scorer hashes, and actual provider billing
+separately. The V2 manifest distinguishes arms through prompt-version suffixes
+`+luna-instructions-v1` and `+luna-minimal-context-v1`.
 
-Fake-only tests exercise the local aids and all three existing adapters with
-in-memory HTTP responses. The experiment has **not** been run live. The
-recorded V1 result is not a V2 baseline, and the historical V2 screen lacks a
-reported dated model snapshot and is not by itself a controlled matched run.
-The V2 cases are small, public
-adjudication fixtures, so even a positive comparison is only a screening
-signal and may not generalize. V2 does not apply the V1 release gate. No result
-from this experiment authorizes real-user processing or changes provider
-selection.
+The experiment has **not** been run live. Fake-only tests verify request
+transformation, preservation/removal boundaries, request limits, and existing
+adapter/validator behavior; they cannot establish model compliance or efficacy.
+The historical V2 screen is not a matched baseline, lacks a reported dated
+model snapshot, and did not use these arms. V2 has small public adjudication
+fixtures and is a screening signal, not a release gate or proof of
+generalization. No result authorizes real-user processing, provider activation,
+or a change to provider selection.
 
-For a controlled comparison, first obtain explicit owner approval of the V2
-cases, a prospective paired analysis/repeat plan, the proposed synthetic runs and
-credential use. Independently verify current rates, clock, billing and
-remaining hard-limit headroom, provider controls and disclosure before each
-run; stop if the planned runs cannot fit the approved budget. At the historical rates
-below, two existing 120-attempt preflight ceilings total **$6.561792**, more
-than the recorded $5 limit; current rates and actual remaining headroom must
-be verified, and the limit must not be increased without owner approval.
-To isolate instruction changes, compare a fresh baseline without the switch
-with `--experiment luna-instructions-v1`. To separately evaluate the aids,
-compare that instructions-only arm with `--experiment luna-context-tools-v1`;
-the specialist instructions are identical in both. Each arm uses the V2 `all`
-path. Three worst-case preflight ceilings at the historical rates total
-**$9.842688**, exceeding the recorded $5 limit. Do not infer sufficient
-headroom or authorization from an earlier screen. Use the same model snapshot,
-order, limits and settings. The existing documented live command and all its
-confirmations apply to **each** run. Compare matched case outcomes and
-validation/adjudication categories, verify identical dataset/rubric/scorer
-hashes, and record prompt versions, revision and actual billing separately.
-The model alias cannot pin a snapshot; if returned identifiers are absent,
-only the alias, or different across cases, do not claim a controlled
-same-snapshot comparison. Comparisons are screening signals, not proof of
-causation or generalization; ordinary fake tests do not establish model
-compliance or efficacy.
+For a controlled comparison, obtain explicit owner approval of the V2 cases,
+paired analysis/repeat plan, synthetic runs, and credential use. Independently
+verify current rates, billing, remaining hard-limit headroom, provider controls,
+and disclosure before each paid run; stop if planned runs do not fit the
+approved budget. At historical rates, two 120-attempt worst-case preflight
+ceilings total **$6.561792**, above the recorded $5 limit. Do not increase the
+limit to accommodate the experiment. Compare a fresh baseline, the
+instructions-only arm, and the reduced-context arm under the same model
+snapshot, order, limits, and settings where budget and authorization permit.
+The existing live command confirmations apply to each run. A model alias does
+not pin a snapshot; if returned identifiers are absent, alias-only, or differ
+across cases, do not claim a controlled same-snapshot comparison. Compare
+token use and score together: fewer tokens with materially worse quality is
+not an efficiency improvement, and a higher score alone does not establish
+better context design.
 
 ## Release gates
 
