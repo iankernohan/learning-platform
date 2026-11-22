@@ -233,9 +233,17 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
 
         using var output = new StringWriter();
         BenchmarkV2ReportWriter.Write(report, output);
+        var manifestLine = output.ToString()
+            .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .Single(line => line.StartsWith("manifest_v2=", StringComparison.Ordinal));
+        using var serializedManifest = JsonDocument.Parse(manifestLine["manifest_v2=".Length..]);
+        var serializedWorkflows = serializedManifest.RootElement.GetProperty("workflows");
         foreach (var workflow in report.Manifest.Workflows)
         {
-            Assert.Contains(workflow.PromptVersion, output.ToString());
+            var serializedWorkflow = Assert.Single(
+                serializedWorkflows.EnumerateArray(),
+                item => item.GetProperty("workflow").GetString() == workflow.Workflow);
+            Assert.Equal(workflow.PromptVersion, serializedWorkflow.GetProperty("promptVersion").GetString());
         }
         Assert.DoesNotContain(SyntheticExtractionBenchmarkV2.Cases[0].Source, output.ToString());
     }

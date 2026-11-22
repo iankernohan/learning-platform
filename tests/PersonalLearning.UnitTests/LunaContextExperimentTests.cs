@@ -93,9 +93,9 @@ public sealed class LunaContextExperimentTests
         {
             Assert.Equal(originalConcept.GetProperty(property).GetRawText(), reducedConcept.GetProperty(property).GetRawText());
         }
-        Assert.Equal(
-            originalContext.RootElement.GetProperty("relationships").GetRawText(),
-            reducedContext.RootElement.GetProperty("relationships").GetRawText());
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse(originalContext.RootElement.GetProperty("relationships").GetRawText()),
+            JsonNode.Parse(reducedContext.RootElement.GetProperty("relationships").GetRawText())));
     }
 
     [Fact]
@@ -104,9 +104,16 @@ public sealed class LunaContextExperimentTests
         var transport = new CountingHandler();
         using var client = new HttpClient(new LunaContextExperimentHandler(
             "extraction", LunaExperimentArm.InstructionsOnly, transport));
+        var emptyContext = JsonSerializer.Serialize(new
+        {
+            untrusted_source_text = string.Empty
+        });
+        var emptyPayload = CreatePayload(emptyContext);
+        var sourceLength = BenchmarkCostPreflight.MaximumRequestBytesPerAttempt -
+            Encoding.UTF8.GetByteCount(emptyPayload) - 1;
         var payload = CreatePayload(JsonSerializer.Serialize(new
         {
-            untrusted_source_text = new string('"', 140_000)
+            untrusted_source_text = new string('x', sourceLength)
         }));
 
         Assert.True(Encoding.UTF8.GetByteCount(payload) < BenchmarkCostPreflight.MaximumRequestBytesPerAttempt);
