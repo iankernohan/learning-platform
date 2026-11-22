@@ -197,7 +197,7 @@ public static class BenchmarkV2RunManifestFactory
 
     private static int SumAttempts(IEnumerable<BenchmarkV2CaseOutcome> outcomes) =>
         outcomes.Sum(outcome =>
-            Math.Clamp(outcome.AttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase));
+            Math.Clamp(outcome.AttemptCount, 0, BenchmarkExecutionLimits.MaximumAttemptsPerCase));
 
     private static string Hash(byte[] material) =>
         Convert.ToHexString(SHA256.HashData(material)).ToLowerInvariant();

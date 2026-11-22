@@ -13,9 +13,7 @@ public sealed class LunaContextExperimentTests
     {
         string[] common =
         [
-            "--mode", "preflight", "--input-usd-per-million", "0.1",
-            "--output-usd-per-million", "0.5", "--rates-verified-on", "2026-11-18",
-            "--remaining-budget-usd", "5"
+            "--mode", "preflight"
         ];
         Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(
             [.. common, "--experiment", LunaContextExperimentHandler.InstructionsVersion]));
@@ -32,10 +30,7 @@ public sealed class LunaContextExperimentTests
     {
         Assert.Equal(0, await ProviderBenchmarkCommand.RunAsync(
         [
-            "--mode", "preflight", "--benchmark-version", "v2", "--experiment", experiment,
-            "--input-usd-per-million", "0.1", "--output-usd-per-million", "0.5",
-            "--rates-verified-on", DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-            "--remaining-budget-usd", "5"
+            "--mode", "preflight", "--benchmark-version", "v2", "--experiment", experiment
         ]));
     }
 
@@ -109,14 +104,14 @@ public sealed class LunaContextExperimentTests
             untrusted_source_text = string.Empty
         });
         var emptyPayload = CreatePayload(emptyContext);
-        var sourceLength = BenchmarkCostPreflight.MaximumRequestBytesPerAttempt -
+        var sourceLength = BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt -
             Encoding.UTF8.GetByteCount(emptyPayload) - 1;
         var payload = CreatePayload(JsonSerializer.Serialize(new
         {
             untrusted_source_text = new string('x', sourceLength)
         }));
 
-        Assert.True(Encoding.UTF8.GetByteCount(payload) < BenchmarkCostPreflight.MaximumRequestBytesPerAttempt);
+        Assert.True(Encoding.UTF8.GetByteCount(payload) < BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt);
         await Assert.ThrowsAsync<HttpRequestException>(() =>
             client.PostAsync("https://example.invalid", new StringContent(payload, Encoding.UTF8, "application/json")));
         Assert.Equal(0, transport.Calls);

@@ -134,7 +134,7 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
             Cases = report.Cases.Select(outcome => outcome with
             {
                 ModelSnapshot = "gpt-6-luna-secret/unsafe",
-                ProviderUsage = new PersonalLearning.Application.Ai.ProviderUsage(-1, 10_000_001, 1_001)
+                ProviderUsage = new BenchmarkTokenUsage(-1, 10_000_001)
             }).ToArray()
         };
         using var output = new StringWriter();
@@ -166,7 +166,7 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
         var v1Manifest = BenchmarkRunManifestFactory.Create(new BenchmarkReport([], [], false));
         Assert.Equal("c9636611a38fae050ba73bf19cb4f9e9d77c9bcc308e7f86e4600487c69afdff", v1Manifest.DatasetHash);
         Assert.Equal("ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af", v1Manifest.RubricHash);
-        Assert.Equal("8e9e6b29d380304e34333301e8243ceeb1a65e7f94e92966c61863547fe32491", v1Manifest.ScorerHash);
+        Assert.Equal("dba240f4d9867c7e152bd158c6a9a6656c9ab11701aa3efac74d015599468afd", v1Manifest.ScorerHash);
     }
 
     [Theory]

@@ -41,7 +41,7 @@ public static class BenchmarkV2ReportWriter
                 status = outcome.Passed ? "passed" : "failed",
                 categories,
                 result_codes = resultCodes,
-                attempt_count = Math.Clamp(outcome.AttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase),
+                attempt_count = Math.Clamp(outcome.AttemptCount, 0, BenchmarkExecutionLimits.MaximumAttemptsPerCase),
                 model_snapshot = SafeModel(outcome.ModelSnapshot),
                 provider_usage = SafeUsage(outcome.ProviderUsage)
             }, ReportJsonOptions));
@@ -78,17 +78,16 @@ public static class BenchmarkV2ReportWriter
             ? value
             : null;
 
-    private static ProviderUsage? SafeUsage(ProviderUsage? usage)
+    private static BenchmarkTokenUsage? SafeUsage(BenchmarkTokenUsage? usage)
     {
         if (usage is null)
         {
             return null;
         }
 
-        var safe = new ProviderUsage(
+        var safe = new BenchmarkTokenUsage(
             usage.InputTokens is >= 0 and <= 10_000_000 ? usage.InputTokens : null,
-            usage.OutputTokens is >= 0 and <= 10_000_000 ? usage.OutputTokens : null,
-            usage.CostUsd is >= 0 and <= 1_000 ? usage.CostUsd : null);
-        return safe.InputTokens is null && safe.OutputTokens is null && safe.CostUsd is null ? null : safe;
+            usage.OutputTokens is >= 0 and <= 10_000_000 ? usage.OutputTokens : null);
+        return safe.InputTokens is null && safe.OutputTokens is null ? null : safe;
     }
 }
