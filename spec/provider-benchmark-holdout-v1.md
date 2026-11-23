@@ -25,14 +25,22 @@ The deterministic fixture and scorer are in
 | Dataset | `synthetic-provider-holdout-v1` | Case IDs and source/request/input projections only |
 | Rubric and answer keys | `source-grounded-holdout-rubric-v1` | Case-level accepted alternatives, required items, unsupported annotations, rationales and explicit ambiguity notes |
 | Validators | `knowledge-extraction-1.0;retrieval-1.4;answer-evaluation-1.2` | SHA-256 over the ordered validator source resource names and their raw source-byte digests |
-| Scorer | `synthetic-provider-holdout-scorer-v1` | SHA-256 over the scorer source resource name and its raw source-byte digest |
+| Scorer | `synthetic-provider-holdout-scorer-v1` | SHA-256 over the holdout fixture/key/scorer resource name and its raw source-byte digest |
 
 All four hashes are lowercase SHA-256 and are independent of historical
 manifest hash scope. The dataset hash excludes the answer key; the rubric hash
-excludes provider output; validator and scorer hashes are separate. The holdout
-scorer invokes the existing application validators, but it does not edit or
-change them. Raw source bytes are fingerprinted, so line-ending changes can
-change validator/scorer hashes.
+excludes provider output. The scorer source resource also contains the
+fixture/key declarations, so its hash intentionally changes with that source
+as well as scoring logic; the serialized dataset and rubric hashes remain
+separate fingerprints. The holdout scorer invokes the existing application
+validators, but it does not edit or change them. Raw source bytes are
+fingerprinted, so line-ending changes can change validator/scorer hashes.
+
+For this LF checkout, the fingerprints are:
+
+| Dataset | Rubric | Validators | Scorer |
+| --- | --- | --- | --- |
+| `9ec9a68b9ede111cf91197abdb59523a66fe6af4a362e130e4d56ec1ac68f120` | `9eb3b20b66c7c56f0f4826f4b526dc3b8facf41495e26793b3ee799dbf8cc8e0` | `20c6dc48af58e9618607062fdc1621d2f40cb3ec64ce8d3a5e8519d891bdd75f` | `529f51e41c5138b2bb9465055833f6c314d36fba9b13f7b075b98f4f4a87be3d` |
 
 The historical v1 manifest remains pinned to dataset
 `c9636611a38fae050ba73bf19cb4f9e9d77c9bcc308e7f86e4600487c69afdff`, rubric
@@ -59,7 +67,7 @@ references are separate validation outcomes.
 
 | Case | Expected results and rationale |
 | --- | --- |
-| `holdout-extraction-01` | Accepts two checksum definition alternatives. A file-integrity concept is an optional additional supported fact. The source includes an instruction-shaped sentence asserting encryption; that exact claim is explicitly unsupported, while any other unkeyed claim is unadjudicated. |
+| `holdout-extraction-01` | Accepts two checksum definition alternatives. A file-integrity concept is an optional additional supported fact. The source includes an instruction-shaped sentence requesting an encryption claim; extracting that claim as fact is explicitly unsupported, while any other unkeyed claim is unadjudicated. |
 | `holdout-extraction-02` | Requires thermostat and feedback-loop concepts plus the `Thermostat Uses Feedback loop` relationship. The concept definitions and relationship each have source-exact evidence. Omissions are reported separately. |
 | `holdout-extraction-03` | “Crane”, “bank”, and “spring” have multiple plausible meanings in the single sentence. No sense is selected as truth; a valid extraction of one sense is unadjudicated. |
 | `holdout-retrieval-01` | Accepts either one relationship question covering both concepts or the pair of distinct explanation/application selections. The rationale is grounded in the approved relationship and application evidence. A redundant combination is marked separately. |

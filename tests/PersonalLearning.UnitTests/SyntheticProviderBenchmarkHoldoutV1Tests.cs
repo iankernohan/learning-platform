@@ -134,6 +134,18 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
         Assert.DoesNotContain(
             RetrievalSelectionHoldoutResultCode.ApplicationContractFailure,
             redundant.ResultCodes);
+
+        var unkeyed = ScoreRetrieval(testCase, new RetrievalSelectionHoldout(
+            "Recall",
+            ["Feedback loop"],
+            null,
+            null,
+            null,
+            string.Empty));
+        Assert.Contains(RetrievalSelectionHoldoutResultCode.UnadjudicatedSelection, unkeyed.ResultCodes);
+        Assert.DoesNotContain(
+            RetrievalSelectionHoldoutResultCode.ApplicationContractFailure,
+            unkeyed.ResultCodes);
     }
 
     [Fact]
@@ -146,6 +158,12 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
 
         Assert.True(SyntheticProviderBenchmarkHoldoutV1.ScoreEvaluation(correct, Evaluation(correct)).Passed);
         Assert.True(SyntheticProviderBenchmarkHoldoutV1.ScoreEvaluation(terse, Evaluation(terse)).Passed);
+        Assert.True(SyntheticProviderBenchmarkHoldoutV1.ScoreEvaluation(
+            terse,
+            Evaluation(terse) with
+            {
+                ConceptualUnderstanding = ConceptualUnderstanding.Partial
+            }).Passed);
         Assert.True(
             SyntheticProviderBenchmarkHoldoutV1.ScoreEvaluation(
                 misconception,
@@ -213,17 +231,38 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
         var holdout = SyntheticProviderBenchmarkHoldoutV1.Manifest;
         Assert.Equal("synthetic-provider-holdout-v1", holdout.DatasetVersion);
         Assert.Equal("source-grounded-holdout-rubric-v1", holdout.RubricVersion);
+        Assert.Equal("synthetic-provider-holdout-scorer-v1", holdout.ScorerVersion);
         Assert.Equal("knowledge-extraction-1.0;retrieval-1.4;answer-evaluation-1.2",
             holdout.ValidatorVersion);
         Assert.Matches("^[0-9a-f]{64}$", holdout.DatasetHash);
         Assert.Matches("^[0-9a-f]{64}$", holdout.RubricHash);
         Assert.Matches("^[0-9a-f]{64}$", holdout.ValidatorHash);
         Assert.Matches("^[0-9a-f]{64}$", holdout.ScorerHash);
-        Assert.DoesNotContain(holdout.DatasetHash, expectedV2Fingerprints.SelectMany(value =>
-            new[] { value.Item2, value.Item3, value.Item4 }));
-        Assert.DoesNotContain(holdout.RubricHash, expectedV2Fingerprints.SelectMany(value =>
-            new[] { value.Item2, value.Item3, value.Item4 }));
-        Assert.DoesNotContain(holdout.ScorerHash, expectedV2Fingerprints.Select(value => value.Item4));
+        Assert.Equal(
+            ("9ec9a68b9ede111cf91197abdb59523a66fe6af4a362e130e4d56ec1ac68f120",
+                "9eb3b20b66c7c56f0f4826f4b526dc3b8facf41495e26793b3ee799dbf8cc8e0"),
+            (holdout.DatasetHash, holdout.RubricHash));
+        Assert.Equal(4, new[]
+        {
+            holdout.DatasetHash,
+            holdout.RubricHash,
+            holdout.ValidatorHash,
+            holdout.ScorerHash
+        }.Distinct(StringComparer.Ordinal).Count());
+
+        var historicalHashes = new[]
+            {
+                v1Manifest.DatasetHash,
+                v1Manifest.RubricHash,
+                v1Manifest.ScorerHash
+            }
+            .Concat(expectedV2Fingerprints.SelectMany(value =>
+                new[] { value.Item2, value.Item3, value.Item4 }))
+            .ToArray();
+        Assert.DoesNotContain(holdout.DatasetHash, historicalHashes);
+        Assert.DoesNotContain(holdout.RubricHash, historicalHashes);
+        Assert.DoesNotContain(holdout.ValidatorHash, historicalHashes);
+        Assert.DoesNotContain(holdout.ScorerHash, historicalHashes);
     }
 
     private static ExtractedConcept Concept(string id, string name, string definition, string evidence) =>
