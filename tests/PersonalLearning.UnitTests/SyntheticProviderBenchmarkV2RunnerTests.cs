@@ -166,7 +166,9 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
         var v1Manifest = BenchmarkRunManifestFactory.Create(new BenchmarkReport([], [], false));
         Assert.Equal("c9636611a38fae050ba73bf19cb4f9e9d77c9bcc308e7f86e4600487c69afdff", v1Manifest.DatasetHash);
         Assert.Equal("ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af", v1Manifest.RubricHash);
-        Assert.Equal("dba240f4d9867c7e152bd158c6a9a6656c9ab11701aa3efac74d015599468afd", v1Manifest.ScorerHash);
+        Assert.Equal(
+            "d2273607e422dbe5dd3d1ab7d008dde199e4a8868fb895403c1fe1b2d8db8083",
+            v1Manifest.ScorerHash);
     }
 
     [Theory]

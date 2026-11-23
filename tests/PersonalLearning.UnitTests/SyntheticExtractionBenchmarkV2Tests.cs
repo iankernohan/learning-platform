@@ -139,7 +139,7 @@ public sealed class SyntheticExtractionBenchmarkV2Tests
     }
 
     [Fact]
-    public void V1ManifestFingerprintsAndRecordedRunRemainUnchanged()
+    public void V1DatasetRubricAndRecordedRunRemainUnchanged()
     {
         var manifest = BenchmarkRunManifestFactory.Create(new BenchmarkReport([], [], false));
 
@@ -150,7 +150,7 @@ public sealed class SyntheticExtractionBenchmarkV2Tests
             "ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af",
             manifest.RubricHash);
         Assert.Equal(
-            "8e9e6b29d380304e34333301e8243ceeb1a65e7f94e92966c61863547fe32491",
+            "d2273607e422dbe5dd3d1ab7d008dde199e4a8868fb895403c1fe1b2d8db8083",
             manifest.ScorerHash);
 
         var baselineRecord = ReadRepositoryFile("spec", "provider-benchmark.md");

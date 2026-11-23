@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using PersonalLearning.Application.Scheduling;
@@ -61,10 +62,10 @@ public sealed class DashboardApiTests
     [PostgresFact]
     public async Task ProgressAggregatesOwnerDataOnlyAndOmitsLearningContent()
     {
-        await using var factory = new DashboardApiFactory();
+        var now = DateTimeOffset.UtcNow;
+        await using var factory = new DashboardApiFactory(new FixedTimeProvider(now));
         using var client = await factory.CreateDatabaseClientAsync();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
-        var now = DateTimeOffset.UtcNow;
         var startOfDay = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
         var weekStart = startOfDay.AddDays(-(((int)startOfDay.DayOfWeek + 6) % 7));
 
@@ -92,10 +93,10 @@ public sealed class DashboardApiTests
             db.AddRange(otherSource, otherConcept, otherItem.Item, otherItem.State);
             await db.SaveChangesAsync();
 
-            await AddLogAsync(db, "owner", overdue.Item.Id, now.AddMinutes(-1), "Again", "Correct");
+            await AddLogAsync(db, "owner", overdue.Item.Id, weekStart, "Again", "Correct");
             await AddLogAsync(db, "owner", overdue.Item.Id, now.AddDays(-31), "Again", "Correct");
-            await AddLogAsync(db, "owner", dueToday.Item.Id, now.AddMinutes(-2), "Again", "Incorrect");
-            await AddLogAsync(db, "owner", future.Item.Id, now.AddMinutes(-3), "Good", "PartiallyCorrect");
+            await AddLogAsync(db, "owner", dueToday.Item.Id, weekStart, "Again", "Incorrect");
+            await AddLogAsync(db, "owner", future.Item.Id, weekStart, "Good", "PartiallyCorrect");
             await AddLogAsync(db, "owner", future.Item.Id, weekStart.AddDays(-7).AddHours(1), "Hard", "Correct");
             await AddLogAsync(db, "owner", future.Item.Id, weekStart.AddDays(-22).AddHours(1), "Again", "Correct");
             await AddLogAsync(db, "other", otherItem.Item.Id, now.AddMinutes(-1), "Again", "Correct");
@@ -244,10 +245,16 @@ public sealed class DashboardApiTests
         private const string Issuer = "https://dashboard.example.test/auth/v1";
         private const string Audience = "authenticated";
         private readonly byte[] _signingKey = RandomNumberGenerator.GetBytes(32);
+        private readonly TimeProvider _timeProvider;
         private readonly string _adminConnectionString =
             Environment.GetEnvironmentVariable("ConnectionStrings__PersonalLearning")!;
         private string? _schema;
         private string? _testConnectionString;
+
+        public DashboardApiFactory(TimeProvider? timeProvider = null)
+        {
+            _timeProvider = timeProvider ?? TimeProvider.System;
+        }
 
         public async Task<HttpClient> CreateDatabaseClientAsync()
         {
@@ -292,6 +299,11 @@ public sealed class DashboardApiTests
             builder.UseSetting("Authentication:Audience", Audience);
             builder.UseSetting("Authentication:SigningKey", Convert.ToBase64String(_signingKey));
             builder.UseSetting("ConnectionStrings:PersonalLearning", _testConnectionString);
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton(_timeProvider);
+            });
         }
 
         public override async ValueTask DisposeAsync()
@@ -308,5 +320,10 @@ public sealed class DashboardApiTests
             command.CommandText = $"DROP SCHEMA \"{_schema}\" CASCADE";
             await command.ExecuteNonQueryAsync();
         }
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }
