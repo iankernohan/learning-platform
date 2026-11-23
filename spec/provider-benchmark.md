@@ -36,8 +36,10 @@ authorization nor screening results authorize real-content processing,
 production activation, deployment, or a provider change.
 
 **Status:** A live synthetic v1 benchmark and a separate v2 screen were run on
-2026-11-18 UTC. The v1 release gate failed; v2 is not a release gate. The
-ordinary test suite uses fake HTTP responses only.
+2026-11-18 UTC. The owner-authorized three-arm v2 experiment was run on
+2026-11-22 UTC; its sanitized record is in PR #90. The v1 release gate failed;
+neither v2 screen is a release gate. The ordinary test suite uses fake HTTP
+responses only.
 
 The original 20 evaluation classifications and 8/20 result are the immutable
 v1 baseline. The v1 corpus, answer key, scorer, and recorded result remain
@@ -176,9 +178,10 @@ responses and local application validators. They make no network calls and
 require no credentials or paid inference. Runner support and fake test results
 are not a live v2 benchmark result.
 
-The owner has approved the next v2 screening as described above. Disclosure,
-provider controls, synthetic-only confirmation and the other non-cost
-safeguards still apply. The experiment described below has not been run live.
+The owner approved and completed the three-arm synthetic v2 screening on
+2026-11-22; its sanitized results are recorded in PR #90. Disclosure, provider
+controls, synthetic-only confirmation and the other non-cost safeguards remain
+required for any future live run.
 
 ## Recorded v2 screen
 
@@ -246,14 +249,15 @@ reduced-context suffix `+luna-minimal-context-v1` only for retrieval; extraction
 and evaluation retain `+luna-instructions-v1` because their context is unchanged
 in that arm.
 
-The experiment has **not** been run live. Fake-only tests verify request
-transformation, preservation/removal boundaries, request limits, and existing
-adapter/validator behavior; they cannot establish model compliance or efficacy.
-The historical V2 screen is not a matched baseline, lacks a reported dated
-model snapshot, and did not use these arms. V2 has small public adjudication
-fixtures and is a screening signal, not a release gate or proof of
-generalization. No result authorizes real-user processing, provider activation,
-or a change to provider selection.
+The experiment was run live on 2026-11-22 as part of the owner-authorized
+synthetic-only screening; its sanitized run record is in PR #90. Fake-only
+tests verify request transformation, preservation/removal boundaries, request
+limits, and existing adapter/validator behavior; they cannot establish model
+compliance or efficacy. The historical 2026-11-18 V2 screen is not a matched
+baseline, lacks a reported dated model snapshot, and did not use these arms.
+V2 has small public adjudication fixtures and is a screening signal, not a
+release gate or proof of generalization. No result authorizes real-user
+processing, provider activation, or a change to provider selection.
 
 Compare the authorized fresh baseline, instructions-only arm, and reduced-context
 arm under the same model snapshot, order, limits, and settings where possible.
