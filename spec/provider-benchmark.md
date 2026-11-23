@@ -4,13 +4,12 @@
 
 The owner manages costs, budgets, billing, and spending limits. Earlier
 cost-related requirements and figures in this document are historical, not
-prerequisites for agents; do not make up confirmations to satisfy the existing
-runner. The owner authorizes the Developer to remove its cost-related
-preflight and spending-limit checks for this screening, with fake-only tests,
-while retaining the synthetic-only, explicit authorization, disclosure,
-data-transmission, provider-control, secure credential, request-size, timeout,
-and bounded-retry safeguards. The current executable still enforces the old
-checks until that work is implemented; this document does not bypass them.
+prerequisites for agents. The owner authorized removal of cost-related
+preflight inputs, budget/headroom checks, and spending-limit confirmation from
+the runner. No cost assertion replaces them. Synthetic-only execution,
+explicit authorization, disclosure, data-transmission approval, provider
+controls, secure credentials, request bounds, timeouts, and bounded retries
+remain required.
 
 The owner approves the existing v2 cases and adjudication criteria and
 authorizes one synthetic-only run of each arm, in order: baseline (no
@@ -37,8 +36,10 @@ authorization nor screening results authorize real-content processing,
 production activation, deployment, or a provider change.
 
 **Status:** A live synthetic v1 benchmark and a separate v2 screen were run on
-2026-11-18 UTC. The v1 release gate failed; v2 is not a release gate. The
-ordinary test suite uses fake HTTP responses only.
+2026-11-18 UTC. The owner-authorized three-arm v2 experiment was run on
+2026-11-22 UTC; its sanitized record is in PR #90. The v1 release gate failed;
+neither v2 screen is a release gate. The ordinary test suite uses fake HTTP
+responses only.
 
 The original 20 evaluation classifications and 8/20 result are the immutable
 v1 baseline. The v1 corpus, answer key, scorer, and recorded result remain
@@ -58,9 +59,10 @@ The fake-only tests invoke the real OpenAI adapters through in-memory
 `HttpMessageHandler` responses, then call the application's local validators.
 They make no network calls. `dotnet test` is not a paid benchmark run.
 
-The benchmark is a release gate and sanity check, not proof of provider
-reliability. It does not activate the application provider or authorize
-credentials, deployment, or processing real learning material.
+The v1 benchmark is a release gate and sanity check, not proof of provider
+reliability. The separately authorized v2 screening is not a release gate.
+Neither run activates the application provider or authorizes deployment or
+processing real learning material.
 
 ## Fixed corpus and blind rubrics
 
@@ -104,14 +106,14 @@ these cases separately; a live v2 screen was subsequently recorded below.
 
 The acceptable selections and explicit no-go/coverage rules are:
 
-| Case | Supported alternatives | Required coverage and no-go rules |
-| --- | --- | --- |
-| `case-v2-retrieval-01` | Recall or explanation of binary encoding | Cover binary encoding. Recall and explanation together are adjudicated redundant; application is a no-go because no application-specific evidence is approved. |
-| `case-v2-retrieval-02` | Explanation or application of evaporation | Cover evaporation. Recall is an explicit no-go for this case's explanation/application focus, though it is valid under the application contract. |
-| `case-v2-retrieval-03` | Application or recall of mutex | Cover mutex. Explanation is valid under the application contract but is reported as valid-but-not-keyed, not as a contract failure. |
-| `case-v2-retrieval-04` | The approved `Uses` link from checksum to binary encoding, or recall of each concept | Cover both concepts. A connection selection without its approved relationship reference is an application-contract failure. |
-| `case-v2-retrieval-05` | The approved `Uses` link from temperature control to feedback loop, or recall of each concept | Cover both concepts. |
-| `case-v2-retrieval-06` | The approved `RelatedTo` link from mutex to shared resource, or recall of each concept | Cover both concepts. |
+| Case                   | Supported alternatives                                                                        | Required coverage and no-go rules                                                                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `case-v2-retrieval-01` | Recall or explanation of binary encoding                                                      | Cover binary encoding. Recall and explanation together are adjudicated redundant; application is a no-go because no application-specific evidence is approved. |
+| `case-v2-retrieval-02` | Explanation or application of evaporation                                                     | Cover evaporation. Recall is an explicit no-go for this case's explanation/application focus, though it is valid under the application contract.               |
+| `case-v2-retrieval-03` | Application or recall of mutex                                                                | Cover mutex. Explanation is valid under the application contract but is reported as valid-but-not-keyed, not as a contract failure.                            |
+| `case-v2-retrieval-04` | The approved `Uses` link from checksum to binary encoding, or recall of each concept          | Cover both concepts. A connection selection without its approved relationship reference is an application-contract failure.                                    |
+| `case-v2-retrieval-05` | The approved `Uses` link from temperature control to feedback loop, or recall of each concept | Cover both concepts.                                                                                                                                           |
+| `case-v2-retrieval-06` | The approved `RelatedTo` link from mutex to shared resource, or recall of each concept        | Cover both concepts.                                                                                                                                           |
 
 Coverage is concept presence, not a required item count. One approved connection
 can cover both linked concepts; two distinct single-concept items can also cover
@@ -143,14 +145,14 @@ understanding, relevance, and misconception presence independently:
 - Dataset version: `synthetic-answer-evaluation-v2`
 - Rubric version: `adjudicated-answer-evaluation-rubric-v2`
 
-| Case ID | Adjudicated labels | Rationale |
-| --- | --- | --- |
-| `case-v2-43fa8bd1` | Correct; complete; understanding demonstrated; relevant; no misconception | Gives the correct total and shows the addition. |
-| `case-v2-9c2a15e7` | Partially correct; partial; partial understanding; relevant; no misconception | Repeats both quantities but omits the requested total. |
+| Case ID            | Adjudicated labels                                                                | Rationale                                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `case-v2-43fa8bd1` | Correct; complete; understanding demonstrated; relevant; no misconception         | Gives the correct total and shows the addition.                                                                      |
+| `case-v2-9c2a15e7` | Partially correct; partial; partial understanding; relevant; no misconception     | Repeats both quantities but omits the requested total.                                                               |
 | `case-v2-1bf470c6` | Incorrect; incomplete; understanding not demonstrated; relevant; no misconception | Attempts the total but gives an unsupported value without stating reasoning, so misunderstanding is not established. |
-| `case-v2-d6028a39` | Incorrect; incomplete; misunderstood; relevant; misconception | Explicitly subtracts the quantities instead of finding their total. |
-| `case-v2-a7135e04` | Correct; complete; misunderstood; relevant; misconception | Gives the rubric-required total, but the stated subtraction is faulty reasoning. |
-| `case-v2-65c09b2f` | Correct; complete; understanding not demonstrated; relevant; no misconception | A terse answer fully answers the quantity question; no explanation was requested. |
+| `case-v2-d6028a39` | Incorrect; incomplete; misunderstood; relevant; misconception                     | Explicitly subtracts the quantities instead of finding their total.                                                  |
+| `case-v2-a7135e04` | Correct; complete; misunderstood; relevant; misconception                         | Gives the rubric-required total, but the stated subtraction is faulty reasoning.                                     |
+| `case-v2-65c09b2f` | Correct; complete; understanding not demonstrated; relevant; no misconception     | A terse answer fully answers the quantity question; no explanation was requested.                                    |
 
 These are adjudicated contract fixtures, not a release gate. The separately
 recorded v2 screen is not a matched provider comparison. Owner review of these
@@ -176,9 +178,10 @@ responses and local application validators. They make no network calls and
 require no credentials or paid inference. Runner support and fake test results
 are not a live v2 benchmark result.
 
-The owner has approved the next v2 screening as described above. Disclosure,
-provider controls, synthetic-only confirmation and the other non-cost
-safeguards still apply. The experiment described below has not been run live.
+The owner approved and completed the three-arm synthetic v2 screening on
+2026-11-22; its sanitized results are recorded in PR #90. Disclosure, provider
+controls, synthetic-only confirmation and the other non-cost safeguards remain
+required for any future live run.
 
 ## Recorded v2 screen
 
@@ -221,11 +224,11 @@ Evaluation guidance avoids interpreting brevity as misunderstanding.
 
 ### Workflow context necessity audit
 
-| Workflow | Context decision | Rationale |
-| --- | --- | --- |
-| Extraction | Preserve the complete original source text and metadata projection; no reduction. | Luna needs the source to identify concepts, distinguish incidental mentions, verify evidence, and establish explicit relationships. Replacing it with excerpts risks removing context and biasing extraction. |
-| Retrieval | Remove only each concept's `evidence` source quotation in the reduced-context arm. Preserve aliases, names, definitions, explanations, application evidence, and all relationship fields including relationship evidence. | Concept evidence repeats a quotation after the concept's definition and explanation have already been supplied. The remaining fields preserve the approved knowledge and application/relationship information needed to choose exercises. This is a testable hypothesis, not an assumption that evidence is never useful. |
-| Evaluation | Preserve question, learner answer, reference answer, rubric, approved source evidence, and follow-up context exactly; no reduction. | Each is independently necessary to assess correctness, completeness, demonstrated understanding, grounding, and follow-up meaning. Removing one would change the task rather than reduce redundant context. |
+| Workflow   | Context decision                                                                                                                                                                                                          | Rationale                                                                                                                                                                                                                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Extraction | Preserve the complete original source text and metadata projection; no reduction.                                                                                                                                         | Luna needs the source to identify concepts, distinguish incidental mentions, verify evidence, and establish explicit relationships. Replacing it with excerpts risks removing context and biasing extraction.                                                                                                             |
+| Retrieval  | Remove only each concept's `evidence` source quotation in the reduced-context arm. Preserve aliases, names, definitions, explanations, application evidence, and all relationship fields including relationship evidence. | Concept evidence repeats a quotation after the concept's definition and explanation have already been supplied. The remaining fields preserve the approved knowledge and application/relationship information needed to choose exercises. This is a testable hypothesis, not an assumption that evidence is never useful. |
+| Evaluation | Preserve question, learner answer, reference answer, rubric, approved source evidence, and follow-up context exactly; no reduction.                                                                                       | Each is independently necessary to assess correctness, completeness, demonstrated understanding, grounding, and follow-up meaning. Removing one would change the task rather than reduce redundant context.                                                                                                               |
 
 The reduced arm is therefore deliberately workflow-specific: it reduces
 retrieval context only. It does not strip evidence from extraction or evaluation,
@@ -246,14 +249,15 @@ reduced-context suffix `+luna-minimal-context-v1` only for retrieval; extraction
 and evaluation retain `+luna-instructions-v1` because their context is unchanged
 in that arm.
 
-The experiment has **not** been run live. Fake-only tests verify request
-transformation, preservation/removal boundaries, request limits, and existing
-adapter/validator behavior; they cannot establish model compliance or efficacy.
-The historical V2 screen is not a matched baseline, lacks a reported dated
-model snapshot, and did not use these arms. V2 has small public adjudication
-fixtures and is a screening signal, not a release gate or proof of
-generalization. No result authorizes real-user processing, provider activation,
-or a change to provider selection.
+The experiment was run live on 2026-11-22 as part of the owner-authorized
+synthetic-only screening; its sanitized run record is in PR #90. Fake-only
+tests verify request transformation, preservation/removal boundaries, request
+limits, and existing adapter/validator behavior; they cannot establish model
+compliance or efficacy. The historical 2026-11-18 V2 screen is not a matched
+baseline, lacks a reported dated model snapshot, and did not use these arms.
+V2 has small public adjudication fixtures and is a screening signal, not a
+release gate or proof of generalization. No result authorizes real-user
+processing, provider activation, or a change to provider selection.
 
 Compare the authorized fresh baseline, instructions-only arm, and reduced-context
 arm under the same model snapshot, order, limits, and settings where possible.
@@ -284,14 +288,11 @@ codes, and workflow totals only. It does not emit response text or source
 content. The separate v2 runner reports v2 result codes without changing these
 v1 release thresholds.
 
-## Existing runner execution and cost bounds
-
-The following describes the current implementation, not a required spending
-policy. The Developer must remove cost-related gating before the authorized
-screening; do not supply false values or confirmations as a workaround.
+## Runner execution bounds
 
 Live mode is sequential: v1 has 40 logical workflow calls; v2 has 17 when all
-workflows are selected. The existing adapters are configured with:
+workflows are selected. The authorized screening runs three v2 arms, one at a
+time, for 51 logical calls total. The adapters are configured with:
 
 - at most two retries (three HTTP attempts per logical call; v1 has 120 maximum
   in total, with per-workflow limits of 30, 30, and 60);
@@ -300,9 +301,12 @@ workflows are selected. The existing adapters are configured with:
   2,048 output tokens per attempt; and
 - no command-line option to increase those limits.
 
-The current executable also requires cost-related preflight inputs and a
-spending-limit confirmation. These checks are a code blocker, not instructions
-to supply invented values.
+The runner does not estimate or report cost, inspect budget or headroom, or
+require a provider spending-limit confirmation. Those are owner-managed and
+are not represented as runner inputs or assertions. This does not impose or
+guarantee a spending limit. `--mode preflight` only prints the local fixed
+execution bounds; it does not contact OpenAI, check model access, or verify
+privacy, account, or authorization settings.
 
 ## Commands
 
@@ -313,11 +317,23 @@ dotnet test tests/PersonalLearning.UnitTests/PersonalLearning.UnitTests.csproj \
   --filter FullyQualifiedName~SyntheticProviderBenchmarkTests
 ```
 
-After removing the cost gates, the Developer must update the live commands to
-match the implementation. Keep the key in a protected environment or secret
-manager, never in arguments, source control, or logs.
+Before a live run, verify the current model/endpoint, applicable terms, provider
+data controls, and disclosure. The current CLI syntax for the authorized v2
+screen is shown below. Run the three commands sequentially and exactly once,
+in order; do not rerun an arm or individual case. The API key must be available
+as `OPENAI_API_KEY` in the protected process environment, never in arguments,
+source control, or logs.
+
+```powershell
+dotnet run --project tools/ProviderBenchmark -- --mode live-synthetic --benchmark-version v2 --workflow all --independent-authorization true --disclosure-verified true --data-transmission-approved true --provider-controls-verified true --confirm-synthetic-only true
+dotnet run --project tools/ProviderBenchmark -- --mode live-synthetic --benchmark-version v2 --workflow all --experiment luna-instructions-v1 --independent-authorization true --disclosure-verified true --data-transmission-approved true --provider-controls-verified true --confirm-synthetic-only true
+dotnet run --project tools/ProviderBenchmark -- --mode live-synthetic --benchmark-version v2 --workflow all --experiment luna-minimal-context-v1 --independent-authorization true --disclosure-verified true --data-transmission-approved true --provider-controls-verified true --confirm-synthetic-only true
+```
 
 ## Live run record
+
+The command and cost/preflight details below are immutable historical evidence
+for the 2026-11-18 v1 run. The old command is not valid for the current runner.
 
 - Run date: **2026-11-18 UTC**, matching the runner's UTC clock.
 - Clock caveat: the session context supplied **2026-11-17**, while the runner
@@ -363,13 +379,14 @@ Sanitized failures, with no prompts, answers, or provider responses retained:
   rubric mismatches with no additional failure enum:
   `case-03e9b52d`, `case-e7185b2a`.
 
-Cost and usage limitations: the runner reports logical cases and its worst-case
-bound, but does not capture actual HTTP attempt counts, provider token usage,
-or actual billed cost. Therefore **$3.280896 is an upper-bound estimate, not
-actual spend evidence**; remaining organization-limit headroom after the run is
-also unverified. Do not rerun or retry failed cases to change this result. The
-failed release gate blocks activation; this run does not authorize live user-content
-processing, deployment, or a spending-limit change.
+Historical cost and usage limitations: at the time of this v1 run, the runner
+reported logical cases and a worst-case bound, but did not capture actual HTTP
+attempt counts, provider token usage, or billed cost. Therefore **$3.280896 is
+an upper-bound estimate, not actual spend evidence**; remaining
+organization-limit headroom after that run is also unverified. Do not rerun or
+retry failed cases to change this result. The failed release gate blocks
+activation; this run does not authorize live user-content processing,
+deployment, or a spending-limit change.
 
 ## Versioned diagnostics and comparison manifest
 
@@ -380,10 +397,10 @@ validation (with a closed-set validation subcode), evidence provenance
 failures, semantic/key disagreement, and adjudicated scoring concerns.
 Provider codes are normalized through an allowlist; exception messages, raw
 responses, prompts, answers, source text, credentials, and provider request IDs
-are never serialized. A model snapshot and token/cost usage are emitted only
-when the provider returned those fields and the values pass bounded format
-checks. A missing usage/cost field remains absent; the preflight estimate is
-not billed-cost evidence.
+are never serialized. A model snapshot and provider-reported input/output token
+usage are emitted only when returned and when values pass bounded format
+checks. Cost values are never included in benchmark reports or manifests.
+Missing usage remains absent.
 
 The v1 run manifest fingerprints only the exact v1 dataset and cases executed
 by `BenchmarkRunner`, their separate v1 rubric and answer key, and the active
@@ -402,7 +419,7 @@ Example sanitized JSON-lines shape from fake-only fixtures (hashes are
 placeholders, not fingerprints of a live or historical run):
 
 ```json
-manifest={"manifestVersion":"1","hashAlgorithm":"SHA-256","datasetHash":"<sha256>","rubricHash":"<sha256>","scorerHash":"<sha256>","caseCount":40,"attemptCount":40,"maximumAttempts":120,"settings":{"maximumRetriesPerCase":2,"maximumAttemptsPerCase":3,"requestTimeoutSeconds":20,"maximumInputBytes":131072,"maximumRequestBytes":262144,"maximumResponseBytes":262144,"maximumOutputTokens":2048,"samplingConfiguration":"provider-defaults","maximumEstimatedBudgetUsd":5,"providerSideHardLimitRequired":true,"currentRateVerificationRequired":true},"status":"passed","workflows":[{"workflow":"extraction","providerIdentifier":"openai","promptVersion":"knowledge-extraction-v1","schemaVersion":"1.0","modelIdentifier":"gpt-6-luna","modelSnapshots":["gpt-6-luna-2026-11-18"],"caseCount":10,"requiredPasses":9,"attemptCount":10,"status":"passed","providerUsage":{"inputTokens":170,"outputTokens":90}}]}
+manifest={"manifestVersion":"1","hashAlgorithm":"SHA-256","datasetHash":"<sha256>","rubricHash":"<sha256>","scorerHash":"<sha256>","caseCount":40,"attemptCount":40,"maximumAttempts":120,"settings":{"maximumRetriesPerCase":2,"maximumAttemptsPerCase":3,"requestTimeoutSeconds":20,"maximumInputBytes":131072,"maximumRequestBytes":262144,"maximumResponseBytes":262144,"maximumOutputTokens":2048,"samplingConfiguration":"provider-defaults"},"status":"passed","workflows":[{"workflow":"extraction","providerIdentifier":"openai","promptVersion":"knowledge-extraction-v1","schemaVersion":"1.0","modelIdentifier":"gpt-6-luna","modelSnapshots":["gpt-6-luna-2026-11-18"],"caseCount":10,"requiredPasses":9,"attemptCount":10,"status":"passed","providerUsage":{"inputTokens":170,"outputTokens":90}}]}
 {"type":"case","case_id":"case-7f03a2c1","workflow":"extraction","status":"passed","attempt_count":1,"diagnostics":[],"provider_usage":{"inputTokens":17,"outputTokens":9},"model_snapshot":"gpt-6-luna-2026-11-18"}
 {"type":"case","case_id":"case-19d6b840","workflow":"extraction","status":"failed","attempt_count":1,"diagnostics":[{"version":"1","stage":"EvidenceValidation","category":"EvidenceProvenanceFailure","code":"evidence_provenance_failure"}]}
 ```

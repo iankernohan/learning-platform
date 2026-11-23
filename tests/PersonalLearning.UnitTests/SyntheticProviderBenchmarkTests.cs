@@ -118,7 +118,7 @@ public sealed class SyntheticProviderBenchmarkTests
             "ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af",
             root.GetProperty("rubricHash").GetString());
         Assert.Equal(
-            "8e9e6b29d380304e34333301e8243ceeb1a65e7f94e92966c61863547fe32491",
+            "d2273607e422dbe5dd3d1ab7d008dde199e4a8868fb895403c1fe1b2d8db8083",
             root.GetProperty("scorerHash").GetString());
         var scorerResources = typeof(BenchmarkRunManifestFactory).Assembly.GetManifestResourceNames();
         Assert.Contains(
@@ -139,9 +139,14 @@ public sealed class SyntheticProviderBenchmarkTests
             "gpt-6-luna-2026-11-18",
             extraction.GetProperty("modelSnapshots")[0].GetString());
         Assert.False(extraction.GetProperty("providerUsage").TryGetProperty("costUsd", out _));
+        var settings = root.GetProperty("settings");
+        Assert.False(settings.TryGetProperty("maximumEstimatedBudgetUsd", out _));
+        Assert.False(settings.TryGetProperty("providerSideHardLimitRequired", out _));
+        Assert.False(settings.TryGetProperty("currentRateVerificationRequired", out _));
+        Assert.DoesNotContain("costUsd", log.ToString(), StringComparison.Ordinal);
         Assert.Equal(
             "provider-defaults",
-            root.GetProperty("settings").GetProperty("samplingConfiguration").GetString());
+            settings.GetProperty("samplingConfiguration").GetString());
     }
 
     [Fact]
@@ -404,136 +409,77 @@ public sealed class SyntheticProviderBenchmarkTests
     }
 
     [Fact]
-    public void CostPreflightUsesTheCappedWorstCaseAndRemainingHeadroom()
+    public void ExecutionLimitsRetainTheFixedPerAttemptAndRetryBounds()
     {
-        var today = new DateOnly(2026, 11, 17);
-        var result = BenchmarkCostPreflight.Evaluate(
-            0.10m,
-            0.50m,
-            today,
-            5m,
-            today);
-
-        Assert.True(result.Allowed);
-        Assert.Equal(40, result.LogicalCalls);
-        Assert.Equal(120, result.MaximumAttempts);
-        Assert.Equal(263_168, result.MaximumInputTokensPerAttempt);
-        Assert.Equal(262_144, BenchmarkCostPreflight.MaximumRequestBytesPerAttempt);
-        Assert.Equal(2_048, result.MaximumOutputTokensPerAttempt);
-        Assert.Equal(0.10m, result.InputUsdPerMillion);
-        Assert.Equal(0.50m, result.OutputUsdPerMillion);
-        Assert.Equal(3.280896m, result.EstimatedMaximumCostUsd);
-
-        var overRemainingBudget = BenchmarkCostPreflight.Evaluate(
-            0.10m,
-            0.50m,
-            today,
-            2m,
-            today);
-        Assert.False(overRemainingBudget.Allowed);
+        Assert.Equal(131_072, BenchmarkExecutionLimits.MaximumInputBytesPerAttempt);
+        Assert.Equal(262_144, BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt);
+        Assert.Equal(262_144, BenchmarkExecutionLimits.MaximumResponseBytesPerAttempt);
+        Assert.Equal(2_048, BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt);
+        Assert.Equal(2, BenchmarkExecutionLimits.MaximumRetriesPerCase);
+        Assert.Equal(3, BenchmarkExecutionLimits.MaximumAttemptsPerCase);
+        Assert.Equal(120, BenchmarkExecutionLimits.MaximumAttemptCount);
     }
 
     [Fact]
-    public void CostPreflightStopsForStaleRatesOrRemainingBudgetAboveFiveDollarCeiling()
+    public async Task CliPreflightReportsExecutionBoundsWithoutSpendInputsOrCredentialAccess()
     {
-        var today = new DateOnly(2026, 11, 17);
-        var staleRates = BenchmarkCostPreflight.Evaluate(
-            0.10m,
-            0.50m,
-            today.AddDays(-1),
-            5m,
-            today);
-        var overCeiling = BenchmarkCostPreflight.Evaluate(
-            0.10m,
-            0.50m,
-            today,
-            5.01m,
-            today);
-
-        Assert.False(staleRates.Allowed);
-        Assert.False(overCeiling.Allowed);
-    }
-
-    [Fact]
-    public async Task CliPreflightDoesNotNeedCredentialsAndLiveModeStopsWithoutAllGuards()
-    {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
         var preflight = await ProviderBenchmarkCommand.RunAsync(
         [
-            "--mode", "preflight",
-            "--input-usd-per-million", "0.10",
-            "--output-usd-per-million", "0.50",
-            "--rates-verified-on", today,
-            "--remaining-budget-usd", "5"
+            "--mode", "preflight"
         ]);
         var v2ExtractionPreflight = await ProviderBenchmarkCommand.RunAsync(
         [
             "--mode", "preflight",
             "--benchmark-version", "v2",
-            "--workflow", "extraction",
-            "--input-usd-per-million", "0.10",
-            "--output-usd-per-million", "0.50",
-            "--rates-verified-on", today,
-            "--remaining-budget-usd", "5"
+            "--workflow", "extraction"
         ]);
         var nonCanonicalV2Preflight = await ProviderBenchmarkCommand.RunAsync(
         [
             "--mode", "preflight",
             "--benchmark-version", "V2",
-            "--workflow", "extraction",
-            "--input-usd-per-million", "0.10",
-            "--output-usd-per-million", "0.50",
-            "--rates-verified-on", today,
-            "--remaining-budget-usd", "5"
-        ]);
-        var liveWithoutGuards = await ProviderBenchmarkCommand.RunAsync(
-        [
-            "--mode", "live-synthetic",
-            "--input-usd-per-million", "0.10",
-            "--output-usd-per-million", "0.50",
-            "--rates-verified-on", today,
-            "--remaining-budget-usd", "5"
-        ]);
-        var overRemainingBudget = await ProviderBenchmarkCommand.RunAsync(
-        [
-            "--mode", "live-synthetic",
-            "--input-usd-per-million", "0.10",
-            "--output-usd-per-million", "0.50",
-            "--rates-verified-on", today,
-            "--remaining-budget-usd", "2"
-        ]);
-        var attemptToRaiseCaps = await ProviderBenchmarkCommand.RunAsync(
-        [
-            "--mode", "preflight",
-            "--input-usd-per-million", "0.10",
-            "--output-usd-per-million", "0.50",
-            "--rates-verified-on", today,
-            "--remaining-budget-usd", "5",
-            "--max-retries", "5"
+            "--workflow", "extraction"
         ]);
 
         Assert.Equal(0, preflight);
         Assert.Equal(0, v2ExtractionPreflight);
         Assert.Equal(2, nonCanonicalV2Preflight);
-        Assert.Equal(2, liveWithoutGuards);
-        Assert.Equal(2, overRemainingBudget);
-        Assert.Equal(2, attemptToRaiseCaps);
+    }
+
+    [Theory]
+    [InlineData("--independent-authorization")]
+    [InlineData("--disclosure-verified")]
+    [InlineData("--data-transmission-approved")]
+    [InlineData("--provider-controls-verified")]
+    [InlineData("--confirm-synthetic-only")]
+    public async Task LiveModeStopsWhenAnyOperationalConfirmationIsMissing(string missingOption)
+    {
+        var requiredOptions = new[]
+        {
+            "--independent-authorization",
+            "--disclosure-verified",
+            "--data-transmission-approved",
+            "--provider-controls-verified",
+            "--confirm-synthetic-only"
+        };
+        var args = new List<string> { "--mode", "live-synthetic" };
+        foreach (var option in requiredOptions.Where(option => option != missingOption))
+        {
+            args.Add(option);
+            args.Add("true");
+        }
+
+        Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(args.ToArray()));
     }
 
     [Fact]
-    public async Task NonResettingOrganizationPreflightNeedsOnlyVerifiedRemainingHeadroom()
+    public async Task CliRejectsRemovedCostOptionsAndSpendingLimitConfirmation()
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
-        var result = await ProviderBenchmarkCommand.RunAsync(
-        [
-            "--mode", "preflight",
-            "--input-usd-per-million", "0.10",
-            "--output-usd-per-million", "0.50",
-            "--rates-verified-on", today,
-            "--remaining-budget-usd", "5"
-        ]);
-
-        Assert.Equal(0, result);
+        Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(
+            ["--mode", "preflight", "--remaining-budget-usd", "5"]));
+        Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(
+            ["--mode", "live-synthetic", "--provider-hard-limit-verified", "true"]));
+        Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(
+            ["--mode", "live-synthetic", "--max-retries", "5"]));
     }
 
     private static BenchmarkCaseOutcome[] MakeOutcomes(
@@ -605,7 +551,7 @@ public sealed class SyntheticProviderBenchmarkTests
             {
                 id = "provider-request-sensitive-fixture",
                 model = "gpt-6-luna-2026-11-18",
-                usage = new { input_tokens = 17, output_tokens = 9 },
+                usage = new { input_tokens = 17, output_tokens = 9, cost_usd = 1.23 },
                 status = "completed",
                 output = new[]
                 {

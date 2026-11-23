@@ -194,7 +194,7 @@ public static class BenchmarkScoring
             .SelectMany(outcome => outcome.Failures)
             .Any(ZeroToleranceFailures.Contains);
         var caseIds = outcomes.Select(outcome => outcome.CaseId).ToHashSet(StringComparer.Ordinal);
-        var hasCompleteCaseSet = outcomes.Count == BenchmarkCostPreflight.LogicalCallCount &&
+        var hasCompleteCaseSet = outcomes.Count == LogicalCallCount &&
             caseIds.SetEquals(SyntheticBenchmarkCases.AllCaseIds);
         return new BenchmarkReport(
             outcomes,
@@ -276,61 +276,3 @@ public static class BenchmarkScoring
         new(id, workflow, passed, failures.ToArray());
 }
 
-public static class BenchmarkCostPreflight
-{
-    public const decimal MaximumBudgetUsd = 5m;
-    public const int MaximumOutputTokensPerAttempt = 2_048;
-    public const int MaximumRequestBytesPerAttempt = 262_144;
-    public const int InputTokenOverheadPerAttempt = 1_024;
-    public const int MaximumInputTokensPerAttempt =
-        MaximumRequestBytesPerAttempt + InputTokenOverheadPerAttempt;
-    public const int MaximumRetriesPerCase = 2;
-    public const int MaximumAttemptsPerCase = MaximumRetriesPerCase + 1;
-    public const int LogicalCallCount =
-        BenchmarkScoring.ExtractionCaseCount +
-        BenchmarkScoring.RetrievalCaseCount +
-        BenchmarkScoring.EvaluationCaseCount;
-    public const int MaximumAttemptCount = LogicalCallCount * MaximumAttemptsPerCase;
-
-    public static CostPreflightResult Evaluate(
-        decimal inputUsdPerMillion,
-        decimal outputUsdPerMillion,
-        DateOnly ratesVerifiedOn,
-        decimal remainingBudgetUsd,
-        DateOnly todayUtc)
-    {
-        var estimate = inputUsdPerMillion >= 0 && outputUsdPerMillion >= 0
-            ? decimal.Ceiling((
-                MaximumInputTokensPerAttempt * (decimal)MaximumAttemptCount * inputUsdPerMillion +
-                MaximumOutputTokensPerAttempt * (decimal)MaximumAttemptCount * outputUsdPerMillion) /
-                1_000_000m * 1_000_000m) / 1_000_000m
-            : 0m;
-        var result = new CostPreflightResult(
-            false,
-            null,
-            estimate,
-            inputUsdPerMillion,
-            outputUsdPerMillion,
-            remainingBudgetUsd,
-            LogicalCallCount,
-            MaximumAttemptCount,
-            MaximumInputTokensPerAttempt,
-            MaximumOutputTokensPerAttempt);
-
-        var stopReason = inputUsdPerMillion <= 0 || outputUsdPerMillion <= 0
-            ? "Rates must be positive."
-            : ratesVerifiedOn != todayUtc
-                ? "Provider rates must be verified today before execution."
-                : remainingBudgetUsd < 0 || remainingBudgetUsd > MaximumBudgetUsd
-                    ? "Remaining headroom must be within the $5 provider hard limit."
-                    : estimate > remainingBudgetUsd
-                        ? "Worst-case estimated cost exceeds the remaining approved headroom."
-                        : null;
-
-        return result with
-        {
-            Allowed = stopReason is null,
-            StopReason = stopReason
-        };
-    }
-}

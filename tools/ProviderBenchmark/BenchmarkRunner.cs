@@ -295,10 +295,14 @@ public sealed class BenchmarkRunner(
             workflow,
             resultCodes,
             provider is IProviderCallDiagnostics diagnostics
-                ? Math.Clamp(diagnostics.LastAttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase)
+                ? Math.Clamp(diagnostics.LastAttemptCount, 0, BenchmarkExecutionLimits.MaximumAttemptsPerCase)
                 : 0);
         return provider is IProviderCallDiagnostics metadata
-            ? outcome with { ProviderUsage = metadata.LastUsage, ModelSnapshot = metadata.LastModelSnapshot }
+            ? outcome with
+            {
+                ProviderUsage = ToTokenUsage(metadata.LastUsage),
+                ModelSnapshot = metadata.LastModelSnapshot
+            }
             : outcome;
     }
 
@@ -323,13 +327,16 @@ public sealed class BenchmarkRunner(
             {
                 Diagnostics = outcome.Diagnostics ?? BenchmarkDiagnosticFactory.ForOutcome(outcome),
                 AttemptCount = diagnostics.LastAttemptCount,
-                ProviderUsage = diagnostics.LastUsage,
+                ProviderUsage = ToTokenUsage(diagnostics.LastUsage),
                 ModelSnapshot = diagnostics.LastModelSnapshot
             }
             : outcome with
             {
                 Diagnostics = outcome.Diagnostics ?? BenchmarkDiagnosticFactory.ForOutcome(outcome)
             };
+
+    private static BenchmarkTokenUsage? ToTokenUsage(ProviderUsage? usage) =>
+        usage is null ? null : new BenchmarkTokenUsage(usage.InputTokens, usage.OutputTokens);
 }
 
 public static class BenchmarkReportWriter
@@ -360,7 +367,7 @@ public static class BenchmarkReportWriter
                 case_id = safeCaseId,
                 workflow = SafeWorkflow(outcome.Workflow),
                 status = outcome.Passed ? "passed" : "failed",
-                attempt_count = Math.Clamp(outcome.AttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase),
+                attempt_count = Math.Clamp(outcome.AttemptCount, 0, BenchmarkExecutionLimits.MaximumAttemptsPerCase),
                 diagnostics,
                 provider_usage = SafeUsage(outcome.ProviderUsage),
                 model_snapshot = IsSafeModelIdentifier(
@@ -394,18 +401,17 @@ public static class BenchmarkReportWriter
         (string.Equals(value, expectedModelIdentifier, StringComparison.Ordinal) ||
          value.StartsWith(expectedModelIdentifier + "-", StringComparison.Ordinal));
 
-    private static ProviderUsage? SafeUsage(ProviderUsage? usage)
+    private static BenchmarkTokenUsage? SafeUsage(BenchmarkTokenUsage? usage)
     {
         if (usage is null)
         {
             return null;
         }
 
-        var safe = new ProviderUsage(
+        var safe = new BenchmarkTokenUsage(
             usage.InputTokens is >= 0 and <= 10_000_000 ? usage.InputTokens : null,
-            usage.OutputTokens is >= 0 and <= 10_000_000 ? usage.OutputTokens : null,
-            usage.CostUsd is >= 0 and <= 1_000 ? usage.CostUsd : null);
-        return safe.InputTokens is null && safe.OutputTokens is null && safe.CostUsd is null
+            usage.OutputTokens is >= 0 and <= 10_000_000 ? usage.OutputTokens : null);
+        return safe.InputTokens is null && safe.OutputTokens is null
             ? null
             : safe;
     }

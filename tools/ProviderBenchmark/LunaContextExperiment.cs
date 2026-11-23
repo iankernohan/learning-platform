@@ -58,7 +58,7 @@ public sealed class LunaContextExperimentHandler(
         }
 
         var enriched = JsonSerializer.SerializeToUtf8Bytes(payload);
-        if (enriched.Length > BenchmarkCostPreflight.MaximumRequestBytesPerAttempt)
+        if (enriched.Length > BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt)
         {
             throw new HttpRequestException("Experiment request exceeds the benchmark request limit.");
         }
