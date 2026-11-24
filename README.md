@@ -25,6 +25,11 @@ repository permissions and branch protection to enforce approval and merge
 restrictions. The readiness label is not a lock. Existing CI checks remain
 separate from this manual agent handoff.
 
+Role instructions live under `factory/` and are configured as manual-only
+custom agents for GitHub Copilot in `.github/agents/` (using `.github/skills/`)
+and for Antigravity in `.agents/agents/` (with `.agents/skills.json` exposing
+`.github/skills/`).
+
 ## Prerequisites
 
 - .NET 10 SDK (10.0.100 or later in the 10.0 line; `global.json` selects the latest installed feature band).
