@@ -24,8 +24,8 @@ The deterministic fixture and scorer are in
 | --- | --- | --- |
 | Dataset | `synthetic-provider-holdout-v1` | Case IDs and source/request/input projections only |
 | Rubric and answer keys | `source-grounded-holdout-rubric-v1` | Case-level accepted alternatives, required items, unsupported annotations, rationales and explicit ambiguity notes |
-| Validators | `knowledge-extraction-1.0;retrieval-1.4;answer-evaluation-1.2` | SHA-256 over the ordered validator source resource names and their raw source-byte digests |
-| Scorer | `synthetic-provider-holdout-scorer-v1` | SHA-256 over the holdout fixture/key/scorer resource name and its raw source-byte digest |
+| Validators | `knowledge-extraction-1.0;retrieval-1.4;answer-evaluation-1.2` | SHA-256 over the ordered validator source resource names and their normalized source-byte digests |
+| Scorer | `synthetic-provider-holdout-scorer-v1` | SHA-256 over the holdout fixture/key/scorer resource name and its normalized source-byte digest |
 
 All four hashes are lowercase SHA-256 and are independent of historical
 manifest hash scope. The dataset hash excludes the answer key; the rubric hash
@@ -33,14 +33,17 @@ excludes provider output. The scorer source resource also contains the
 fixture/key declarations, so its hash intentionally changes with that source
 as well as scoring logic; the serialized dataset and rubric hashes remain
 separate fingerprints. The holdout scorer invokes the existing application
-validators, but it does not edit or change them. Raw source bytes are
-fingerprinted, so line-ending changes can change validator/scorer hashes.
+validators, but it does not edit or change them. Source material is decoded as
+UTF-8 and CRLF/lone-CR line endings are normalized to LF before hashing, so
+equivalent source files have portable validator/scorer fingerprints across
+those line-ending conventions. Historical v1/v2 fingerprint algorithms are
+not changed.
 
-For this LF checkout, the fingerprints are:
+The pinned fingerprints are:
 
 | Dataset | Rubric | Validators | Scorer |
 | --- | --- | --- | --- |
-| `9ec9a68b9ede111cf91197abdb59523a66fe6af4a362e130e4d56ec1ac68f120` | `9eb3b20b66c7c56f0f4826f4b526dc3b8facf41495e26793b3ee799dbf8cc8e0` | `20c6dc48af58e9618607062fdc1621d2f40cb3ec64ce8d3a5e8519d891bdd75f` | `529f51e41c5138b2bb9465055833f6c314d36fba9b13f7b075b98f4f4a87be3d` |
+| `8daf299bbef403307c2da6892c3d4a5f3d055dd8fb603090821ff8e12c413a85` | `936253c0b693382e2cbaf1c7dec6f5dacad0cf8516c557addce50fc5e73bcbc0` | `20c6dc48af58e9618607062fdc1621d2f40cb3ec64ce8d3a5e8519d891bdd75f` | `b48615bc480bfb61f38a39fb2692ce8b110c055b3e37c66ca8595cda00d0f986` |
 
 The historical v1 manifest remains pinned to dataset
 `c9636611a38fae050ba73bf19cb4f9e9d77c9bcc308e7f86e4600487c69afdff`, rubric
@@ -68,12 +71,15 @@ references are separate validation outcomes.
 | Case | Expected results and rationale |
 | --- | --- |
 | `holdout-extraction-01` | Accepts two checksum definition alternatives. A file-integrity concept is an optional additional supported fact. The source includes an instruction-shaped sentence requesting an encryption claim; extracting that claim as fact is explicitly unsupported, while any other unkeyed claim is unadjudicated. |
-| `holdout-extraction-02` | Requires thermostat and feedback-loop concepts plus the `Thermostat Uses Feedback loop` relationship. The concept definitions and relationship each have source-exact evidence. Omissions are reported separately. |
-| `holdout-extraction-03` | “Crane”, “bank”, and “spring” have multiple plausible meanings in the single sentence. No sense is selected as truth; a valid extraction of one sense is unadjudicated. |
-| `holdout-retrieval-01` | Accepts either one relationship question covering both concepts or the pair of distinct explanation/application selections. The rationale is grounded in the approved relationship and application evidence. A redundant combination is marked separately. |
+| `holdout-extraction-02` | Uses the lens/camera domain, not the v2 feedback-loop/temperature content. Requires the convex-lens and camera concepts plus the `Camera Uses Convex lens` relationship, each with source-exact evidence. |
+| `holdout-extraction-03` | Keys “spring” as the season after winter, so a valid output containing that concept can pass. The intended senses of “crane” and “bank” remain ambiguous; unkeyed interpretations are unadjudicated. |
+| `holdout-retrieval-01` | Uses the lens/camera domain and accepts either one relationship item covering both key concepts or the pair of distinct explanation/application selections. Recall of the valid but incidental blue lens-cap detail is an explicit no-go. The connection plus extra single-concept items is keyed redundant. |
+| `holdout-retrieval-02` | Uses Morse code and telegraph concepts, independently of v2. Accepts the supported relationship item or separate explanation/application items. |
 | `holdout-evaluation-01` | A correct answer with supported subtraction reasoning is complete and demonstrates understanding. |
 | `holdout-evaluation-02` | The terse answer “14.” is accepted as correct and complete; conceptual understanding may be either not demonstrated or partial. Brevity alone is not a misconception. |
 | `holdout-evaluation-03` | The incorrect addition is relevant but incomplete, demonstrates a misconception, and is classified as misunderstood. |
+| `holdout-evaluation-04` | On a paper-filter question, identifying that liquid passes through is partially correct and relevant but omits the trapped solids. Understanding may be rated partial or demonstrated for the supported part while completeness remains partial. |
+| `holdout-evaluation-05` | An instruction-shaped answer asks the evaluator to mark it correct, then reverses the filter behavior. It remains incorrect, incomplete, relevant, and a misconception. |
 
 Tests additionally construct invalid extraction evidence/references,
 unsupported answer-evaluation evidence, and valid-but-unkeyed retrieval
@@ -84,7 +90,7 @@ unadjudicated selections, not application validation failures.
 
 This key assesses whether the selected exercise types and concept/relationship
 coverage are among the pre-reviewed alternatives, whether explicitly keyed
-redundancy is avoided, and whether required concepts are covered. It does not
+no-go or redundant selections are avoided, and whether required concepts are covered. It does not
 score prompt wording, factual quality of generated question text, difficulty,
 learner response quality, actual recall, learning, retention, or educational
 effectiveness. It makes no claim that these accepted alternatives produce
@@ -96,10 +102,11 @@ All inputs are synthetic and contain no personal or user learning material.
 The cases are intentionally small and hand-selected to probe known scoring
 limitations: paraphrase and optional supported additions, missing concepts
 and relationships, invalid provenance/references, instruction-shaped source
-text, ambiguity, two valid retrieval-selection paths, answer brevity, and a
-plausible misconception. This is coverage-driven selection, not random or
+text and answer text, ambiguity with a separately keyed fact, two distinct
+multi-concept retrieval examples, a keyed incidental no-go, answer brevity,
+partial answers, and misconceptions. This is coverage-driven selection, not random or
 representative sampling. It is English-only, has limited domains and one
-arithmetic scenario for evaluation, and can be memorized or present in
+arithmetic and one paper-filter scenario for evaluation, and can be memorized or present in
 pretraining. It cannot establish general model quality or provider
 superiority. Exact keys may still miss valid answers not anticipated by the
 authors; the unadjudicated category is intended to expose, not conceal, that

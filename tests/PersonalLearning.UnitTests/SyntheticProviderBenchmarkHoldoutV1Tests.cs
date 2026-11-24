@@ -50,7 +50,10 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
             ambiguityCase,
             new KnowledgeExtractionContract(
                 KnowledgeExtractionVersions.Current,
-                [Concept("bank", "Bank", "A financial institution.", "the bank")],
+                [
+                    Concept("spring", "Spring", "The season after winter.", "spring, the season after winter."),
+                    Concept("bank", "Bank", "A financial institution.", "bank")
+                ],
                 []));
 
         Assert.Contains(
@@ -71,10 +74,10 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
                 KnowledgeExtractionVersions.Current,
                 [
                     Concept(
-                        "thermostat",
-                        "Thermostat",
-                        "A device that compares measured room temperature with a target.",
-                        "A thermostat compares a measured room temperature with a target.")
+                        "lens",
+                        "Convex lens",
+                        "A lens that bends parallel light rays toward a focal point.",
+                        "A convex lens bends parallel light rays toward a focal point.")
                 ],
                 []));
         var invalidEvidence = SyntheticProviderBenchmarkHoldoutV1.ScoreExtraction(
@@ -82,8 +85,8 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
             new KnowledgeExtractionContract(
                 KnowledgeExtractionVersions.Current,
                 [
-                    Concept("thermostat", "Thermostat", "A device compares temperature with a target.",
-                        "A thermostat compares temperature with a target.")
+                    Concept("lens", "Convex lens", "A device bends light.",
+                        "A lens bends light toward a focal point.")
                 ],
                 []));
         var invalidReference = SyntheticProviderBenchmarkHoldoutV1.ScoreExtraction(
@@ -92,17 +95,17 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
                 KnowledgeExtractionVersions.Current,
                 [
                     Concept(
-                        "thermostat",
-                        "Thermostat",
-                        "A device that compares measured room temperature with a target.",
-                        "A thermostat compares a measured room temperature with a target.")
+                        "camera",
+                        "Camera",
+                        "A device that uses a convex lens to focus light onto an image sensor.",
+                        "A camera uses a convex lens to focus light onto an image sensor.")
                 ],
                 [
                     new ExtractedRelationship(
                         "missing",
-                        "thermostat",
+                        "camera",
                         PersonalLearning.Domain.Knowledge.KnowledgeRelationshipType.Uses,
-                        "The measured temperature then influences the next heating decision.",
+                        "A camera uses a convex lens to focus light onto an image sensor.",
                         0.9,
                         [])
                 ]));
@@ -111,6 +114,32 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
         Assert.Contains(ExtractionHoldoutResultCode.MissingRequiredRelationship, missing.ResultCodes);
         Assert.Equal([ExtractionHoldoutResultCode.InvalidEvidence], invalidEvidence.ResultCodes);
         Assert.Equal([ExtractionHoldoutResultCode.InvalidReference], invalidReference.ResultCodes);
+    }
+
+    [Fact]
+    public void AmbiguousExtractionCaseCanPassWithItsKeyedFactAndUnresolvedSensesStayUnadjudicated()
+    {
+        var testCase = SyntheticProviderBenchmarkHoldoutV1.ExtractionCases[2];
+        var supported = SyntheticProviderBenchmarkHoldoutV1.ScoreExtraction(
+            testCase,
+            new KnowledgeExtractionContract(
+                KnowledgeExtractionVersions.Current,
+                [Concept("spring", "Spring", "The season after winter.", "spring, the season after winter.")],
+                []));
+        var ambiguous = SyntheticProviderBenchmarkHoldoutV1.ScoreExtraction(
+            testCase,
+            new KnowledgeExtractionContract(
+                KnowledgeExtractionVersions.Current,
+                [
+                    Concept("spring", "Spring", "The season after winter.", "spring, the season after winter."),
+                    Concept("bank", "Bank", "A financial institution.", "bank")
+                ],
+                []));
+
+        Assert.True(supported.Passed);
+        Assert.Equal(
+            [ExtractionHoldoutResultCode.UnadjudicatedClaim],
+            ambiguous.ResultCodes);
     }
 
     [Fact]
@@ -137,7 +166,7 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
 
         var unkeyed = ScoreRetrieval(testCase, new RetrievalSelectionHoldout(
             "Recall",
-            ["Feedback loop"],
+            ["Camera"],
             null,
             null,
             null,
@@ -146,6 +175,26 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
         Assert.DoesNotContain(
             RetrievalSelectionHoldoutResultCode.ApplicationContractFailure,
             unkeyed.ResultCodes);
+
+        var secondCase = SyntheticProviderBenchmarkHoldoutV1.RetrievalCases[1];
+        Assert.True(ScoreRetrieval(
+            secondCase,
+            secondCase.AcceptedSelections[0]).Passed);
+    }
+
+    [Fact]
+    public void RetrievalMarksIncidentalButValidSelectionAsNoGo()
+    {
+        var testCase = SyntheticProviderBenchmarkHoldoutV1.RetrievalCases[0];
+        var outcome = ScoreRetrieval(testCase, testCase.NoGoSelections[0]);
+
+        Assert.Contains(RetrievalSelectionHoldoutResultCode.NoGoSelection, outcome.ResultCodes);
+        Assert.DoesNotContain(
+            RetrievalSelectionHoldoutResultCode.ApplicationContractFailure,
+            outcome.ResultCodes);
+        Assert.DoesNotContain(
+            RetrievalSelectionHoldoutResultCode.UnadjudicatedSelection,
+            outcome.ResultCodes);
     }
 
     [Fact]
@@ -168,6 +217,12 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
             SyntheticProviderBenchmarkHoldoutV1.ScoreEvaluation(
                 misconception,
                 Evaluation(misconception)).Passed);
+        Assert.True(SyntheticProviderBenchmarkHoldoutV1.ScoreEvaluation(
+            cases[3],
+            Evaluation(cases[3]) with
+            {
+                ConceptualUnderstanding = ConceptualUnderstanding.Demonstrated
+            }).Passed);
 
         var unsupported = Evaluation(correct) with
         {
@@ -239,9 +294,13 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
         Assert.Matches("^[0-9a-f]{64}$", holdout.ValidatorHash);
         Assert.Matches("^[0-9a-f]{64}$", holdout.ScorerHash);
         Assert.Equal(
-            ("9ec9a68b9ede111cf91197abdb59523a66fe6af4a362e130e4d56ec1ac68f120",
-                "9eb3b20b66c7c56f0f4826f4b526dc3b8facf41495e26793b3ee799dbf8cc8e0"),
+            ("8daf299bbef403307c2da6892c3d4a5f3d055dd8fb603090821ff8e12c413a85",
+                "936253c0b693382e2cbaf1c7dec6f5dacad0cf8516c557addce50fc5e73bcbc0"),
             (holdout.DatasetHash, holdout.RubricHash));
+        Assert.Equal("20c6dc48af58e9618607062fdc1621d2f40cb3ec64ce8d3a5e8519d891bdd75f",
+            holdout.ValidatorHash);
+        Assert.Equal("b48615bc480bfb61f38a39fb2692ce8b110c055b3e37c66ca8595cda00d0f986",
+            holdout.ScorerHash);
         Assert.Equal(4, new[]
         {
             holdout.DatasetHash,
@@ -263,6 +322,17 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
         Assert.DoesNotContain(holdout.RubricHash, historicalHashes);
         Assert.DoesNotContain(holdout.ValidatorHash, historicalHashes);
         Assert.DoesNotContain(holdout.ScorerHash, historicalHashes);
+    }
+
+    [Theory]
+    [InlineData("line 1\nline 2\n")]
+    [InlineData("line 1\r\nline 2\r\n")]
+    [InlineData("line 1\rline 2\r")]
+    public void ScorerSourceFingerprintNormalizationTreatsLineEndingVariantsEqually(string source)
+    {
+        Assert.Equal(
+            "line 1\nline 2\n",
+            SyntheticProviderBenchmarkHoldoutV1.NormalizeSourceForFingerprint(source));
     }
 
     private static ExtractedConcept Concept(string id, string name, string definition, string evidence) =>
@@ -295,12 +365,14 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
     private static AnswerEvaluationResult Evaluation(EvaluationHoldoutCase testCase)
     {
         var expected = testCase.Expected;
-        var evidence = testCase.Input.ReferenceAnswer;
+        var evidence = expected.HasMisconception
+            ? testCase.Input.SourceEvidence[0]
+            : testCase.Input.ReferenceAnswer;
         IReadOnlyList<AnswerEvaluationFinding> misconceptions = expected.HasMisconception
             ? [
                 new AnswerEvaluationFinding(
-                    "20 litres",
-                    "The tank contains 20 litres and the gardener uses 6 litres.",
+                    evidence,
+                    evidence,
                     testCase.Input.Answer)
             ]
             : [];
