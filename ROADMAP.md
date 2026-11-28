@@ -53,7 +53,7 @@ PR #88 merged the opt-in v2 Luna instruction and reduced-context arms (`79417ef`
 CI run [45082417377](https://github.com/iankernohan/learning-platform/actions/runs/45082417377)
 passed), PR #89 recorded owner authorization for a three-arm Luna v2 synthetic
 screen and cost-gate removal, and PR #90 (`f791698`, CI run
-[45283022506](https://github.com/iankernohan/learning-platform/actions/runs/45283022506)
+[45283633989](https://github.com/iankernohan/learning-platform/actions/runs/45283633989)
 passed) removed the runner's cost gates and recorded the completed 2026-11-22
 three-arm Luna v2 screen: 17/17 cases and 17 attempts per arm with no retries or
 provider failures; passes in baseline / instructions / minimal-context order
