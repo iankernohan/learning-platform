@@ -696,7 +696,7 @@ public static class BenchmarkComparisonEngine
         return new BenchmarkWorkflowStatisticalSummary(
             PlannedCases: plannedCaseIds.Count,
             PlannedRepeats: plannedRepeats,
-            CasesWithCompleteRepeats: validCaseMeanValues.Count,
+            CasesWithCompleteRepeats: caseMeans.Count(cm => cm.MissingRepeats == 0 && cm.CompleteRepeats > 0),
             PlannedPairs: plannedPairs,
             CompletePairs: completePairs,
             MissingPairs: missingPairs,
@@ -955,7 +955,19 @@ public static class BenchmarkComparisonEngine
             mismatches.Add("benchmark_version_mismatch");
         }
 
-        if (!ExecutionBoundsEqual(leftEnvelope.ExecutionBounds, rightEnvelope.ExecutionBounds))
+        if (leftRuns.Any(r =>
+                !string.Equals(r.ProviderEnvelope.ProviderIdentifier, leftEnvelope.ProviderIdentifier, StringComparison.Ordinal) ||
+                !string.Equals(r.ProviderEnvelope.RequestedModel, leftEnvelope.RequestedModel, StringComparison.Ordinal)) ||
+            rightRuns.Any(r =>
+                !string.Equals(r.ProviderEnvelope.ProviderIdentifier, rightEnvelope.ProviderIdentifier, StringComparison.Ordinal) ||
+                !string.Equals(r.ProviderEnvelope.RequestedModel, rightEnvelope.RequestedModel, StringComparison.Ordinal)))
+        {
+            mismatches.Add("provider_identity_mismatch");
+        }
+
+        if (!ExecutionBoundsEqual(leftEnvelope.ExecutionBounds, rightEnvelope.ExecutionBounds) ||
+            leftRuns.Any(r => !ExecutionBoundsEqual(r.ProviderEnvelope.ExecutionBounds, leftEnvelope.ExecutionBounds)) ||
+            rightRuns.Any(r => !ExecutionBoundsEqual(r.ProviderEnvelope.ExecutionBounds, rightEnvelope.ExecutionBounds)))
         {
             mismatches.Add("execution_bounds_mismatch");
         }
@@ -983,34 +995,55 @@ public static class BenchmarkComparisonEngine
                     continue;
                 }
 
-                if (!AllEqual(lWf.Select(w => w.DatasetHash), rWf.Select(w => w.DatasetHash)))
+                var lCases = lArm.SelectMany(r => r.Cases).Where(c => c.Workflow == workflow).ToArray();
+                var rCases = rArm.SelectMany(r => r.Cases).Where(c => c.Workflow == workflow).ToArray();
+                var lExecutedCases = lCases.Where(c => c.Status != BenchmarkCaseExecutionStatus.Missing).ToArray();
+                var rExecutedCases = rCases.Where(c => c.Status != BenchmarkCaseExecutionStatus.Missing).ToArray();
+
+                if (!AllEqual(
+                        lWf.Select(w => w.DatasetHash).Concat(lExecutedCases.Select(c => c.DatasetHash)),
+                        rWf.Select(w => w.DatasetHash).Concat(rExecutedCases.Select(c => c.DatasetHash))))
                 {
                     mismatches.Add("dataset_hash_mismatch");
                 }
 
-                if (!AllEqual(lWf.Select(w => w.RubricHash), rWf.Select(w => w.RubricHash)))
+                if (!AllEqual(
+                        lWf.Select(w => w.RubricHash).Concat(lExecutedCases.Select(c => c.RubricHash)),
+                        rWf.Select(w => w.RubricHash).Concat(rExecutedCases.Select(c => c.RubricHash))))
                 {
                     mismatches.Add("rubric_hash_mismatch");
                 }
 
-                if (!AllEqual(lWf.Select(w => w.ScorerHash), rWf.Select(w => w.ScorerHash)))
+                if (!AllEqual(
+                        lWf.Select(w => w.ScorerHash).Concat(lExecutedCases.Select(c => c.ScorerHash)),
+                        rWf.Select(w => w.ScorerHash).Concat(rExecutedCases.Select(c => c.ScorerHash))))
                 {
                     mismatches.Add("scorer_hash_mismatch");
                 }
 
-                if (!AllEqual(lWf.Select(w => w.CanonicalSchemaHash), rWf.Select(w => w.CanonicalSchemaHash)))
+                if (!AllEqual(
+                        lWf.Select(w => w.CanonicalSchemaHash).Concat(lExecutedCases.Select(c => c.CanonicalSchemaHash)),
+                        rWf.Select(w => w.CanonicalSchemaHash).Concat(rExecutedCases.Select(c => c.CanonicalSchemaHash))))
                 {
                     mismatches.Add("canonical_schema_hash_mismatch");
                 }
 
-                if (!AllEqual(lWf.Select(w => w.PromptVersion), rWf.Select(w => w.PromptVersion)) ||
-                    !AllEqual(lWf.Select(w => w.PromptHash), rWf.Select(w => w.PromptHash)))
+                if (!AllEqual(
+                        lWf.Select(w => w.PromptVersion).Concat(lExecutedCases.Select(c => c.PromptVersion)),
+                        rWf.Select(w => w.PromptVersion).Concat(rExecutedCases.Select(c => c.PromptVersion))) ||
+                    !AllEqual(
+                        lWf.Select(w => w.PromptHash).Concat(lExecutedCases.Select(c => c.PromptHash)),
+                        rWf.Select(w => w.PromptHash).Concat(rExecutedCases.Select(c => c.PromptHash))))
                 {
                     mismatches.Add("prompt_hash_mismatch");
                 }
 
-                var lCases = lArm.SelectMany(r => r.Cases).Where(c => c.Workflow == workflow).ToArray();
-                var rCases = rArm.SelectMany(r => r.Cases).Where(c => c.Workflow == workflow).ToArray();
+                if (!AllEqual(lWf.Select(w => w.ProviderSchemaHash).Concat(lExecutedCases.Select(c => c.ProviderSchemaHash)), []) ||
+                    !AllEqual(rWf.Select(w => w.ProviderSchemaHash).Concat(rExecutedCases.Select(c => c.ProviderSchemaHash)), []))
+                {
+                    mismatches.Add("provider_schema_hash_mismatch");
+                }
+
                 foreach (var sharedCaseId in lCases.Select(c => c.CaseId).Intersect(rCases.Select(c => c.CaseId), StringComparer.Ordinal))
                 {
                     var knownContextHashes = lCases.Where(c => c.CaseId == sharedCaseId)

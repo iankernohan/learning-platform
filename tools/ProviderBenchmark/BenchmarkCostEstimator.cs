@@ -78,7 +78,7 @@ public sealed record BenchmarkRateCard(
         if (SourceReference is not null && !BenchmarkCostEstimator.IsSafeSourceReference(SourceReference))
         {
             throw new ArgumentException(
-                "Rate card source reference must be a short safe identifier (letters, digits, '.', '_', ':', '-').",
+                "Rate card source reference must be one of 'official-pricing', 'openai-pricing', 'anthropic-pricing', 'owner-supplied', or 'owner-rate-card' (optionally suffixed with '-YYYY-MM-DD').",
                 nameof(SourceReference));
         }
     }
@@ -115,7 +115,9 @@ public sealed record BenchmarkRateMetadata(
     int? StandardTierMaxInputTokens,
     decimal? LongContextInputUsdPerMillionTokens,
     decimal? LongContextOutputUsdPerMillionTokens,
-    decimal InferenceMultiplier);
+    decimal InferenceMultiplier,
+    decimal? LongContextCachedInputUsdPerMillionTokens = null,
+    decimal? LongContextCacheCreationInputUsdPerMillionTokens = null);
 
 public sealed record BenchmarkAttemptCostEstimate(
     int AttemptNumber,
@@ -248,10 +250,47 @@ public static class BenchmarkCostEstimator
     public const int ExactScaleDecimals = 10;
     public const string CostBasisLabel = "estimated_from_reported_usage_not_billed_invoice";
 
-    public static bool IsSafeSourceReference(string? value) =>
-        !string.IsNullOrEmpty(value) &&
-        value.Length <= 80 &&
-        value.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or ':' or '-');
+    private static readonly string[] AllowedRateSourceReferencePrefixes =
+    [
+        "official-pricing",
+        "openai-pricing",
+        "anthropic-pricing",
+        "owner-supplied",
+        "owner-rate-card"
+    ];
+
+    public static bool IsSafeSourceReference(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 48)
+        {
+            return false;
+        }
+
+        foreach (var prefix in AllowedRateSourceReferencePrefixes)
+        {
+            if (string.Equals(value, prefix, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            var datedPrefix = prefix + "-";
+            if (value.StartsWith(datedPrefix, StringComparison.Ordinal))
+            {
+                var datePart = value[datedPrefix.Length..];
+                if (DateOnly.TryParseExact(
+                        datePart,
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out _))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     public static BenchmarkRunCostEstimate EstimateRun(
         BenchmarkRunTelemetry telemetry,
@@ -705,24 +744,56 @@ public static class BenchmarkCostEstimator
 
         if (caseTelemetry.Attempts.Count == 0)
         {
+            var isConfirmedPreTransportRejection =
+                caseTelemetry.Status == BenchmarkCaseExecutionStatus.Failed &&
+                caseTelemetry.Diagnostics.Any(d => d.ValidationSubcode is
+                    "input_limit_exceeded" or
+                    "request_limit_exceeded" or
+                    "request_budget_exhausted" or
+                    "invalid_input");
+
+            if (isConfirmedPreTransportRejection)
+            {
+                return new BenchmarkCaseCostEstimate(
+                    CaseId: caseTelemetry.CaseId,
+                    Workflow: caseTelemetry.Workflow,
+                    Status: caseTelemetry.Status,
+                    IsComplete: true,
+                    AttemptCount: 0,
+                    PricedAttemptCount: 0,
+                    UnpricedOrPartialAttemptCount: 0,
+                    LongContextAttemptCount: 0,
+                    ExactEstimatedUsd: 0m,
+                    RoundedEstimatedUsd: 0m,
+                    UncachedInputUsd: 0m,
+                    CachedInputUsd: null,
+                    CacheCreationInputUsd: null,
+                    OutputUsd: 0m,
+                    ReasoningIncludedSubcomponentUsd: null,
+                    ReasoningSeparateUsd: null,
+                    MissingComponents: [],
+                    UnreportedSubcomponents: [],
+                    Attempts: []);
+            }
+
             return new BenchmarkCaseCostEstimate(
                 CaseId: caseTelemetry.CaseId,
                 Workflow: caseTelemetry.Workflow,
                 Status: caseTelemetry.Status,
-                IsComplete: true,
+                IsComplete: false,
                 AttemptCount: 0,
                 PricedAttemptCount: 0,
                 UnpricedOrPartialAttemptCount: 0,
                 LongContextAttemptCount: 0,
-                ExactEstimatedUsd: 0m,
-                RoundedEstimatedUsd: 0m,
-                UncachedInputUsd: 0m,
+                ExactEstimatedUsd: null,
+                RoundedEstimatedUsd: null,
+                UncachedInputUsd: null,
                 CachedInputUsd: null,
                 CacheCreationInputUsd: null,
-                OutputUsd: 0m,
+                OutputUsd: null,
                 ReasoningIncludedSubcomponentUsd: null,
                 ReasoningSeparateUsd: null,
-                MissingComponents: [],
+                MissingComponents: ["missing_attempt_usage"],
                 UnreportedSubcomponents: [],
                 Attempts: []);
         }
@@ -851,7 +922,9 @@ public static class BenchmarkCostEstimator
             card.StandardTierMaxInputTokens,
             card.LongContextInputUsdPerMillionTokens,
             card.LongContextOutputUsdPerMillionTokens,
-            card.InferenceMultiplier);
+            card.InferenceMultiplier,
+            card.LongContextCachedInputUsdPerMillionTokens,
+            card.LongContextCacheCreationInputUsdPerMillionTokens);
 
     private static decimal ConvertTokensToUsd(int tokens, decimal usdPerMillionTokens, decimal multiplier) =>
         (tokens / TokensPerMillion) * usdPerMillionTokens * multiplier;

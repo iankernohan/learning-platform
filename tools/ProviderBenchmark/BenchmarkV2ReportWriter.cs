@@ -68,8 +68,18 @@ public static class BenchmarkV2ReportWriter
         BenchmarkRunTelemetry telemetry,
         IReadOnlyList<BenchmarkV2CaseOutcome> outcomes)
     {
-        var byKey = outcomes.ToDictionary(o => (o.Workflow, o.CaseId));
+        var byKey = outcomes
+            .GroupBy(o => (o.Workflow, o.CaseId))
+            .ToDictionary(g => g.Key, g => g.Last());
         var expectedModel = telemetry.ProviderEnvelope.RequestedModel;
+        var resolvedProvider = BenchmarkProviderSelection.TryResolve(
+            telemetry.ProviderEnvelope.ProviderIdentifier,
+            expectedModel,
+            out var provider,
+            out _)
+                ? provider
+                : BenchmarkProviderSelection.Default;
+
         var updatedCases = telemetry.Cases.Select(c =>
         {
             if (!byKey.TryGetValue((c.Workflow, c.CaseId), out var outcome))
@@ -92,24 +102,38 @@ public static class BenchmarkV2ReportWriter
                     ? BenchmarkFingerprintCalculator.ClassifyModelSnapshot(outcome.ModelSnapshot, expectedModel)
                     : (c.ReturnedModel, c.ModelSnapshot, c.SnapshotStatus);
 
+            var attempts = c.Attempts;
+            var attemptCount = c.AttemptCount;
+            var retryCount = c.RetryCount;
+            var caseUsage = c.Usage;
+            if (attempts.Count == 0 && outcome.AttemptCount > 0)
+            {
+                attempts = BenchmarkRunTelemetryFactory.BuildFallbackAttemptsFromV2Outcome(outcome, resolvedProvider);
+                attemptCount = attempts.Count;
+                retryCount = Math.Max(0, attemptCount - 1);
+                caseUsage = BenchmarkRunTelemetryFactory.AggregateAttempts(attempts, plannedCases: 1, executedCases: 1);
+            }
+            else if (c.Status == BenchmarkCaseExecutionStatus.Missing)
+            {
+                caseUsage = BenchmarkRunTelemetryFactory.AggregateAttempts(attempts, plannedCases: 1, executedCases: 1);
+            }
+
             return c with
             {
                 Status = status,
                 ReturnedModel = returnedModel,
                 ModelSnapshot = snapshot,
                 SnapshotStatus = snapshotStatus,
+                AttemptCount = attemptCount,
+                RetryCount = retryCount,
+                SucceededAfterRetry = status == BenchmarkCaseExecutionStatus.Passed && retryCount > 0,
+                FailedAfterRetries = status == BenchmarkCaseExecutionStatus.Failed && retryCount > 0,
                 V2ResultCodes = outcome.ResultCodes,
-                FailureClassifications = classifications
+                FailureClassifications = classifications,
+                Usage = caseUsage,
+                Attempts = attempts
             };
         }).ToArray();
-
-        var resolvedProvider = BenchmarkProviderSelection.TryResolve(
-            telemetry.ProviderEnvelope.ProviderIdentifier,
-            expectedModel,
-            out var provider,
-            out _)
-                ? provider
-                : BenchmarkProviderSelection.Default;
 
         var updatedWorkflows = telemetry.Workflows.Select(w =>
         {
@@ -129,7 +153,35 @@ public static class BenchmarkV2ReportWriter
                 wfCases);
         }).ToArray();
 
-        return telemetry with { Workflows = updatedWorkflows, Cases = updatedCases };
+        var totalPlanned = updatedWorkflows.Length > 0
+            ? updatedWorkflows.Sum(w => w.PlannedCaseCount)
+            : updatedCases.Length;
+        var totalExecuted = updatedWorkflows.Length > 0
+            ? updatedWorkflows.Sum(w => w.ExecutedCaseCount)
+            : updatedCases.Count(c => c.Status != BenchmarkCaseExecutionStatus.Missing);
+        var totalMissing = updatedWorkflows.Length > 0
+            ? updatedWorkflows.Sum(w => w.MissingCaseCount)
+            : Math.Max(0, totalPlanned - totalExecuted);
+        var allAttempts = updatedCases
+            .Where(c => c.Status != BenchmarkCaseExecutionStatus.Missing)
+            .SelectMany(c => c.Attempts)
+            .ToArray();
+        var updatedUsage = BenchmarkRunTelemetryFactory.AggregateAttempts(
+            allAttempts,
+            totalPlanned,
+            totalExecuted);
+
+        return telemetry with
+        {
+            PlannedCaseCount = totalPlanned,
+            ExecutedCaseCount = totalExecuted,
+            MissingCaseCount = totalMissing,
+            TotalAttempts = updatedCases.Sum(c => c.AttemptCount),
+            TotalRetries = updatedCases.Sum(c => c.RetryCount),
+            Usage = updatedUsage,
+            Workflows = updatedWorkflows,
+            Cases = updatedCases
+        };
     }
 
     private static IReadOnlyDictionary<string, string> CaseWorkflows { get; } =

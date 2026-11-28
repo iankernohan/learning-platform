@@ -1201,6 +1201,381 @@ public sealed class BenchmarkComparisonAndTelemetryTests
         Assert.DoesNotContain("telemetry_v2_1=", v1Writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ZeroAttemptCostEstimationDistinguishesPreTransportRejectionsFromMissingAttemptTelemetry()
+    {
+        var card = new BenchmarkRateCard(
+            ProviderIdentifier: "openai",
+            ModelIdentifier: "gpt-6-luna",
+            EffectiveDate: new DateOnly(2026, 11, 28),
+            SourceKind: BenchmarkRateSourceKind.OfficialPublishedPricing,
+            InputUsdPerMillionTokens: 0.10m,
+            OutputUsdPerMillionTokens: 0.50m,
+            SourceReference: "openai-pricing-2026-11-28");
+
+        // Uninstrumented executed cases (AttemptCount: 0, no pre-transport diagnostic) must NOT report complete $0.00 cost.
+        var uninstrumentedOutcomes = SyntheticExtractionBenchmarkV2.Cases
+            .Select(c => new BenchmarkV2CaseOutcome(c.Id, "extraction", true, [], [], AttemptCount: 0))
+            .ToArray();
+        var uninstrumentedTelemetry = BenchmarkRunTelemetryFactory.CreateV2(
+            uninstrumentedOutcomes,
+            BenchmarkWorkflowSelection.Extraction,
+            providerSelection: BenchmarkProviderSelection.Default,
+            sourceRevision: ValidCommitSha);
+
+        Assert.Equal(BenchmarkUsageCompleteness.NoProviderAttempts, uninstrumentedTelemetry.Usage.CompletenessStatus);
+        var uninstrumentedCost = BenchmarkCostEstimator.EstimateRun(uninstrumentedTelemetry, card);
+        Assert.False(uninstrumentedCost.IsComplete);
+        Assert.Null(uninstrumentedCost.ExactEstimatedUsd);
+        Assert.Null(uninstrumentedCost.RoundedEstimatedUsd);
+        Assert.Contains("missing_attempt_usage", uninstrumentedCost.MissingComponents);
+        Assert.All(uninstrumentedCost.Cases, c =>
+        {
+            Assert.False(c.IsComplete);
+            Assert.Null(c.ExactEstimatedUsd);
+            Assert.Null(c.RoundedEstimatedUsd);
+            Assert.Null(c.UncachedInputUsd);
+            Assert.Null(c.OutputUsd);
+            Assert.Contains("missing_attempt_usage", c.MissingComponents);
+        });
+
+        // Failed case with zero attempts and non-pre-transport diagnostic (e.g. contract_violation) also stays incomplete.
+        var nonPreTransportFailedTelemetry = uninstrumentedTelemetry with
+        {
+            Cases =
+            [
+                uninstrumentedTelemetry.Cases[0] with
+                {
+                    Status = BenchmarkCaseExecutionStatus.Failed,
+                    Diagnostics = [BenchmarkDiagnosticFactory.ForAdjudicatedScoringConcern()]
+                },
+                .. uninstrumentedTelemetry.Cases.Skip(1)
+            ]
+        };
+        var nonPreTransportCost = BenchmarkCostEstimator.EstimateRun(nonPreTransportFailedTelemetry, card);
+        Assert.False(nonPreTransportCost.IsComplete);
+        Assert.False(nonPreTransportCost.Cases[0].IsComplete);
+        Assert.Contains("missing_attempt_usage", nonPreTransportCost.Cases[0].MissingComponents);
+
+        // Confirmed pre-transport rejections (input_limit_exceeded, request_limit_exceeded, request_budget_exhausted, invalid_input)
+        // genuinely sent zero provider calls and report complete $0.00 cost.
+        string[] preTransportCodes =
+        [
+            "input_limit_exceeded",
+            "request_limit_exceeded",
+            "request_budget_exhausted",
+            "invalid_input",
+            "input_limit_exceeded"
+        ];
+        var preTransportCases = uninstrumentedTelemetry.Cases
+            .Select((c, idx) => c with
+            {
+                Status = BenchmarkCaseExecutionStatus.Failed,
+                FailureClassifications = [BenchmarkFailureClassification.Validation],
+                V2ResultCodes = [BenchmarkV2ResultCode.ProviderFailure],
+                Diagnostics = [BenchmarkDiagnosticFactory.ForProviderCode(preTransportCodes[idx])]
+            })
+            .ToArray();
+        var preTransportTelemetry = uninstrumentedTelemetry with { Cases = preTransportCases };
+        var preTransportCost = BenchmarkCostEstimator.EstimateRun(preTransportTelemetry, card);
+        Assert.True(preTransportCost.IsComplete);
+        Assert.Equal(0m, preTransportCost.ExactEstimatedUsd);
+        Assert.Equal(0m, preTransportCost.RoundedEstimatedUsd);
+        Assert.Empty(preTransportCost.MissingComponents);
+    }
+
+    [Fact]
+    public void MultiRunAndPerCaseParityChecksDetectBoundsProviderIdentityAndSingleCasePromptOrSchemaDrift()
+    {
+        var clock = new FakeBenchmarkClock(new DateTimeOffset(2026, 11, 28, 20, 30, 0, TimeSpan.Zero));
+        var extractionIds = SyntheticExtractionBenchmarkV2.Cases.Select(c => c.Id).ToArray();
+        var allPass = extractionIds.Select(id => (id, true)).ToArray();
+
+        var lunaR1 = BuildExtractionTelemetry(BenchmarkProviderSelection.Default, 1, allPass);
+        var lunaR2 = BuildExtractionTelemetry(BenchmarkProviderSelection.Default, 2, allPass);
+        var haikuR1 = BuildExtractionTelemetry(BenchmarkProviderSelection.AnthropicHaiku55, 1, allPass);
+        var haikuR2 = BuildExtractionTelemetry(BenchmarkProviderSelection.AnthropicHaiku55, 2, allPass);
+
+        // Drift in execution bounds on repeat 2 of leftRuns must fail closed.
+        var lunaR2DifferentBounds = lunaR2 with
+        {
+            ProviderEnvelope = lunaR2.ProviderEnvelope with
+            {
+                ExecutionBounds = lunaR2.ProviderEnvelope.ExecutionBounds with { CallDeadlineSeconds = 10 }
+            }
+        };
+        var boundsMismatch = BenchmarkComparisonEngine.Compare(
+            [lunaR1, lunaR2DifferentBounds],
+            [haikuR1, haikuR2],
+            new BenchmarkComparisonOptions(PlannedRepeats: 2, TimeProvider: clock));
+        Assert.False(boundsMismatch.EnvelopeAndParity.IsMatchedCorpusAndScorer);
+        Assert.Contains("execution_bounds_mismatch", boundsMismatch.EnvelopeAndParity.ParityMismatches);
+
+        // Drift in provider/model identity on repeat 2 of rightRuns must fail closed.
+        var haikuR2DifferentProvider = haikuR2 with
+        {
+            ProviderEnvelope = BenchmarkFingerprintCalculator.CreateProviderEnvelope(
+                BenchmarkProviderSelection.Default,
+                LunaExperimentArm.None)
+        };
+        var identityMismatch = BenchmarkComparisonEngine.Compare(
+            [lunaR1, lunaR2],
+            [haikuR1, haikuR2DifferentProvider],
+            new BenchmarkComparisonOptions(PlannedRepeats: 2, TimeProvider: clock));
+        Assert.False(identityMismatch.EnvelopeAndParity.IsMatchedCorpusAndScorer);
+        Assert.Contains("provider_identity_mismatch", identityMismatch.EnvelopeAndParity.ParityMismatches);
+
+        // Single-case prompt hash drift on case index 2 (not case 0) must not be masked by case 0.
+        var driftedPromptHash = new string('c', 64);
+        var lunaWithCasePromptDrift = lunaR1 with
+        {
+            Cases = lunaR1.Cases
+                .Select((c, i) => i == 2 ? c with { PromptHash = driftedPromptHash } : c)
+                .ToArray()
+        };
+        var promptDriftSummary = BenchmarkRunTelemetryFactory.BuildWorkflowSummary(
+            "extraction",
+            BenchmarkFingerprintCalculator.BaselineArm,
+            BenchmarkProviderSelection.Default,
+            lunaR1.Workflows[0].DatasetVersion,
+            lunaR1.Workflows[0].RubricVersion,
+            lunaR1.Workflows[0].DatasetHash,
+            lunaR1.Workflows[0].RubricHash,
+            lunaR1.Workflows[0].ScorerHash,
+            lunaR1.Workflows[0].PromptVersion,
+            lunaR1.Workflows[0].PromptHash,
+            lunaR1.Workflows[0].Envelope,
+            lunaWithCasePromptDrift.Cases);
+        Assert.Equal(BenchmarkTelemetryVersions.UnknownValue, promptDriftSummary.PromptHash);
+
+        var promptDriftComparison = BenchmarkComparisonEngine.Compare(
+            lunaWithCasePromptDrift,
+            haikuR1,
+            new BenchmarkComparisonOptions(TimeProvider: clock));
+        Assert.False(promptDriftComparison.EnvelopeAndParity.IsMatchedCorpusAndScorer);
+        Assert.Contains("prompt_hash_mismatch", promptDriftComparison.EnvelopeAndParity.ParityMismatches);
+
+        // Single-case provider schema hash drift on case index 3 (not case 0) must fail closed.
+        var driftedSchemaHash = new string('d', 64);
+        var haikuWithCaseSchemaDrift = haikuR1 with
+        {
+            Cases = haikuR1.Cases
+                .Select((c, i) => i == 3 ? c with { ProviderSchemaHash = driftedSchemaHash } : c)
+                .ToArray()
+        };
+        var schemaDriftComparison = BenchmarkComparisonEngine.Compare(
+            lunaR1,
+            haikuWithCaseSchemaDrift,
+            new BenchmarkComparisonOptions(TimeProvider: clock));
+        Assert.False(schemaDriftComparison.EnvelopeAndParity.IsMatchedCorpusAndScorer);
+        Assert.Contains("provider_schema_hash_mismatch", schemaDriftComparison.EnvelopeAndParity.ParityMismatches);
+    }
+
+    [Fact]
+    public void BenchmarkV2ReportWriterHandlesDuplicateOutcomesAndSynchronizesTopLevelRunTotals()
+    {
+        var extractionIds = SyntheticExtractionBenchmarkV2.Cases.Select(c => c.Id).ToArray();
+        // Initial telemetry has only 4 of 5 extraction cases executed (case 4 is Missing) and case 0 is Failed.
+        var initialOutcomes = new[]
+        {
+            new BenchmarkV2CaseOutcome(extractionIds[0], "extraction", false, [BenchmarkV2ResultCode.MissingRequiredConcept], [BenchmarkV2OutcomeCategory.AdjudicationOutcome], 1, new BenchmarkTokenUsage(100, 20), "gpt-6-luna"),
+            new BenchmarkV2CaseOutcome(extractionIds[1], "extraction", true, [], [], 1, new BenchmarkTokenUsage(100, 20), "gpt-6-luna"),
+            new BenchmarkV2CaseOutcome(extractionIds[2], "extraction", true, [], [], 1, new BenchmarkTokenUsage(100, 20), "gpt-6-luna"),
+            new BenchmarkV2CaseOutcome(extractionIds[3], "extraction", true, [], [], 1, new BenchmarkTokenUsage(100, 20), "gpt-6-luna")
+        };
+        var initialTelemetry = BenchmarkRunTelemetryFactory.CreateV2(
+            initialOutcomes,
+            BenchmarkWorkflowSelection.Extraction,
+            providerSelection: BenchmarkProviderSelection.Default,
+            sourceRevision: ValidCommitSha);
+        Assert.Equal(4, initialTelemetry.ExecutedCaseCount);
+        Assert.Equal(1, initialTelemetry.MissingCaseCount);
+        Assert.Equal(BenchmarkUsageCompleteness.IncompleteMissingCases, initialTelemetry.Usage.CompletenessStatus);
+
+        // Final report includes a duplicate (Workflow, CaseId) entry for case 0 (last wins -> Passed)
+        // plus the previously missing case 4 (Passed, 2 attempts with 1 retry).
+        var reportOutcomes = new[]
+        {
+            new BenchmarkV2CaseOutcome(extractionIds[0], "extraction", false, [BenchmarkV2ResultCode.MissingRequiredConcept], [BenchmarkV2OutcomeCategory.AdjudicationOutcome], 1, new BenchmarkTokenUsage(100, 20), "gpt-6-luna"),
+            new BenchmarkV2CaseOutcome(extractionIds[0], "extraction", true, [], [], 1, new BenchmarkTokenUsage(100, 20), "gpt-6-luna"),
+            new BenchmarkV2CaseOutcome(extractionIds[1], "extraction", true, [], [], 1, new BenchmarkTokenUsage(100, 20), "gpt-6-luna"),
+            new BenchmarkV2CaseOutcome(extractionIds[2], "extraction", true, [], [], 1, new BenchmarkTokenUsage(100, 20), "gpt-6-luna"),
+            new BenchmarkV2CaseOutcome(extractionIds[3], "extraction", true, [], [], 1, new BenchmarkTokenUsage(100, 20), "gpt-6-luna"),
+            new BenchmarkV2CaseOutcome(extractionIds[4], "extraction", true, [], [], 2, new BenchmarkTokenUsage(100, 20), "gpt-6-luna")
+        };
+        var report = new BenchmarkV2Report(
+            reportOutcomes,
+            [new BenchmarkV2WorkflowResult("extraction", 5, 5)],
+            BenchmarkV2RunManifestFactory.Create(reportOutcomes),
+            LunaExperimentArm.None,
+            initialTelemetry);
+
+        using var writer = new StringWriter();
+        BenchmarkV2ReportWriter.Write(report, writer);
+        var telemetryLine = writer.ToString()
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Single(l => l.StartsWith(BenchmarkTelemetrySerializer.LinePrefix, StringComparison.Ordinal));
+
+        Assert.True(BenchmarkTelemetrySerializer.TryDeserialize(telemetryLine, out var synced));
+        Assert.NotNull(synced);
+        Assert.Equal(5, synced!.PlannedCaseCount);
+        Assert.Equal(5, synced.ExecutedCaseCount);
+        Assert.Equal(0, synced.MissingCaseCount);
+        Assert.Equal(6, synced.TotalAttempts);
+        Assert.Equal(1, synced.TotalRetries);
+        Assert.Equal(BenchmarkCaseExecutionStatus.Passed, synced.Cases[0].Status);
+        Assert.Equal(BenchmarkCaseExecutionStatus.Passed, synced.Cases[4].Status);
+        Assert.Equal(5, synced.Workflows[0].ExecutedCaseCount);
+        Assert.Equal(5, synced.Workflows[0].PassedCaseCount);
+        Assert.Equal(500, synced.Usage.InputTokens);
+        Assert.Equal(100, synced.Usage.OutputTokens);
+        Assert.Equal(BenchmarkUsageCompleteness.IncompleteMissingAttemptUsage, synced.Usage.CompletenessStatus);
+    }
+
+    [Fact]
+    public void RateCardSourceReferenceAndLongContextCacheMetadataAreConsistentAcrossValidationAndSerialization()
+    {
+        var clock = new FakeBenchmarkClock(new DateTimeOffset(2026, 11, 28, 21, 30, 0, TimeSpan.Zero));
+        var validCard = new BenchmarkRateCard(
+            ProviderIdentifier: "anthropic",
+            ModelIdentifier: "claude-haiku-5-5",
+            EffectiveDate: new DateOnly(2026, 11, 28),
+            SourceKind: BenchmarkRateSourceKind.OwnerSupplied,
+            InputUsdPerMillionTokens: 1.00m,
+            OutputUsdPerMillionTokens: 5.00m,
+            SourceReference: "owner-supplied-2026-11-28",
+            CachedInputUsdPerMillionTokens: 0.10m,
+            CacheCreationInputUsdPerMillionTokens: 1.25m,
+            StandardTierMaxInputTokens: 200_000,
+            LongContextInputUsdPerMillionTokens: 2.00m,
+            LongContextOutputUsdPerMillionTokens: 10.00m,
+            LongContextCachedInputUsdPerMillionTokens: 0.20m,
+            LongContextCacheCreationInputUsdPerMillionTokens: 2.50m);
+        validCard.Validate();
+
+        // Arbitrary or malformed SourceReference values rejected at rate-card validation boundary.
+        Assert.Throws<ArgumentException>(() => (validCard with { SourceReference = "arbitrary-unallowlisted-ref" }).Validate());
+        Assert.Throws<ArgumentException>(() => (validCard with { SourceReference = "openai-pricing-2026-99-99" }).Validate());
+
+        var extractionIds = SyntheticExtractionBenchmarkV2.Cases.Select(c => c.Id).ToArray();
+        var lunaRun = BuildExtractionTelemetry(BenchmarkProviderSelection.Default, 1, extractionIds.Select(id => (id, true)).ToArray());
+        var haikuRun = BuildExtractionTelemetry(BenchmarkProviderSelection.AnthropicHaiku55, 1, extractionIds.Select(id => (id, true)).ToArray());
+
+        var comparison = BenchmarkComparisonEngine.Compare(
+            [lunaRun],
+            [haikuRun],
+            new BenchmarkComparisonOptions(
+                RateCards: [validCard],
+                TimeProvider: clock));
+
+        Assert.NotNull(comparison.EstimatedCosts);
+        Assert.Equal("owner-supplied-2026-11-28", comparison.EstimatedCosts!.Right.RateMetadata!.SourceReference);
+        Assert.Equal(0.20m, comparison.EstimatedCosts.Right.RateMetadata.LongContextCachedInputUsdPerMillionTokens);
+        Assert.Equal(2.50m, comparison.EstimatedCosts.Right.RateMetadata.LongContextCacheCreationInputUsdPerMillionTokens);
+
+        using var writer = new StringWriter();
+        BenchmarkComparisonReportWriter.Write(comparison, writer);
+        var costLine = writer.ToString()
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Single(l => l.StartsWith(BenchmarkComparisonReportWriter.EstimatedCostLinePrefix, StringComparison.Ordinal));
+        var costJson = costLine[BenchmarkComparisonReportWriter.EstimatedCostLinePrefix.Length..];
+        using var doc = JsonDocument.Parse(costJson);
+        var rightMeta = doc.RootElement.GetProperty("right").GetProperty("rateMetadata");
+        Assert.Equal("owner-supplied-2026-11-28", rightMeta.GetProperty("sourceReference").GetString());
+        Assert.Equal(0.20m, rightMeta.GetProperty("longContextCachedInputUsdPerMillionTokens").GetDecimal());
+        Assert.Equal(2.50m, rightMeta.GetProperty("longContextCacheCreationInputUsdPerMillionTokens").GetDecimal());
+    }
+
+    [Fact]
+    public void CasesWithCompleteRepeatsAndComparisonSanitizerHardenPartialRepeatsIntervalsAndStrippedCounts()
+    {
+        var clock = new FakeBenchmarkClock(new DateTimeOffset(2026, 11, 28, 22, 30, 0, TimeSpan.Zero));
+        var extractionIds = SyntheticExtractionBenchmarkV2.Cases.Select(c => c.Id).ToArray();
+
+        var lunaR1 = BuildExtractionTelemetry(BenchmarkProviderSelection.Default, 1, extractionIds.Select(id => (id, true)).ToArray());
+        var lunaR2 = BuildExtractionTelemetry(BenchmarkProviderSelection.Default, 2, extractionIds.Select(id => (id, true)).ToArray());
+        var haikuR1 = BuildExtractionTelemetry(BenchmarkProviderSelection.AnthropicHaiku55, 1, extractionIds.Select(id => (id, false)).ToArray());
+        // Repeat 2 omits extractionIds[4], so only 4 cases have all repeats complete while 5 cases have >=1 complete repeat.
+        var haikuR2Partial = BuildExtractionTelemetry(
+            BenchmarkProviderSelection.AnthropicHaiku55,
+            2,
+            extractionIds.Take(4).Select(id => (id, false)).ToArray());
+
+        var comparison = BenchmarkComparisonEngine.Compare(
+            [lunaR1, lunaR2],
+            [haikuR1, haikuR2Partial],
+            new BenchmarkComparisonOptions(PlannedRepeats: 2, TimeProvider: clock));
+
+        var stats = Assert.Single(Assert.Single(comparison.Arms).Workflows).Statistics;
+        Assert.Equal(5, stats.PlannedCases);
+        Assert.Equal(2, stats.PlannedRepeats);
+        Assert.Equal(4, stats.CasesWithCompleteRepeats);
+        Assert.Equal(1.0, stats.CaseWeightedMeanDifference);
+
+        // Poison PerRepeatIntervals, CaseClusterBootstrap95, and StrippedConstraints before Sanitize.
+        var poisoned = comparison with
+        {
+            EnvelopeAndParity = comparison.EnvelopeAndParity with
+            {
+                WorkflowSchemaDifferences =
+                [
+                    comparison.EnvelopeAndParity.WorkflowSchemaDifferences[0] with
+                    {
+                        RightStrippedConstraintCount = 999,
+                        RightStrippedConstraints =
+                        [
+                            .. comparison.EnvelopeAndParity.WorkflowSchemaDifferences[0].RightStrippedConstraints,
+                            new AnthropicStrippedConstraint("unsafe-path!", "maxItems", "bad")
+                        ]
+                    }
+                ]
+            },
+            Arms =
+            [
+                comparison.Arms[0] with
+                {
+                    Workflows =
+                    [
+                        comparison.Arms[0].Workflows[0] with
+                        {
+                            Statistics = stats with
+                            {
+                                PerRepeatIntervals =
+                                [
+                                    stats.PerRepeatIntervals[0] with
+                                    {
+                                        PointDifference = double.NaN,
+                                        ConservativeLower95 = double.NegativeInfinity,
+                                        ConservativeUpper95 = 2.5,
+                                        WorstCaseMissingConservativeLower95 = double.PositiveInfinity
+                                    }
+                                ],
+                                CaseClusterBootstrap95 = stats.CaseClusterBootstrap95! with
+                                {
+                                    Lower95 = double.NaN,
+                                    Upper95 = double.PositiveInfinity
+                                }
+                            }
+                        }
+                    ]
+                }
+            ]
+        };
+
+        var sanitized = BenchmarkComparisonReportWriter.Sanitize(poisoned);
+        var safeStats = sanitized.Arms[0].Workflows[0].Statistics;
+        Assert.Null(safeStats.PerRepeatIntervals[0].PointDifference);
+        Assert.Null(safeStats.PerRepeatIntervals[0].ConservativeLower95);
+        Assert.Null(safeStats.PerRepeatIntervals[0].ConservativeUpper95);
+        Assert.Equal(-1.0, safeStats.PerRepeatIntervals[0].WorstCaseMissingConservativeLower95);
+        Assert.Equal(-1.0, safeStats.CaseClusterBootstrap95!.Lower95);
+        Assert.Equal(1.0, safeStats.CaseClusterBootstrap95.Upper95);
+
+        var safeSchemaDiff = Assert.Single(sanitized.EnvelopeAndParity.WorkflowSchemaDifferences);
+        Assert.Equal(safeSchemaDiff.RightStrippedConstraints.Count, safeSchemaDiff.RightStrippedConstraintCount);
+        Assert.Equal(14, safeSchemaDiff.RightStrippedConstraintCount);
+    }
+
     private static async Task<BenchmarkV2Report> ExecuteFakeV2ArmAsync(
         BenchmarkProviderSelection provider,
         LunaExperimentArm arm,

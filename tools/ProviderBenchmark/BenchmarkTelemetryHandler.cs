@@ -1785,14 +1785,25 @@ public static class BenchmarkRunTelemetryFactory
             .ToArray();
         var attemptLatency = ComputeLatencyDistribution(attemptSamples, totalAttempts);
 
-        var observedPromptHash = executedCases
+        var distinctPromptHashes = executedCases
             .Select(c => c.PromptHash)
-            .FirstOrDefault(BenchmarkFingerprintCalculator.IsSafeSha256Hex)
-            ?? expectedPromptHash;
-        var observedSchemaHash = executedCases
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var observedPromptHash = executedCases.Length == 0
+            ? expectedPromptHash
+            : distinctPromptHashes.Length == 1 && BenchmarkFingerprintCalculator.IsSafeSha256Hex(distinctPromptHashes[0])
+                ? distinctPromptHashes[0]
+                : BenchmarkTelemetryVersions.UnknownValue;
+
+        var distinctSchemaHashes = executedCases
             .Select(c => c.ProviderSchemaHash)
-            .FirstOrDefault(BenchmarkFingerprintCalculator.IsSafeSha256Hex)
-            ?? envelope.ProviderSchemaHash;
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var observedSchemaHash = executedCases.Length == 0
+            ? envelope.ProviderSchemaHash
+            : distinctSchemaHashes.Length == 1 && BenchmarkFingerprintCalculator.IsSafeSha256Hex(distinctSchemaHashes[0])
+                ? distinctSchemaHashes[0]
+                : BenchmarkTelemetryVersions.UnknownValue;
 
         var aggregateContextHash = BenchmarkFingerprintCalculator.ComputeAggregateContextHash(
             cases.Select(c => (c.CaseId, c.ContextHash)));
@@ -2062,7 +2073,7 @@ public static class BenchmarkRunTelemetryFactory
         return list;
     }
 
-    private static IReadOnlyList<BenchmarkAttemptTelemetry> BuildFallbackAttemptsFromV2Outcome(
+    internal static IReadOnlyList<BenchmarkAttemptTelemetry> BuildFallbackAttemptsFromV2Outcome(
         BenchmarkV2CaseOutcome outcome,
         BenchmarkProviderSelection provider)
     {

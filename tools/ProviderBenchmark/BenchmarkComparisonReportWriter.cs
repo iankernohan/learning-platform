@@ -590,15 +590,6 @@ public static class BenchmarkComparisonReportWriter
     public const string ComparisonLinePrefix = "comparison_v1=";
     public const string EstimatedCostLinePrefix = "estimated_cost_v1=";
 
-    private static readonly HashSet<string> AllowedRateSourceReferences = new(StringComparer.Ordinal)
-    {
-        "official-pricing",
-        "openai-pricing",
-        "anthropic-pricing",
-        "owner-supplied",
-        "owner-rate-card"
-    };
-
     public static void Write(BenchmarkComparisonReport report, TextWriter writer)
     {
         ArgumentNullException.ThrowIfNull(report);
@@ -645,6 +636,7 @@ public static class BenchmarkComparisonReportWriter
         "missing_provider_runs",
         "no_shared_arms",
         "benchmark_version_mismatch",
+        "provider_identity_mismatch",
         "execution_bounds_mismatch",
         "missing_workflow_extraction",
         "missing_workflow_retrieval",
@@ -653,6 +645,7 @@ public static class BenchmarkComparisonReportWriter
         "rubric_hash_mismatch",
         "scorer_hash_mismatch",
         "canonical_schema_hash_mismatch",
+        "provider_schema_hash_mismatch",
         "prompt_hash_mismatch",
         "context_hash_mismatch"
     };
@@ -798,7 +791,21 @@ public static class BenchmarkComparisonReportWriter
                                 ? cm.CaseId
                                 : BenchmarkTelemetryVersions.UnknownValue,
                             MeanPassDifference = SafeSignedMetric(cm.MeanPassDifference)
-                        }).ToArray()
+                        }).ToArray(),
+                        PerRepeatIntervals = (wf.Statistics.PerRepeatIntervals ?? []).Select(r => r with
+                        {
+                            PointDifference = SafeSignedMetric(r.PointDifference),
+                            ConservativeLower95 = SafeSignedMetric(r.ConservativeLower95),
+                            ConservativeUpper95 = SafeSignedMetric(r.ConservativeUpper95),
+                            WorstCaseMissingConservativeLower95 = SafeSignedMetric(r.WorstCaseMissingConservativeLower95) ?? -1.0
+                        }).ToArray(),
+                        CaseClusterBootstrap95 = wf.Statistics.CaseClusterBootstrap95 is { } boot
+                            ? boot with
+                            {
+                                Lower95 = SafeSignedMetric(boot.Lower95) ?? -1.0,
+                                Upper95 = SafeSignedMetric(boot.Upper95) ?? 1.0
+                            }
+                            : null
                     },
                     PairedCases = (wf.PairedCases ?? []).Select(pc => pc with
                     {
@@ -880,33 +887,41 @@ public static class BenchmarkComparisonReportWriter
             .ToArray();
 
         var safeSchemaDiffs = (parity.WorkflowSchemaDifferences ?? [])
-            .Select(sd => sd with
+            .Select(sd =>
             {
-                Workflow = BenchmarkTelemetrySerializer.SafeWorkflow(sd.Workflow),
-                SchemaName = sd.SchemaName is "knowledge_extraction_v1" or "retrieval_generation_v1" or "answer_evaluation_v3"
-                    ? sd.SchemaName
-                    : BenchmarkTelemetryVersions.UnknownValue,
-                SchemaVersion = sd.SchemaVersion is "1.0" or "1.2" or "1.4"
-                    ? sd.SchemaVersion
-                    : BenchmarkTelemetryVersions.UnknownValue,
-                CanonicalSchemaHash = BenchmarkTelemetrySerializer.SafeHash(sd.CanonicalSchemaHash),
-                LeftSchemaEnvelopeMode = AllowedSettingValues.Contains(sd.LeftSchemaEnvelopeMode)
-                    ? sd.LeftSchemaEnvelopeMode
-                    : BenchmarkTelemetryVersions.UnknownValue,
-                RightSchemaEnvelopeMode = AllowedSettingValues.Contains(sd.RightSchemaEnvelopeMode)
-                    ? sd.RightSchemaEnvelopeMode
-                    : BenchmarkTelemetryVersions.UnknownValue,
-                LeftProviderSchemaHash = BenchmarkTelemetrySerializer.SafeHash(sd.LeftProviderSchemaHash),
-                RightProviderSchemaHash = BenchmarkTelemetrySerializer.SafeHash(sd.RightProviderSchemaHash),
-                LeftStrippedConstraints = (sd.LeftStrippedConstraints ?? [])
+                var leftStripped = (sd.LeftStrippedConstraints ?? [])
                     .Where(BenchmarkFingerprintCalculator.IsSafeStrippedConstraint)
-                    .ToArray(),
-                RightStrippedConstraints = (sd.RightStrippedConstraints ?? [])
+                    .ToArray();
+                var rightStripped = (sd.RightStrippedConstraints ?? [])
                     .Where(BenchmarkFingerprintCalculator.IsSafeStrippedConstraint)
-                    .ToArray(),
-                AuthoritativeLocalValidator = BenchmarkTelemetrySerializer.AllowedValidatorNames.Contains(sd.AuthoritativeLocalValidator)
-                    ? sd.AuthoritativeLocalValidator
-                    : BenchmarkTelemetryVersions.UnknownValue
+                    .ToArray();
+
+                return sd with
+                {
+                    Workflow = BenchmarkTelemetrySerializer.SafeWorkflow(sd.Workflow),
+                    SchemaName = sd.SchemaName is "knowledge_extraction_v1" or "retrieval_generation_v1" or "answer_evaluation_v3"
+                        ? sd.SchemaName
+                        : BenchmarkTelemetryVersions.UnknownValue,
+                    SchemaVersion = sd.SchemaVersion is "1.0" or "1.2" or "1.4"
+                        ? sd.SchemaVersion
+                        : BenchmarkTelemetryVersions.UnknownValue,
+                    CanonicalSchemaHash = BenchmarkTelemetrySerializer.SafeHash(sd.CanonicalSchemaHash),
+                    LeftSchemaEnvelopeMode = AllowedSettingValues.Contains(sd.LeftSchemaEnvelopeMode)
+                        ? sd.LeftSchemaEnvelopeMode
+                        : BenchmarkTelemetryVersions.UnknownValue,
+                    RightSchemaEnvelopeMode = AllowedSettingValues.Contains(sd.RightSchemaEnvelopeMode)
+                        ? sd.RightSchemaEnvelopeMode
+                        : BenchmarkTelemetryVersions.UnknownValue,
+                    LeftProviderSchemaHash = BenchmarkTelemetrySerializer.SafeHash(sd.LeftProviderSchemaHash),
+                    RightProviderSchemaHash = BenchmarkTelemetrySerializer.SafeHash(sd.RightProviderSchemaHash),
+                    LeftStrippedConstraintCount = leftStripped.Length,
+                    RightStrippedConstraintCount = rightStripped.Length,
+                    LeftStrippedConstraints = leftStripped,
+                    RightStrippedConstraints = rightStripped,
+                    AuthoritativeLocalValidator = BenchmarkTelemetrySerializer.AllowedValidatorNames.Contains(sd.AuthoritativeLocalValidator)
+                        ? sd.AuthoritativeLocalValidator
+                        : BenchmarkTelemetryVersions.UnknownValue
+                };
             }).ToArray();
 
         var safeMissingMeta = (parity.MissingOrUnknownMetadata ?? [])
@@ -1101,42 +1116,9 @@ public static class BenchmarkComparisonReportWriter
             ProviderIdentifier = resolved.ProviderIdentifier,
             ModelIdentifier = resolved.ModelIdentifier,
             EffectiveDate = safeDate,
-            SourceReference = IsAllowedRateSourceReference(metadata.SourceReference)
+            SourceReference = BenchmarkCostEstimator.IsSafeSourceReference(metadata.SourceReference)
                 ? metadata.SourceReference
                 : null
         };
-    }
-
-    private static bool IsAllowedRateSourceReference(string? value)
-    {
-        if (string.IsNullOrEmpty(value) || value.Length > 48)
-        {
-            return false;
-        }
-
-        if (AllowedRateSourceReferences.Contains(value))
-        {
-            return true;
-        }
-
-        foreach (var prefix in AllowedRateSourceReferences)
-        {
-            var datedPrefix = prefix + "-";
-            if (value.StartsWith(datedPrefix, StringComparison.Ordinal))
-            {
-                var datePart = value[datedPrefix.Length..];
-                if (DateOnly.TryParseExact(
-                        datePart,
-                        "yyyy-MM-dd",
-                        CultureInfo.InvariantCulture,
-                        DateTimeStyles.None,
-                        out _))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 }
