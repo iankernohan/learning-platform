@@ -163,6 +163,66 @@ public sealed class AnthropicBenchmarkProviderTests
         });
         Assert.Throws<InvalidOperationException>(() =>
             AnthropicBenchmarkSchemaAdapter.Adapt(schemaWithoutAdditionalPropertiesFalse));
+
+        // Unknown / unlisted keywords fail closed.
+        var schemaWithUnknownKeyword = JsonSerializer.SerializeToElement(new
+        {
+            type = "object",
+            additionalProperties = false,
+            properties = new
+            {
+                items = new { type = "array", prefixItems = new[] { new { type = "string" } } }
+            },
+            required = new[] { "items" }
+        });
+        Assert.Throws<InvalidOperationException>(() =>
+            AnthropicBenchmarkSchemaAdapter.Adapt(schemaWithUnknownKeyword));
+
+        // Complex enum values fail closed.
+        var schemaWithComplexEnum = JsonSerializer.SerializeToElement(new
+        {
+            type = "object",
+            additionalProperties = false,
+            properties = new
+            {
+                choice = new { @enum = new object[] { new { a = 1 } } }
+            },
+            required = new[] { "choice" }
+        });
+        Assert.Throws<InvalidOperationException>(() =>
+            AnthropicBenchmarkSchemaAdapter.Adapt(schemaWithComplexEnum));
+
+        // Object in union type array without additionalProperties: false fails closed.
+        var schemaWithObjectUnion = JsonSerializer.SerializeToElement(new
+        {
+            type = new[] { "object", "null" }
+        });
+        Assert.Throws<InvalidOperationException>(() =>
+            AnthropicBenchmarkSchemaAdapter.Adapt(schemaWithObjectUnion));
+
+        // $defs / definitions are recursively adapted and validated.
+        var schemaWithDefs = JsonSerializer.SerializeToElement(new
+        {
+            @defs = new
+            {
+                node = new
+                {
+                    type = "object",
+                    additionalProperties = false,
+                    properties = new { score = new { type = "number", minimum = 0, maximum = 1 } },
+                    required = new[] { "score" }
+                }
+            },
+            type = "object",
+            additionalProperties = false,
+            properties = new { entry = new { @ref = "#/$defs/node" } },
+            required = new[] { "entry" }
+        });
+        var defsRaw = schemaWithDefs.GetRawText().Replace("\"defs\"", "\"$defs\"").Replace("\"ref\"", "\"$ref\"");
+        var adaptedDefs = AnthropicBenchmarkSchemaAdapter.Adapt(JsonDocument.Parse(defsRaw).RootElement);
+        Assert.Equal(2, adaptedDefs.StrippedConstraints.Count);
+        Assert.False(adaptedDefs.Schema.GetProperty("$defs").GetProperty("node").GetProperty("properties")
+            .GetProperty("score").TryGetProperty("minimum", out _));
     }
 
     [Fact]
@@ -354,6 +414,26 @@ public sealed class AnthropicBenchmarkProviderTests
             emptyGen.GenerateAsync(request, CancellationToken.None));
         Assert.Equal("response_schema_invalid", emptyEx.Code);
 
+        var oversizedItemsHandler = new FakeHandler((body, _) =>
+        {
+            using var doc = JsonDocument.Parse(body);
+            var projection = doc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+            using var projDoc = JsonDocument.Parse(projection);
+            var alias = projDoc.RootElement.GetProperty("concepts")[0].GetProperty("alias").GetString()!;
+            var tooManyItems = Enumerable.Range(0, 51)
+                .Select(_ => new { exerciseType = "Recall", conceptAliases = new[] { alias }, relationshipAlias = (string?)null })
+                .ToArray();
+            return Task.FromResult(JsonResponse(AnthropicSuccessEnvelope(
+                JsonSerializer.Serialize(new { version = RetrievalItemGenerationVersions.Current, items = tooManyItems }))));
+        });
+        using var oversizedItemsClient = new HttpClient(oversizedItemsHandler);
+        var oversizedItemsGen = new AnthropicRetrievalItemGenerator(oversizedItemsClient, TestApiKey, Options());
+        var oversizedItemsEx = await Assert.ThrowsAsync<RetrievalItemProviderException>(() =>
+            oversizedItemsGen.GenerateAsync(request, CancellationToken.None));
+        Assert.Equal("response_schema_invalid", oversizedItemsEx.Code);
+        Assert.Equal(BenchmarkModels.ClaudeHaiku55, oversizedItemsGen.LastModelSnapshot);
+        Assert.Equal(170, oversizedItemsGen.LastUsage!.InputTokens);
+
         // Empty conceptAliases rejected by RetrievalItemGenerationValidator.
         var emptyAliasesHandler = new FakeHandler((_, _) =>
             Task.FromResult(JsonResponse(AnthropicSuccessEnvelope(
@@ -426,12 +506,16 @@ public sealed class AnthropicBenchmarkProviderTests
     }
 
     [Theory]
-    [InlineData("""{"type":"message","stop_reason":"max_tokens","content":[{"type":"text","text":"{}"}]}""", "provider_incomplete")]
-    [InlineData("""{"type":"message","stop_reason":"end_turn","content":[{"type":"thinking","thinking":"..."}]}""", "response_schema_invalid")]
-    [InlineData("""{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":"{"}]}""", "response_schema_invalid")]
-    [InlineData("""{"type":"message","stop_reason":"end_turn","content":[{"type":"tool_use","id":"1","name":"x","input":{}}]}""", "response_schema_invalid")]
-    [InlineData("not json", "response_schema_invalid")]
-    public async Task RejectsIncompleteAndMalformedAnthropicResponses(string body, string expectedCode)
+    [InlineData("""{"type":"message","model":"claude-haiku-5-5","stop_reason":"max_tokens","content":[{"type":"text","text":"{}"}],"usage":{"input_tokens":120,"output_tokens":2048}}""", "provider_incomplete", true)]
+    [InlineData("""{"type":"message","stop_reason":"end_turn","content":[{"type":"thinking","thinking":"..."}]}""", "response_schema_invalid", false)]
+    [InlineData("""{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":"{"}]}""", "response_schema_invalid", false)]
+    [InlineData("""{"type":"message","stop_reason":"end_turn","content":[{"type":"tool_use","id":"1","name":"x","input":{}}]}""", "response_schema_invalid", false)]
+    [InlineData("[]", "response_schema_invalid", false)]
+    [InlineData("null", "response_schema_invalid", false)]
+    [InlineData("\"text\"", "response_schema_invalid", false)]
+    [InlineData("123", "response_schema_invalid", false)]
+    [InlineData("not json", "response_schema_invalid", false)]
+    public async Task RejectsIncompleteAndMalformedAnthropicResponses(string body, string expectedCode, bool expectUsage)
     {
         var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(body)));
         using var client = new HttpClient(handler);
@@ -441,6 +525,12 @@ public sealed class AnthropicBenchmarkProviderTests
             processor.ExtractAsync(new KnowledgeExtractionRequest(Guid.NewGuid(), SourceText, null, null), CancellationToken.None));
 
         Assert.Equal(expectedCode, ex.Code);
+        if (expectUsage)
+        {
+            Assert.Equal(BenchmarkModels.ClaudeHaiku55, processor.LastModelSnapshot);
+            Assert.Equal(120, processor.LastUsage!.InputTokens);
+            Assert.Equal(2048, processor.LastUsage.OutputTokens);
+        }
     }
 
     [Fact]
@@ -454,7 +544,8 @@ public sealed class AnthropicBenchmarkProviderTests
             model = BenchmarkModels.ClaudeHaiku55,
             stop_reason = "refusal",
             stop_details = new { type = "refusal", category = "general_harms", explanation = refusalText },
-            content = new[] { new { type = "text", text = refusalText } }
+            content = new[] { new { type = "text", text = refusalText } },
+            usage = new { input_tokens = 88, output_tokens = 12 }
         }))));
         using var refusalClient = new HttpClient(refusalHandler);
         var refusalProcessor = new AnthropicKnowledgeProcessor(refusalClient, TestApiKey, Options());
@@ -462,6 +553,9 @@ public sealed class AnthropicBenchmarkProviderTests
         var refusalEx = await Assert.ThrowsAsync<KnowledgeProviderException>(() =>
             refusalProcessor.ExtractAsync(new KnowledgeExtractionRequest(Guid.NewGuid(), SourceText, null, null), CancellationToken.None));
         Assert.Equal("provider_refusal", refusalEx.Code);
+        Assert.Equal(BenchmarkModels.ClaudeHaiku55, refusalProcessor.LastModelSnapshot);
+        Assert.Equal(88, refusalProcessor.LastUsage!.InputTokens);
+        Assert.Equal(12, refusalProcessor.LastUsage.OutputTokens);
         Assert.DoesNotContain(refusalText, refusalEx.ToString());
         Assert.DoesNotContain(TestApiKey, refusalEx.ToString());
 

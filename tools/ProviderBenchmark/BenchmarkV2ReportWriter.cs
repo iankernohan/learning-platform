@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PersonalLearning.Application.Ai;
-using PersonalLearning.Infrastructure.Knowledge;
 
 namespace ProviderBenchmark;
 

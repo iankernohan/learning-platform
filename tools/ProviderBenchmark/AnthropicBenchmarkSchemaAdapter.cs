@@ -30,27 +30,15 @@ public static class AnthropicBenchmarkSchemaAdapter
         "maxItems"
     };
 
-    private static readonly HashSet<string> UnsupportedSchemaKeywords = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> SupportedBasicTypes = new(StringComparer.Ordinal)
     {
-        "oneOf",
-        "not",
-        "patternProperties",
-        "dependencies",
-        "dependentSchemas",
-        "dependentRequired",
-        "if",
-        "then",
-        "else",
-        "contains",
-        "minContains",
-        "maxContains",
-        "uniqueItems",
-        "unevaluatedProperties",
-        "propertyNames",
-        "minProperties",
-        "maxProperties",
-        "contentEncoding",
-        "contentMediaType"
+        "object",
+        "array",
+        "string",
+        "integer",
+        "number",
+        "boolean",
+        "null"
     };
 
     private static readonly HashSet<string> SupportedStringFormats = new(StringComparer.Ordinal)
@@ -116,7 +104,7 @@ public static class AnthropicBenchmarkSchemaAdapter
         var hasType = false;
         var hasProperties = false;
         var hasAnyOf = false;
-        string? explicitType = null;
+        var requiresAdditionalPropertiesFalse = false;
         var requiredNames = new HashSet<string>(StringComparer.Ordinal);
         JsonElement? propertiesElement = null;
         var hasAdditionalPropertiesFalse = false;
@@ -149,47 +137,86 @@ public static class AnthropicBenchmarkSchemaAdapter
                 continue;
             }
 
-            if (UnsupportedSchemaKeywords.Contains(name))
-            {
-                throw new InvalidOperationException(
-                    $"Anthropic structured-output schema does not support keyword '{name}' at '{childPath}'.");
-            }
-
             switch (name)
             {
                 case "$ref":
                     if (value.ValueKind != JsonValueKind.String ||
                         value.GetString() is not { } reference ||
-                        reference.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                        reference.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                        (!reference.StartsWith("#/", StringComparison.Ordinal) &&
+                         !string.Equals(reference, "#", StringComparison.Ordinal)))
                     {
                         throw new InvalidOperationException(
-                            $"Anthropic structured-output schema does not support external or invalid $ref at '{childPath}'.");
+                            $"Anthropic structured-output schema only supports local $ref pointers at '{childPath}'.");
                     }
 
                     result[name] = reference;
+                    break;
+
+                case "$defs":
+                case "definitions":
+                    if (value.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new InvalidOperationException($"Schema {name} at '{childPath}' must be an object.");
+                    }
+
+                    var adaptedDefinitions = new JsonObject();
+                    foreach (var definition in value.EnumerateObject())
+                    {
+                        adaptedDefinitions[definition.Name] = AdaptSchemaObject(
+                            definition.Value,
+                            $"{childPath}.{definition.Name}",
+                            stripped,
+                            ref optionalParameterCount,
+                            ref unionParameterCount);
+                    }
+
+                    result[name] = adaptedDefinitions;
                     break;
 
                 case "type":
                     hasType = true;
                     if (value.ValueKind == JsonValueKind.String)
                     {
-                        explicitType = value.GetString();
+                        var explicitType = value.GetString();
+                        if (explicitType is null || !SupportedBasicTypes.Contains(explicitType))
+                        {
+                            throw new InvalidOperationException($"Unsupported type '{explicitType}' at '{childPath}'.");
+                        }
+
+                        if (string.Equals(explicitType, "object", StringComparison.Ordinal))
+                        {
+                            requiresAdditionalPropertiesFalse = true;
+                        }
+
                         result[name] = explicitType;
                     }
                     else if (value.ValueKind == JsonValueKind.Array)
                     {
                         unionParameterCount++;
                         var types = new JsonArray();
+                        var seenTypes = new HashSet<string>(StringComparer.Ordinal);
                         foreach (var item in value.EnumerateArray())
                         {
-                            if (item.ValueKind != JsonValueKind.String)
+                            if (item.ValueKind != JsonValueKind.String ||
+                                item.GetString() is not { } typeName ||
+                                !SupportedBasicTypes.Contains(typeName) ||
+                                !seenTypes.Add(typeName))
                             {
                                 throw new InvalidOperationException(
                                     $"Invalid type array element at '{childPath}'.");
                             }
 
-                            types.Add(item.GetString());
+                            if (string.Equals(typeName, "object", StringComparison.Ordinal))
+                            {
+                                requiresAdditionalPropertiesFalse = true;
+                            }
+
+                            types.Add(typeName);
+                        }
+
+                        if (types.Count == 0)
+                        {
+                            throw new InvalidOperationException($"Type array at '{childPath}' cannot be empty.");
                         }
 
                         result[name] = types;
@@ -199,6 +226,42 @@ public static class AnthropicBenchmarkSchemaAdapter
                         throw new InvalidOperationException($"Unsupported type value at '{childPath}'.");
                     }
 
+                    break;
+
+                case "enum":
+                    if (value.ValueKind != JsonValueKind.Array)
+                    {
+                        throw new InvalidOperationException($"Schema enum at '{childPath}' must be an array.");
+                    }
+
+                    var enumArray = new JsonArray();
+                    foreach (var item in value.EnumerateArray())
+                    {
+                        if (!IsPrimitiveJsonValue(item.ValueKind))
+                        {
+                            throw new InvalidOperationException(
+                                $"Anthropic structured-output schema does not support complex types in enum at '{childPath}'.");
+                        }
+
+                        enumArray.Add(JsonNode.Parse(item.GetRawText()));
+                    }
+
+                    if (enumArray.Count == 0)
+                    {
+                        throw new InvalidOperationException($"Schema enum at '{childPath}' cannot be empty.");
+                    }
+
+                    result[name] = enumArray;
+                    break;
+
+                case "const":
+                    if (!IsPrimitiveJsonValue(value.ValueKind))
+                    {
+                        throw new InvalidOperationException(
+                            $"Anthropic structured-output schema does not support complex types in const at '{childPath}'.");
+                    }
+
+                    result[name] = JsonNode.Parse(value.GetRawText());
                     break;
 
                 case "format":
@@ -211,6 +274,21 @@ public static class AnthropicBenchmarkSchemaAdapter
                     }
 
                     result[name] = format;
+                    break;
+
+                case "pattern":
+                case "title":
+                case "description":
+                    if (value.ValueKind != JsonValueKind.String)
+                    {
+                        throw new InvalidOperationException($"Schema {name} at '{childPath}' must be a string.");
+                    }
+
+                    result[name] = value.GetString();
+                    break;
+
+                case "default":
+                    result[name] = JsonNode.Parse(value.GetRawText());
                     break;
 
                 case "additionalProperties":
@@ -231,6 +309,7 @@ public static class AnthropicBenchmarkSchemaAdapter
                     }
 
                     hasProperties = true;
+                    requiresAdditionalPropertiesFalse = true;
                     propertiesElement = value;
                     var adaptedProperties = new JsonObject();
                     foreach (var prop in value.EnumerateObject())
@@ -255,12 +334,13 @@ public static class AnthropicBenchmarkSchemaAdapter
                     var requiredArray = new JsonArray();
                     foreach (var item in value.EnumerateArray())
                     {
-                        if (item.ValueKind != JsonValueKind.String || item.GetString() is not { } requiredName)
+                        if (item.ValueKind != JsonValueKind.String ||
+                            item.GetString() is not { } requiredName ||
+                            !requiredNames.Add(requiredName))
                         {
                             throw new InvalidOperationException($"Invalid required property name at '{childPath}'.");
                         }
 
-                        requiredNames.Add(requiredName);
                         requiredArray.Add(requiredName);
                     }
 
@@ -301,12 +381,17 @@ public static class AnthropicBenchmarkSchemaAdapter
                             ref unionParameterCount));
                     }
 
+                    if (branchArray.Count == 0)
+                    {
+                        throw new InvalidOperationException($"Schema {name} at '{childPath}' cannot be empty.");
+                    }
+
                     result[name] = branchArray;
                     break;
 
                 default:
-                    result[name] = JsonNode.Parse(value.GetRawText());
-                    break;
+                    throw new InvalidOperationException(
+                        $"Anthropic structured-output schema does not allow unsupported or unrecognized keyword '{name}' at '{childPath}'.");
             }
         }
 
@@ -316,8 +401,7 @@ public static class AnthropicBenchmarkSchemaAdapter
                 $"Anthropic structured-output schema does not allow anyOf alongside type or properties at '{path}'.");
         }
 
-        if ((string.Equals(explicitType, "object", StringComparison.Ordinal) || hasProperties) &&
-            !hasAdditionalPropertiesFalse)
+        if (requiresAdditionalPropertiesFalse && !hasAdditionalPropertiesFalse)
         {
             throw new InvalidOperationException(
                 $"Anthropic structured-output schema requires additionalProperties: false on object at '{path}'.");
@@ -336,4 +420,11 @@ public static class AnthropicBenchmarkSchemaAdapter
 
         return result;
     }
+
+    private static bool IsPrimitiveJsonValue(JsonValueKind kind) =>
+        kind is JsonValueKind.String
+            or JsonValueKind.Number
+            or JsonValueKind.True
+            or JsonValueKind.False
+            or JsonValueKind.Null;
 }

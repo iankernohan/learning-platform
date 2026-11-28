@@ -51,11 +51,9 @@ public sealed class AnthropicRetrievalItemGenerator : IRetrievalItemGenerator, I
         }
 
         string jsonText;
-        string? modelSnapshot;
-        ProviderUsage? usage;
         try
         {
-            (jsonText, modelSnapshot, usage) = await AnthropicBenchmarkTransport.SendStructuredMessageAsync(
+            jsonText = await AnthropicBenchmarkTransport.SendStructuredMessageAsync(
                 _httpClient,
                 _apiKey,
                 Model,
@@ -66,15 +64,17 @@ public sealed class AnthropicRetrievalItemGenerator : IRetrievalItemGenerator, I
                 code => new RetrievalItemProviderException(code),
                 () => Interlocked.Increment(ref _requestsStarted),
                 () => LastAttemptCount++,
+                (modelSnapshot, usage) =>
+                {
+                    LastModelSnapshot = modelSnapshot;
+                    LastUsage = usage;
+                },
                 cancellationToken);
         }
         catch (RetrievalItemProviderException exception) when (exception.Code == "request_limit_exceeded")
         {
             throw new RetrievalItemGenerationValidationException();
         }
-
-        LastModelSnapshot = modelSnapshot;
-        LastUsage = usage;
 
         try
         {

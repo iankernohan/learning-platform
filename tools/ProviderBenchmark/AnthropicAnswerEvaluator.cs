@@ -51,7 +51,7 @@ public sealed class AnthropicAnswerEvaluator : IAnswerEvaluator, IProviderCallDi
         }
 
         var userContent = AnswerEvaluationWorkflowSpec.CreateUserContent(projectedContext);
-        var (jsonText, modelSnapshot, usage) = await AnthropicBenchmarkTransport.SendStructuredMessageAsync(
+        var jsonText = await AnthropicBenchmarkTransport.SendStructuredMessageAsync(
             _httpClient,
             _apiKey,
             Model,
@@ -62,10 +62,12 @@ public sealed class AnthropicAnswerEvaluator : IAnswerEvaluator, IProviderCallDi
             code => new AnswerEvaluationProviderException(code),
             () => Interlocked.Increment(ref _requestsStarted),
             () => LastAttemptCount++,
+            (modelSnapshot, usage) =>
+            {
+                LastModelSnapshot = modelSnapshot;
+                LastUsage = usage;
+            },
             cancellationToken);
-
-        LastModelSnapshot = modelSnapshot;
-        LastUsage = usage;
 
         try
         {

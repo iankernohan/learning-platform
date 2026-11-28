@@ -13,6 +13,11 @@ internal static class AnthropicResponseMetadataReader
         {
             using var document = JsonDocument.Parse(responseBytes);
             var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return (null, null);
+            }
+
             var model = root.TryGetProperty("model", out var modelProperty) &&
                 modelProperty.ValueKind == JsonValueKind.String &&
                 BenchmarkProviderSelection.IsSafeModelIdentifier(modelProperty.GetString(), expectedModelIdentifier)

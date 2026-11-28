@@ -41,7 +41,7 @@ internal static class AnthropicBenchmarkTransport
     public static readonly Uri MessagesEndpoint = new("https://api.anthropic.com/v1/messages");
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(200);
 
-    public static async Task<(string JsonText, string? ModelSnapshot, ProviderUsage? Usage)> SendStructuredMessageAsync<TException>(
+    public static async Task<string> SendStructuredMessageAsync<TException>(
         HttpClient httpClient,
         string apiKey,
         string modelIdentifier,
@@ -52,6 +52,7 @@ internal static class AnthropicBenchmarkTransport
         Func<string, TException> createException,
         Func<int> incrementRequestsStarted,
         Action incrementAttemptCount,
+        Action<string?, ProviderUsage?> recordMetadata,
         CancellationToken cancellationToken)
         where TException : Exception
     {
@@ -139,8 +140,8 @@ internal static class AnthropicBenchmarkTransport
                     var (modelSnapshot, usage) = AnthropicResponseMetadataReader.Read(
                         responseBytes,
                         modelIdentifier);
-                    var jsonText = ExtractStructuredJsonText(responseBytes, createException);
-                    return (jsonText, modelSnapshot, usage);
+                    recordMetadata(modelSnapshot, usage);
+                    return ExtractStructuredJsonText(responseBytes, createException);
                 }
             }
         }
@@ -208,6 +209,11 @@ internal static class AnthropicBenchmarkTransport
         {
             using var document = JsonDocument.Parse(responseBytes);
             var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw createException("response_schema_invalid");
+            }
+
             if (root.TryGetProperty("type", out var rootType) &&
                 (rootType.ValueKind != JsonValueKind.String || rootType.GetString() != "message"))
             {
