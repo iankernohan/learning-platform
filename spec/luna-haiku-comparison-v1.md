@@ -20,12 +20,12 @@ and holdout v1 normalization merged in
 [PR #97](https://github.com/iankernohan/learning-platform/pull/97).
 Execution remains blocked on separate owner approval for any paid synthetic
 calls, provider and data handling, credentials, the numerical decisions and
-schedule below, and the remaining downstream Haiku/comparison work
-([#93](https://github.com/iankernohan/learning-platform/issues/93),
-[#94](https://github.com/iankernohan/learning-platform/issues/94),
-[#95](https://github.com/iankernohan/learning-platform/issues/95)). The
-current runner supports OpenAI only; a Haiku adapter and matched orchestration
-are future work, not implied by this document.
+schedule below, and the remaining downstream comparison/execution work
+([#94](https://github.com/iankernohan/learning-platform/issues/94),
+[#95](https://github.com/iankernohan/learning-platform/issues/95)).
+Fake-only benchmark provider selection for [#93](https://github.com/iankernohan/learning-platform/issues/93)
+adds `--provider anthropic` (`claude-haiku-5-5`) alongside the default OpenAI
+`gpt-6-luna` runner without authorizing live calls or matched orchestration.
 
 ## Evidence and frozen material
 
@@ -200,6 +200,18 @@ workflow comparison**, not a strict identical-schema decoding comparison. This
 decision unblocks fake-only adapter work only; it does not authorize live
 calls, credentials, real-user content, provider activation, deployment, or any
 change to the failed v1 release gate.
+
+**Verified Anthropic API and Option A envelope record (checked 2026-11-28 against official `platform.claude.com` documentation):**
+
+- **Model identifier:** `claude-haiku-5-5` (pinned dateless snapshot ID; no separate date suffix or alias; 1M context window, 128K max output tokens).
+- **Endpoint, API version, and authentication:** `POST https://api.anthropic.com/v1/messages`, `anthropic-version: 2026-10-21`, `Content-Type: application/json`, and `Authorization: Bearer <key>` sourced from the protected `ANTHROPIC_API_KEY` environment variable.
+- **Request format and provider defaults:** `model`, `max_tokens: 2048`, top-level `system` string, `messages: [{ role: "user", content }]`, and `output_config: { format: { type: "json_schema", schema } }` (`output_format` is deprecated; `temperature`, `top_p`, and `top_k` were removed in API version `2026-10-21` and return HTTP 400 if sent). Omitting `thinking` and `output_config.effort` uses Haiku 5.5 provider defaults (adaptive thinking on with `medium` default effort), where thinking tokens count toward `max_tokens: 2048` and responses may include `thinking` or `redacted_thinking` content blocks ahead of the `text` JSON block. Responses with `stop_reason: "refusal"` return HTTP 200 without schema conformance and fail closed as `provider_refusal`; any `stop_reason` other than `"end_turn"` (such as `"max_tokens"`) fails closed as `provider_incomplete`.
+- **Official structured-output JSON Schema subset:** Supports `object`, `array`, `string`, `integer`, `number`, `boolean`, `null`, union `type` arrays such as `["string", "null"]` (up to 16 union parameters), `enum`, `const`, `required`, `additionalProperties: false` (required on all objects), `minItems` of `0` or `1`, and up to 24 optional parameters. Rejects numerical bounds (`minimum`, `maximum`, `multipleOf`), string bounds (`minLength`, `maxLength`), array bounds beyond `minItems` `0` or `1` (`maxItems`, `minItems > 1`), `oneOf`, `not`, external `$ref`, and `additionalProperties` other than `false`.
+- **Exact Option A workflow schema differences (`AnthropicBenchmarkSchemaAdapter`):**
+  - `knowledge_extraction_v1` (14 stripped bound keywords): strips `concepts.maxItems` (`100`), `relationships.maxItems` (`200`), `maxLength` on `concepts` (`id`, `name`, `definition`, `explanation`, `evidence`) and `relationships` (`fromConceptId`, `toConceptId`, `evidence`), and `minimum`/`maximum` (`0`/`1`) on `concepts.confidence` and `relationships.confidence`. Preserves `concepts.minItems: 1`, `explanation` union `["string", "null"]`, all property names, enums, `required`, and `additionalProperties: false`.
+  - `retrieval_generation_v1` (4 stripped bound keywords): strips `items.maxItems` (`50`), `conceptAliases.maxItems` (`5`), `conceptAliases.items.maxLength` (`36`), and `relationshipAlias.maxLength` (`34`). Preserves `items.minItems: 1`, `conceptAliases.minItems: 1`, `relationshipAlias` union `["string", "null"]`, all property names, enums, `required`, and `additionalProperties: false`.
+  - `answer_evaluation_v3` (15 stripped bound keywords): strips `maxItems` (`5`) on `omissions`, `misconceptions`, and `evidenceUsed`; `maxLength` on `omissions` (`description`, `evidence`, `learnerAnswerQuote`), `misconceptions` (`description`, `evidence`, `learnerAnswerQuote`), `evidenceUsed.items`, `feedback`, and `followUpEvidence`; `misconceptions.items.learnerAnswerQuote.minLength` (`1`); and `confidence` `minimum`/`maximum` (`0`/`1`). Preserves `evidenceUsed.minItems: 1`, `omissions.items.learnerAnswerQuote` and `followUpEvidence` unions `["string", "null"]`, all property names, enums, `required`, and `additionalProperties: false`.
+- **Authoritative local validation:** `KnowledgeExtractionValidator`, `RetrievalItemGenerationValidator` (plus `RetrievalGenerationWorkflowSpec.ParseContract`), and `AnswerEvaluationValidator` remain unchanged and reject any out-of-bounds values (`confidence` outside `[0, 1]`, oversized strings/arrays, empty required arrays/quotes) that Anthropic's provider-side schema envelope does not enforce. Matched Luna–Haiku runs remain **provider-plus-envelope workflow comparisons**.
 
 `baseline` adds nothing. `luna-instructions-v1` appends one newline followed
 by the relevant text below to the baseline system text.

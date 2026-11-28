@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PersonalLearning.Application.Ai;
-using PersonalLearning.Infrastructure.Knowledge;
 
 namespace ProviderBenchmark;
 
@@ -71,10 +70,7 @@ public static class BenchmarkV2ReportWriter
         workflow is "extraction" or "retrieval" or "evaluation" ? workflow : "unknown";
 
     private static string? SafeModel(string? value) =>
-        value is { Length: > 0 and <= 100 } &&
-        value.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-') &&
-        (value == OpenAiKnowledgeProcessor.Model ||
-         value.StartsWith(OpenAiKnowledgeProcessor.Model + "-", StringComparison.Ordinal))
+        BenchmarkProviderSelection.IsSafeModelIdentifier(value)
             ? value
             : null;
 

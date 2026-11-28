@@ -35,26 +35,37 @@ public sealed class LunaContextExperimentHandler(
     {
         var bytes = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
         var payload = JsonNode.Parse(bytes)!.AsObject();
-        var input = payload["input"]!.AsArray();
-        var system = input[0]!.AsObject();
-        var user = input[1]!.AsObject();
         if (arm is not (LunaExperimentArm.InstructionsOnly or LunaExperimentArm.InstructionsAndReducedContext))
         {
             throw new ArgumentOutOfRangeException(nameof(arm));
         }
 
-        system["content"] = system["content"]!.GetValue<string>() + "\n" + Instructions(workflow);
-        if (arm == LunaExperimentArm.InstructionsAndReducedContext && workflow == "retrieval")
+        if (payload.TryGetPropertyValue("input", out var inputNode) && inputNode is JsonArray input)
         {
-            // Concept evidence is a source quotation; the approved definition,
-            // explanation, application evidence, and relationship evidence remain.
-            var context = JsonNode.Parse(user["content"]!.GetValue<string>())!.AsObject();
-            foreach (var concept in context["concepts"]!.AsArray())
+            var system = input[0]!.AsObject();
+            var user = input[1]!.AsObject();
+            system["content"] = system["content"]!.GetValue<string>() + "\n" + Instructions(workflow);
+            if (arm == LunaExperimentArm.InstructionsAndReducedContext && workflow == "retrieval")
             {
-                concept!.AsObject().Remove("evidence");
+                user["content"] = StripConceptEvidence(user["content"]!.GetValue<string>());
             }
-
-            user["content"] = context.ToJsonString();
+        }
+        else if (payload.TryGetPropertyValue("system", out var systemNode) &&
+                 systemNode is JsonValue &&
+                 payload.TryGetPropertyValue("messages", out var messagesNode) &&
+                 messagesNode is JsonArray messages &&
+                 messages.Count >= 1)
+        {
+            var user = messages[0]!.AsObject();
+            payload["system"] = systemNode.GetValue<string>() + "\n" + Instructions(workflow);
+            if (arm == LunaExperimentArm.InstructionsAndReducedContext && workflow == "retrieval")
+            {
+                user["content"] = StripConceptEvidence(user["content"]!.GetValue<string>());
+            }
+        }
+        else
+        {
+            throw new InvalidOperationException("Unsupported provider request payload for experiment arm.");
         }
 
         var enriched = JsonSerializer.SerializeToUtf8Bytes(payload);
@@ -67,6 +78,19 @@ public sealed class LunaContextExperimentHandler(
         request.Content = new ByteArrayContent(enriched);
         request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         return await base.SendAsync(request, cancellationToken);
+    }
+
+    private static string StripConceptEvidence(string userContent)
+    {
+        // Concept evidence is a source quotation; the approved definition,
+        // explanation, application evidence, and relationship evidence remain.
+        var context = JsonNode.Parse(userContent)!.AsObject();
+        foreach (var concept in context["concepts"]!.AsArray())
+        {
+            concept!.AsObject().Remove("evidence");
+        }
+
+        return context.ToJsonString();
     }
 
     private static string Instructions(string workflow) => workflow switch

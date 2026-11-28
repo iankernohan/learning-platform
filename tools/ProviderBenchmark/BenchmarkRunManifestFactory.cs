@@ -23,14 +23,15 @@ public static class BenchmarkRunManifestFactory
 
     public static BenchmarkRunManifest Create(BenchmarkReport report)
     {
+        var provider = report.Provider ?? BenchmarkProviderSelection.Default;
         var workflows = new[]
         {
             CreateWorkflow(report, "extraction", OpenAiKnowledgeProcessor.PromptVersion,
-                KnowledgeExtractionVersions.Current, OpenAiKnowledgeProcessor.Model),
+                KnowledgeExtractionVersions.Current, provider.ProviderIdentifier, provider.ModelIdentifier),
             CreateWorkflow(report, "retrieval", OpenAiRetrievalItemGenerator.PromptVersion,
-                RetrievalItemGenerationVersions.Current, OpenAiRetrievalItemGenerator.Model),
+                RetrievalItemGenerationVersions.Current, provider.ProviderIdentifier, provider.ModelIdentifier),
             CreateWorkflow(report, "evaluation", OpenAiAnswerEvaluator.PromptVersion,
-                AnswerEvaluationValidator.CurrentContractVersion, OpenAiAnswerEvaluator.Model)
+                AnswerEvaluationValidator.CurrentContractVersion, provider.ProviderIdentifier, provider.ModelIdentifier)
         };
         var outcomes = report.Cases;
         var settings = new BenchmarkRunSettings(
@@ -61,12 +62,13 @@ public static class BenchmarkRunManifestFactory
         string workflow,
         string promptVersion,
         string schemaVersion,
+        string providerIdentifier,
         string modelIdentifier)
     {
         var outcomes = report.Cases.Where(outcome => outcome.Workflow == workflow).ToArray();
         var summary = report.Workflows.FirstOrDefault(result => result.Workflow == workflow);
         var snapshots = outcomes.Select(outcome => outcome.ModelSnapshot)
-            .Where(value => IsSafeModelIdentifier(value, modelIdentifier))
+            .Where(value => BenchmarkProviderSelection.IsSafeModelIdentifier(value, modelIdentifier))
             .Select(value => value!)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
@@ -82,7 +84,7 @@ public static class BenchmarkRunManifestFactory
                 SumReturned(usages.Select(value => value.OutputTokens)));
         return new BenchmarkWorkflowManifest(
             workflow,
-            "openai",
+            providerIdentifier,
             promptVersion,
             schemaVersion,
             modelIdentifier,
@@ -174,12 +176,4 @@ public static class BenchmarkRunManifestFactory
         var returned = values.Where(value => value.HasValue).Select(value => value!.Value).ToArray();
         return returned.Length == 0 ? null : returned.Sum();
     }
-
-    private static bool IsSafeModelIdentifier(string? value, string expectedModelIdentifier) =>
-        !string.IsNullOrEmpty(value) &&
-        value.Length <= 100 &&
-        value.All(character =>
-            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-') &&
-        (string.Equals(value, expectedModelIdentifier, StringComparison.Ordinal) ||
-         value.StartsWith(expectedModelIdentifier + "-", StringComparison.Ordinal));
 }
