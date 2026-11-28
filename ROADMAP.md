@@ -7,8 +7,8 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-11-28, `main` (commit `91e990b`, CI run
-[46166647672](https://github.com/iankernohan/learning-platform/actions/runs/46166647672)
+As of 2026-11-28, `main` (commit `b6b92b4`, CI run
+[46168684795](https://github.com/iankernohan/learning-platform/actions/runs/46168684795)
 passed both `backend` and `frontend`) contains the .NET modular monolith, React
 frontend, PostgreSQL migrations, and CI. Authentication, source capture,
 source-linked knowledge review and retrieval generation, retrieval-item
@@ -72,22 +72,28 @@ with line-ending-normalized validator/scorer hashing; pending owner review
 before any live use). PR #100 (`0946e04`, CI run
 [45509064235](https://github.com/iankernohan/learning-platform/actions/runs/45509064235)
 passed) added Antigravity custom agent definitions and skills discovery.
+PR #102 (`b6b92b4`, CI run
+[46168684795](https://github.com/iankernohan/learning-platform/actions/runs/46168684795)
+passed) reconciled roadmap and benchmark docs after PR #86 merged.
 
-Two implementation gaps currently govern Milestone 10 progress:
+Current Milestone 10 implementation queue:
 
 - **v2 scorer fingerprint portability (#101, `factory:ready`):** While PR #86
   normalized v1 scorer hashing (`BenchmarkRunManifestFactory`) and PR #97
   normalized holdout v1 (`SyntheticProviderBenchmarkHoldoutV1`),
   `BenchmarkV2RunManifestFactory.ScorerMaterial` still hashes raw embedded
   stream bytes. Normalizing CRLF/lone-CR to LF in `BenchmarkV2RunManifestFactory`
-  is an unblocked fake-only prerequisite for cross-platform v2 reproducibility.
-- **Haiku structured-output schema blocker (#93 / draft PR #99):** Draft PR #99
-  reported no code changes because Anthropic's structured-output JSON Schema
-  subset does not support numerical/string/array bounds (`minimum`/`maximum`,
-  `minLength`/`maxLength`, `minItems`/`maxItems`) used in the OpenAI workflow
-  schemas. Owner direction is required before relaxing provider-boundary schema
-  enforcement for Haiku (relying on the authoritative local validators) or
-  adjusting the comparison plan. Issues #94 and #95 remain blocked downstream.
+  is the active ready fake-only prerequisite for cross-platform v2 reproducibility.
+- **Benchmark-only Haiku provider selection (#93, unblocked via Option A):**
+  On 2026-11-28, the owner approved **Option A** to resolve the Anthropic
+  structured-output JSON Schema subset blocker (empty blocker draft PR #99 was
+  closed): derive the Anthropic benchmark schema envelope by stripping only
+  Anthropic-unsupported bound keywords (`minimum`/`maximum`,
+  `minLength`/`maxLength`, `maxItems`, and any unsupported `minItems`) while
+  preserving all properties, types, enums, `required`, `additionalProperties: false`,
+  and unchanged authoritative local validators, and classify matched runs as a
+  provider-plus-envelope workflow comparison. #93 is now unblocked and queued
+  next behind #101; #94 and #95 remain sequenced after #93.
 
 The full learning lifecycle is **not yet available with the default
 configuration**: all three model-backed workflows remain unavailable and
@@ -104,10 +110,10 @@ presentation are implemented and verified in merged PRs #55, #56, and #59.
 GitHub milestones 1–9 are closed after verifying their implementation outcomes
 and passing CI. Milestone 10 remains open: #66 remains open because the
 immutable v1 release gate failed, #67 remains blocked on benchmark and
-operational verification, #101 is ready for fake-only v2 scorer normalization,
-and #93/#94/#95 are blocked pending owner direction on draft PR #99 and
-subsequent prerequisites. Deployment remains unstarted and requires separate
-owner approval.
+operational verification, #101 holds `factory:ready` for fake-only v2 scorer
+normalization, #93 is unblocked under Option A as the next task after #101, and
+#94/#95 remain sequenced downstream. Deployment remains unstarted and requires
+separate owner approval.
 
 ## Delivery sequence
 
@@ -126,7 +132,7 @@ capabilities or planned work outside those milestones.
 | 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged (#31, #36). Gated answer-evaluation adapter merged in #45; live use remains approval-gated. | Implemented; GitHub milestone closed |
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation with allowlisted components/actions and ordinary React fallback merged in #59. | Implemented; GitHub milestone closed |
-| 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1 runner, v2 scorers/runner, v1 scorer portability (#86), Luna three-arm v2 screen (#88–#90), frozen Luna–Haiku comparison protocol (#91/#96), and synthetic holdout v1 (#92/#97) merged. v1 release gate remains failed (#66); v2 scorer portability (#101) is ready; Haiku selection (#93/PR #99) awaits owner direction; #94, #95, and activation (#67) remain blocked. | In progress; #101 ready, owner direction needed on #93/PR #99 |
+| 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1 runner, v2 scorers/runner, v1 scorer portability (#86), Luna three-arm v2 screen (#88–#90), frozen Luna–Haiku comparison protocol (#91/#96), and synthetic holdout v1 (#92/#97) merged. v1 release gate remains failed (#66); v2 scorer portability (#101) is `factory:ready`; Haiku selection (#93) is unblocked via Option A (PR #99 closed) and queued next; #94, #95, and activation (#67) remain downstream/blocked. | In progress; #101 ready, #93 unblocked next |
 | Deployment & Operations | Hosting, secrets, migration release procedure, and operational verification. | Not started; separate owner approval required |
 
 ## Next work and dependencies
@@ -136,17 +142,16 @@ capabilities or planned work outside those milestones.
    `BenchmarkV2RunManifestFactory.ScorerMaterial` (matching v1 from PR #86 and
    holdout v1 from PR #97), preserving the pinned LF v2 scorer hashes and
    removing the remaining cross-platform fingerprint portability blocker.
-2. **Owner decision on Haiku structured-output schema constraints (#93 / draft PR #99):**
-   Anthropic's structured-output JSON Schema subset rejects numerical/string/array
-   bounds used in the OpenAI workflow schemas. Owner direction is required on
-   whether to strip unsupported provider-boundary constraints for Haiku (relying
-   on local application validators and recording the envelope difference as a
-   workflow comparison), align both benchmark envelopes to the shared subset, or
-   reconsider the Haiku comparison. Draft PR #99 contains `Fixes #93` with no
-   code changes and should not be merged as written.
+2. **Benchmark-only Haiku provider selection (#93 — unblocked under Option A, next after #101):**
+   Fake-only task to add selectable Haiku support in `tools/ProviderBenchmark`
+   using the owner-approved Option A schema-envelope adaptation (strip only
+   Anthropic-unsupported bound keywords at the Anthropic provider boundary, keep
+   OpenAI schemas and local application validators unchanged, document/test
+   exact envelope differences, and classify matched runs as provider-plus-envelope
+   workflow comparisons). Draft PR #99 was closed.
 3. **Matched benchmark telemetry and comparison reporting (#94):** Fake-only
-   task; blocked until #93 is unblocked, implemented, and merged (coordinates
-   with #101).
+   task; sequenced after #93 merges (coordinates with #101) and records the
+   Option A provider-envelope differences explicitly.
 4. **Matched Luna–Haiku synthetic comparison (#95):** Blocked until #101 (or an
    owner-accepted reproducibility limitation), #93, and #94 are merged and
    verified, and until separate explicit owner authorization, pre-registered

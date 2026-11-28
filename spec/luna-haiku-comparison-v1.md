@@ -170,6 +170,29 @@ Freeze and compare the schema contents, not merely their names; any necessary
 provider-specific schema adaptation must preserve the contract and be
 documented and tested rather than assumed equivalent.
 
+**Owner decision (2026-11-28 — Option A, Anthropic schema-envelope adaptation):**
+Anthropic's structured-output JSON Schema subset does not support numerical,
+string-length, or array-length constraint keywords (`minimum`, `maximum`,
+`minLength`, `maxLength`, `maxItems`, and any unsupported `minItems`) used in
+the OpenAI workflow schemas above. To unblock fake-only benchmark provider
+selection in [#93](https://github.com/iankernohan/learning-platform/issues/93),
+the owner approved deriving the Anthropic benchmark schema envelope
+deterministically from the canonical workflow schemas by stripping only
+Anthropic-unsupported bound keywords (and applying documented nullable syntax
+if required by Anthropic's official API), while preserving every property name,
+structural shape, data type, nullability, enum set, `required` list, and
+`additionalProperties: false`. The OpenAI schemas, prompts, projections,
+scorers, and authoritative local application validators
+(`KnowledgeExtractionValidator`, `RetrievalItemGenerationValidator`,
+`AnswerEvaluationValidator`) remain completely unchanged and continue enforcing
+all bounds locally. Because provider-boundary bound enforcement differs between
+OpenAI and Anthropic, matched Luna–Haiku runs must record the exact envelope
+differences and be classified and interpreted as a **provider-plus-envelope
+workflow comparison**, not a strict identical-schema decoding comparison. This
+decision unblocks fake-only adapter work only; it does not authorize live
+calls, credentials, real-user content, provider activation, deployment, or any
+change to the failed v1 release gate.
+
 `baseline` adds nothing. `luna-instructions-v1` appends one newline followed
 by the relevant text below to the baseline system text.
 `luna-minimal-context-v1` appends the **same** text in all workflows and,
