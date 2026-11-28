@@ -17,6 +17,7 @@ public static class ProviderBenchmarkCommand
         "--benchmark-version",
         "--experiment",
         "--workflow",
+        "--source-revision",
         "--independent-authorization",
         "--disclosure-verified",
         "--data-transmission-approved",
@@ -68,9 +69,15 @@ public static class ProviderBenchmarkCommand
         }
 
         var experiment = ParseExperiment(options.GetValueOrDefault("--experiment"));
-        using var knowledgeClient = CreateProviderClient("extraction", experiment);
-        using var retrievalClient = CreateProviderClient("retrieval", experiment);
-        using var evaluationClient = CreateProviderClient("evaluation", experiment);
+        var sourceRevision = options.GetValueOrDefault("--source-revision");
+        var telemetryCollector = new BenchmarkTelemetryCollector(
+            TimeProvider.System,
+            providerSelection,
+            experiment,
+            sourceRevision);
+        using var knowledgeClient = telemetryCollector.CreateHttpClient("extraction", new HttpClientHandler());
+        using var retrievalClient = telemetryCollector.CreateHttpClient("retrieval", new HttpClientHandler());
+        using var evaluationClient = telemetryCollector.CreateHttpClient("evaluation", new HttpClientHandler());
 
         var (knowledgeProcessor, retrievalItemGenerator, answerEvaluator) = CreateProviders(
             providerSelection,
@@ -84,7 +91,10 @@ public static class ProviderBenchmarkCommand
             retrievalItemGenerator,
             answerEvaluator,
             experiment,
-            providerSelection);
+            providerSelection,
+            telemetryCollector,
+            TimeProvider.System,
+            sourceRevision);
 
         if (options.GetValueOrDefault("--benchmark-version", "v1") == "v2")
         {
@@ -173,14 +183,6 @@ public static class ProviderBenchmarkCommand
             new OpenAiAnswerEvaluator(evaluationClient, apiKey, openAiEvaluationOptions));
     }
 
-    private static HttpClient CreateProviderClient(string workflow, LunaExperimentArm experiment) =>
-        new(experiment != LunaExperimentArm.None
-            ? new LunaContextExperimentHandler(workflow, experiment, new HttpClientHandler())
-            : new HttpClientHandler(), disposeHandler: true)
-        {
-            Timeout = Timeout.InfiniteTimeSpan
-        };
-
     private static bool TryParse(
         string[] args,
         out Dictionary<string, string> options,
@@ -211,6 +213,13 @@ public static class ProviderBenchmarkCommand
                 out var providerError))
         {
             error = providerError;
+            return false;
+        }
+
+        if (options.TryGetValue("--source-revision", out var sourceRevision) &&
+            !BenchmarkFingerprintCalculator.IsSafeGitRevision(sourceRevision))
+        {
+            error = "Invalid --source-revision value. Expected a 7-64 character hexadecimal Git commit SHA.";
             return false;
         }
 

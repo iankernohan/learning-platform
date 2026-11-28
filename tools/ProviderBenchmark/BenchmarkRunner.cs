@@ -14,31 +14,48 @@ public sealed class BenchmarkRunner(
     IRetrievalItemGenerator retrievalItemGenerator,
     IAnswerEvaluator answerEvaluator,
     LunaExperimentArm lunaExperiment = LunaExperimentArm.None,
-    BenchmarkProviderSelection? providerSelection = null)
+    BenchmarkProviderSelection? providerSelection = null,
+    BenchmarkTelemetryCollector? telemetryCollector = null,
+    TimeProvider? timeProvider = null,
+    string? sourceRevision = null)
 {
     public async Task<BenchmarkReport> RunAsync(CancellationToken cancellationToken)
     {
+        var effectiveProvider = providerSelection ??
+            telemetryCollector?.ProviderSelection ??
+            BenchmarkProviderSelection.Default;
+        var collector = telemetryCollector ?? new BenchmarkTelemetryCollector(
+            timeProvider,
+            effectiveProvider,
+            LunaExperimentArm.None,
+            sourceRevision);
+
+        collector.BeginRun();
+        var caseOrder = 0;
         var outcomes = new List<BenchmarkCaseOutcome>(BenchmarkScoring.LogicalCallCount);
 
         foreach (var testCase in SyntheticBenchmarkCases.Extraction)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            using var scope = collector.BeginCase("extraction", testCase.Id, ++caseOrder, cancellationToken);
+            BenchmarkCaseOutcome outcome;
+            string? providerCode = null;
             try
             {
                 var output = await knowledgeProcessor.ExtractAsync(testCase.Request, cancellationToken);
-                outcomes.Add(AttachProviderMetadata(
+                outcome = AttachProviderMetadata(
                     BenchmarkScoring.ScoreExtraction(testCase, output),
-                    knowledgeProcessor));
+                    knowledgeProcessor);
             }
             catch (KnowledgeExtractionValidationException)
             {
-                outcomes.Add(Failed(
+                outcome = Failed(
                     testCase.Id,
                     "extraction",
                     BenchmarkFailure.ApplicationValidationFailure,
                     BenchmarkDiagnosticFactory.ForOutcome(new BenchmarkCaseOutcome(
                         testCase.Id, "extraction", false, [BenchmarkFailure.ApplicationValidationFailure])),
-                    knowledgeProcessor));
+                    knowledgeProcessor);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -46,43 +63,59 @@ public sealed class BenchmarkRunner(
             }
             catch (KnowledgeProviderException exception)
             {
-                outcomes.Add(Failed(
+                providerCode = exception.Code;
+                outcome = Failed(
                     testCase.Id,
                     "extraction",
                     BenchmarkFailure.ProviderFailure,
                     [BenchmarkDiagnosticFactory.ForProviderCode(exception.Code)],
-                    knowledgeProcessor));
+                    knowledgeProcessor);
             }
             catch
             {
-                outcomes.Add(Failed(
+                providerCode = "provider_failure";
+                outcome = Failed(
                     testCase.Id,
                     "extraction",
                     BenchmarkFailure.ProviderFailure,
                     [BenchmarkDiagnosticFactory.ForProviderCode(null)],
-                    knowledgeProcessor));
+                    knowledgeProcessor);
             }
+
+            var diagnostics = outcome.Diagnostics ?? BenchmarkDiagnosticFactory.ForOutcome(outcome);
+            collector.CompleteCase(
+                scope,
+                outcome.Passed,
+                BenchmarkRunTelemetryFactory.ClassifyV1CaseFailures(outcome.Passed, outcome.Failures, diagnostics),
+                [],
+                diagnostics,
+                providerCode,
+                knowledgeProcessor);
+            outcomes.Add(outcome);
         }
 
         foreach (var testCase in SyntheticBenchmarkCases.Retrieval)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            using var scope = collector.BeginCase("retrieval", testCase.Id, ++caseOrder, cancellationToken);
+            BenchmarkCaseOutcome outcome;
+            string? providerCode = null;
             try
             {
                 var output = await retrievalItemGenerator.GenerateAsync(testCase.Request, cancellationToken);
-                outcomes.Add(AttachProviderMetadata(
+                outcome = AttachProviderMetadata(
                     BenchmarkScoring.ScoreRetrieval(testCase, output),
-                    retrievalItemGenerator));
+                    retrievalItemGenerator);
             }
             catch (RetrievalItemGenerationValidationException)
             {
-                outcomes.Add(Failed(
+                outcome = Failed(
                     testCase.Id,
                     "retrieval",
                     BenchmarkFailure.ApplicationValidationFailure,
                     [BenchmarkDiagnosticFactory.ForOutcome(new BenchmarkCaseOutcome(
                         testCase.Id, "retrieval", false, [BenchmarkFailure.ApplicationValidationFailure]))[0]],
-                    retrievalItemGenerator));
+                    retrievalItemGenerator);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -90,42 +123,58 @@ public sealed class BenchmarkRunner(
             }
             catch (RetrievalItemProviderException exception)
             {
-                outcomes.Add(Failed(
+                providerCode = exception.Code;
+                outcome = Failed(
                     testCase.Id,
                     "retrieval",
                     BenchmarkFailure.ProviderFailure,
                     [BenchmarkDiagnosticFactory.ForProviderCode(exception.Code)],
-                    retrievalItemGenerator));
+                    retrievalItemGenerator);
             }
             catch
             {
-                outcomes.Add(Failed(
+                providerCode = "provider_failure";
+                outcome = Failed(
                     testCase.Id,
                     "retrieval",
                     BenchmarkFailure.ProviderFailure,
                     [BenchmarkDiagnosticFactory.ForProviderCode(null)],
-                    retrievalItemGenerator));
+                    retrievalItemGenerator);
             }
+
+            var diagnostics = outcome.Diagnostics ?? BenchmarkDiagnosticFactory.ForOutcome(outcome);
+            collector.CompleteCase(
+                scope,
+                outcome.Passed,
+                BenchmarkRunTelemetryFactory.ClassifyV1CaseFailures(outcome.Passed, outcome.Failures, diagnostics),
+                [],
+                diagnostics,
+                providerCode,
+                retrievalItemGenerator);
+            outcomes.Add(outcome);
         }
 
         foreach (var testCase in SyntheticBenchmarkCases.Evaluation)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            using var scope = collector.BeginCase("evaluation", testCase.Id, ++caseOrder, cancellationToken);
+            BenchmarkCaseOutcome outcome;
+            string? providerCode = null;
             try
             {
                 var output = await answerEvaluator.EvaluateAsync(testCase.Input, cancellationToken);
-                outcomes.Add(AttachProviderMetadata(
+                outcome = AttachProviderMetadata(
                     BenchmarkScoring.ScoreEvaluation(testCase, output),
-                    answerEvaluator));
+                    answerEvaluator);
             }
             catch (InvalidAnswerEvaluationException exception)
             {
-                outcomes.Add(Failed(
+                outcome = Failed(
                     testCase.Id,
                     "evaluation",
                     BenchmarkFailure.ApplicationValidationFailure,
                     [BenchmarkDiagnosticFactory.ForAnswerValidation(exception)],
-                    answerEvaluator));
+                    answerEvaluator);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -133,28 +182,44 @@ public sealed class BenchmarkRunner(
             }
             catch (AnswerEvaluationProviderException exception)
             {
-                outcomes.Add(Failed(
+                providerCode = exception.Code;
+                outcome = Failed(
                     testCase.Id,
                     "evaluation",
                     BenchmarkFailure.ProviderFailure,
                     [BenchmarkDiagnosticFactory.ForProviderCode(exception.Code)],
-                    answerEvaluator));
+                    answerEvaluator);
             }
             catch
             {
-                outcomes.Add(Failed(
+                providerCode = "provider_failure";
+                outcome = Failed(
                     testCase.Id,
                     "evaluation",
                     BenchmarkFailure.ProviderFailure,
                     [BenchmarkDiagnosticFactory.ForProviderCode(null)],
-                    answerEvaluator));
+                    answerEvaluator);
             }
+
+            var diagnostics = outcome.Diagnostics ?? BenchmarkDiagnosticFactory.ForOutcome(outcome);
+            collector.CompleteCase(
+                scope,
+                outcome.Passed,
+                BenchmarkRunTelemetryFactory.ClassifyV1CaseFailures(outcome.Passed, outcome.Failures, diagnostics),
+                [],
+                diagnostics,
+                providerCode,
+                answerEvaluator);
+            outcomes.Add(outcome);
         }
 
-        return BenchmarkScoring.EvaluateReleaseGate(outcomes) with
+        collector.CompleteRun();
+        var baseReport = BenchmarkScoring.EvaluateReleaseGate(outcomes) with
         {
-            Provider = providerSelection ?? BenchmarkProviderSelection.Default
+            Provider = effectiveProvider
         };
+        var telemetry = BenchmarkRunTelemetryFactory.CreateV1(baseReport, collector, sourceRevision);
+        return baseReport with { Telemetry = telemetry };
     }
 
     public async Task<BenchmarkV2Report> RunV2Async(
@@ -166,7 +231,19 @@ public sealed class BenchmarkRunner(
             throw new ArgumentOutOfRangeException(nameof(selection));
         }
 
+        var effectiveProvider = providerSelection ??
+            telemetryCollector?.ProviderSelection ??
+            BenchmarkProviderSelection.Default;
+        var collector = telemetryCollector ?? new BenchmarkTelemetryCollector(
+            timeProvider,
+            effectiveProvider,
+            lunaExperiment,
+            sourceRevision);
+
+        collector.BeginRun();
+        var caseOrder = 0;
         var outcomes = new List<BenchmarkV2CaseOutcome>();
+
         if (selection is BenchmarkWorkflowSelection.All or BenchmarkWorkflowSelection.Extraction)
         {
             for (var index = 0; index < SyntheticExtractionBenchmarkV2.Cases.Count; index++)
@@ -176,6 +253,8 @@ public sealed class BenchmarkRunner(
                 outcomes.Add(await ExecuteV2CaseAsync(
                     testCase.Id,
                     "extraction",
+                    ++caseOrder,
+                    collector,
                     token => knowledgeProcessor.ExtractAsync(
                         new KnowledgeExtractionRequest(
                             Guid.Parse($"00000000-0000-0000-0000-{3000 + index:D12}"),
@@ -202,6 +281,8 @@ public sealed class BenchmarkRunner(
                 outcomes.Add(await ExecuteV2CaseAsync(
                     testCase.Id,
                     "retrieval",
+                    ++caseOrder,
+                    collector,
                     token => retrievalItemGenerator.GenerateAsync(testCase.Request, token),
                     output => RetrievalGenerationBenchmarkV2.Score(testCase, output).ResultCodes
                         .Select(BenchmarkV2Scoring.MapRetrievalResult)
@@ -222,6 +303,8 @@ public sealed class BenchmarkRunner(
                 outcomes.Add(await ExecuteV2CaseAsync(
                     testCase.Id,
                     "evaluation",
+                    ++caseOrder,
+                    collector,
                     token => answerEvaluator.EvaluateAsync(testCase.Input, token),
                     output => AnswerEvaluationBenchmarkV2.Score(testCase, output).Failures
                         .Select(BenchmarkV2Scoring.MapEvaluationResult)
@@ -236,6 +319,7 @@ public sealed class BenchmarkRunner(
             }
         }
 
+        collector.CompleteRun();
         var workflowResults = outcomes
             .GroupBy(outcome => outcome.Workflow, StringComparer.Ordinal)
             .Select(group => new BenchmarkV2WorkflowResult(
@@ -243,22 +327,34 @@ public sealed class BenchmarkRunner(
                 group.Count(),
                 group.Count(outcome => outcome.Passed)))
             .ToArray();
+        var telemetry = BenchmarkRunTelemetryFactory.CreateV2(
+            outcomes,
+            selection,
+            collector,
+            effectiveProvider,
+            lunaExperiment,
+            sourceRevision);
+
         return new BenchmarkV2Report(
             outcomes,
             workflowResults,
             BenchmarkV2RunManifestFactory.Create(outcomes, lunaExperiment),
-            lunaExperiment);
+            lunaExperiment,
+            telemetry);
     }
 
     private static async Task<BenchmarkV2CaseOutcome> ExecuteV2CaseAsync<TOutput>(
         string caseId,
         string workflow,
+        int caseOrderIndex,
+        BenchmarkTelemetryCollector collector,
         Func<CancellationToken, Task<TOutput>> execute,
         Func<TOutput, IReadOnlyList<BenchmarkV2ResultCode>> score,
         Func<Exception, BenchmarkV2ResultCode?> validationFailure,
         object provider,
         CancellationToken cancellationToken)
     {
+        using var scope = collector.BeginCase(workflow, caseId, caseOrderIndex, cancellationToken);
         TOutput output;
         try
         {
@@ -270,22 +366,110 @@ public sealed class BenchmarkRunner(
         }
         catch (Exception exception)
         {
-            var failure = validationFailure(exception) ?? BenchmarkV2ResultCode.ProviderFailure;
-            return CreateV2Outcome(caseId, workflow, [failure], provider);
+            var mappedValidation = validationFailure(exception);
+            var failure = mappedValidation ?? BenchmarkV2ResultCode.ProviderFailure;
+            var outcome = CreateV2Outcome(caseId, workflow, [failure], provider);
+            var providerCode = ExtractProviderCode(exception);
+            var exceptionClassifications = ExtractExceptionClassifications(exception, mappedValidation, providerCode);
+            var diagnostics = ExtractExceptionDiagnostics(exception, mappedValidation, providerCode);
+
+            collector.CompleteCase(
+                scope,
+                passed: false,
+                BenchmarkRunTelemetryFactory.ClassifyV2CaseFailures(false, outcome.ResultCodes, exceptionClassifications),
+                outcome.ResultCodes,
+                diagnostics,
+                providerCode,
+                provider);
+            return outcome;
         }
 
         try
         {
-            return CreateV2Outcome(caseId, workflow, score(output), provider);
+            var scored = CreateV2Outcome(caseId, workflow, score(output), provider);
+            collector.CompleteCase(
+                scope,
+                scored.Passed,
+                BenchmarkRunTelemetryFactory.ClassifyV2CaseFailures(scored.Passed, scored.ResultCodes, null),
+                scored.ResultCodes,
+                [],
+                terminalProviderCode: null,
+                provider);
+            return scored;
         }
         catch
         {
-            return CreateV2Outcome(
+            var scoringFailed = CreateV2Outcome(
                 caseId,
                 workflow,
                 [BenchmarkV2ResultCode.ScoringFailure],
                 provider);
+            collector.CompleteCase(
+                scope,
+                passed: false,
+                [BenchmarkFailureClassification.Scorer],
+                scoringFailed.ResultCodes,
+                [BenchmarkDiagnosticFactory.ForAdjudicatedScoringConcern()],
+                terminalProviderCode: null,
+                provider);
+            return scoringFailed;
         }
+    }
+
+    private static string? ExtractProviderCode(Exception exception) => exception switch
+    {
+        KnowledgeProviderException kp => kp.Code,
+        RetrievalItemProviderException rp => rp.Code,
+        AnswerEvaluationProviderException ep => ep.Code,
+        _ => null
+    };
+
+    private static IReadOnlyList<BenchmarkFailureClassification> ExtractExceptionClassifications(
+        Exception exception,
+        BenchmarkV2ResultCode? mappedValidation,
+        string? providerCode)
+    {
+        if (exception is InvalidAnswerEvaluationException invalid)
+        {
+            return invalid.Failure == AnswerEvaluationValidationFailure.UnsupportedFactualClaim
+                ? [BenchmarkFailureClassification.Provenance]
+                : [BenchmarkFailureClassification.Validation];
+        }
+
+        if (mappedValidation.HasValue)
+        {
+            return mappedValidation.Value == BenchmarkV2ResultCode.UnsupportedFactualClaim
+                ? [BenchmarkFailureClassification.Provenance]
+                : [BenchmarkFailureClassification.Validation];
+        }
+
+        return BenchmarkRunTelemetryFactory.ClassifyFromProviderCode(providerCode);
+    }
+
+    private static IReadOnlyList<BenchmarkDiagnostic> ExtractExceptionDiagnostics(
+        Exception exception,
+        BenchmarkV2ResultCode? mappedValidation,
+        string? providerCode)
+    {
+        if (exception is InvalidAnswerEvaluationException invalid)
+        {
+            return [BenchmarkDiagnosticFactory.ForAnswerValidation(invalid)];
+        }
+
+        if (mappedValidation.HasValue)
+        {
+            return
+            [
+                new BenchmarkDiagnostic(
+                    BenchmarkDiagnosticFactory.CurrentVersion,
+                    BenchmarkDiagnosticStage.ApplicationValidation,
+                    BenchmarkDiagnosticCategory.ApplicationValidationFailure,
+                    "application_validation_failure",
+                    "contract_violation")
+            ];
+        }
+
+        return [BenchmarkDiagnosticFactory.ForProviderCode(providerCode)];
     }
 
     private static BenchmarkV2CaseOutcome CreateV2Outcome(

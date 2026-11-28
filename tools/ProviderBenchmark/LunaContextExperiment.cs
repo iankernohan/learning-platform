@@ -93,7 +93,9 @@ public sealed class LunaContextExperimentHandler(
         return context.ToJsonString();
     }
 
-    private static string Instructions(string workflow) => workflow switch
+    internal static string GetInstructions(string workflow) => Instructions(workflow);
+
+    private static string Instructions(string workflow) => (workflow switch
     {
         "extraction" => $"""
             Experiment {InstructionsVersion}. Extract a concept only when the source presents a meaningful idea that can be understood independently; omit incidental mentions, names, and phrases that add no distinct learnable idea.
@@ -114,5 +116,6 @@ public sealed class LunaContextExperimentHandler(
             Experiment {InstructionsVersion}. Do not infer misunderstanding from a short answer; assess conceptual understanding from reasoning actually demonstrated, not from answer length or from an explanation the question did not request.
             """,
         _ => throw new ArgumentOutOfRangeException(nameof(workflow))
-    };
+    }).Replace("\r\n", "\n", StringComparison.Ordinal)
+      .Replace("\r", "\n", StringComparison.Ordinal);
 }
