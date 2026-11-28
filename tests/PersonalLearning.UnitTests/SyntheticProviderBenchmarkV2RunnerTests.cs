@@ -171,6 +171,92 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
             v1Manifest.ScorerHash);
     }
 
+    [Fact]
+    public void V2ScorerFingerprintsNormalizeLfCrlfAndLoneCrAndPreservePinnedHashes()
+    {
+        var outcomes = SyntheticExtractionBenchmarkV2.Cases
+            .Select(testCase => new BenchmarkV2CaseOutcome(testCase.Id, "extraction", true, [], [], 1))
+            .Concat(RetrievalGenerationBenchmarkV2.Cases.Select(testCase =>
+                new BenchmarkV2CaseOutcome(testCase.Id, "retrieval", true, [], [], 1)))
+            .Concat(AnswerEvaluationBenchmarkV2.Cases.Select(testCase =>
+                new BenchmarkV2CaseOutcome(testCase.Id, "evaluation", true, [], [], 1)))
+            .ToArray();
+
+        var manifest = BenchmarkV2RunManifestFactory.Create(outcomes);
+        var expected = new (string Workflow, IReadOnlyList<string> Resources, string PinnedScorerHash)[]
+        {
+            ("extraction", BenchmarkV2RunManifestFactory.ExtractionScorerResources,
+                "38bbf5a312ffb44cea4074889d7e907aff0011f321364bcba93fd4668d338728"),
+            ("retrieval", BenchmarkV2RunManifestFactory.RetrievalScorerResources,
+                "d6b81faf7fed2ed86fcd1244e08c7397a454a45bd42bbc9c92e70ad564d6bd5f"),
+            ("evaluation", BenchmarkV2RunManifestFactory.EvaluationScorerResources,
+                "54a71f949395a78fdc54bd86df62c3e81f4aa7bd48e76c3647d18f3274a9468b")
+        };
+
+        Assert.Equal(expected.Length, manifest.Workflows.Count);
+        for (var index = 0; index < expected.Length; index++)
+        {
+            var (workflow, resources, pinnedHash) = expected[index];
+            Assert.Equal(workflow, manifest.Workflows[index].Workflow);
+            Assert.Equal(pinnedHash, manifest.Workflows[index].ScorerHash);
+
+            foreach (var lineEnding in new[] { "\n", "\r\n", "\r" })
+            {
+                var actualHash = BenchmarkV2RunManifestFactory.HashScorerResources(
+                    resources,
+                    resourceName =>
+                    {
+                        using var embedded = typeof(BenchmarkV2RunManifestFactory).Assembly
+                            .GetManifestResourceStream(resourceName)
+                            ?? throw new InvalidOperationException(
+                                $"Missing embedded resource {resourceName}.");
+                        using var reader = new StreamReader(embedded, Encoding.UTF8);
+                        var canonical = reader.ReadToEnd()
+                            .Replace("\r\n", "\n", StringComparison.Ordinal)
+                            .Replace("\r", "\n", StringComparison.Ordinal);
+                        var converted = lineEnding == "\n"
+                            ? canonical
+                            : canonical.Replace("\n", lineEnding, StringComparison.Ordinal);
+                        return new MemoryStream(Encoding.UTF8.GetBytes(converted));
+                    });
+
+                Assert.Equal(pinnedHash, actualHash);
+            }
+        }
+    }
+
+    [Fact]
+    public void V2ScorerMaterialNormalizesLineEndingsAcrossSyntheticStreams()
+    {
+        string[] resources = ["Resource.One.cs", "Resource.Two.cs"];
+        const string lfFirst = "public class First\n{\n    public int Value => 1;\n}\n";
+        const string lfSecond = "public class Second\n{\n    public string Name => \"v2\";\n}\n";
+
+        var lfHash = HashSynthetic(lfFirst, lfSecond);
+        var crlfHash = HashSynthetic(
+            lfFirst.Replace("\n", "\r\n", StringComparison.Ordinal),
+            lfSecond.Replace("\n", "\r\n", StringComparison.Ordinal));
+        var loneCrHash = HashSynthetic(
+            lfFirst.Replace("\n", "\r", StringComparison.Ordinal),
+            lfSecond.Replace("\n", "\r", StringComparison.Ordinal));
+        var mixedHash = HashSynthetic(
+            "public class First\r\n{\r    public int Value => 1;\n}\r\n",
+            "public class Second\r{\r\n    public string Name => \"v2\";\n}\r");
+        var changedHash = HashSynthetic(
+            lfFirst.Replace("1", "2", StringComparison.Ordinal),
+            lfSecond);
+
+        Assert.Equal(lfHash, crlfHash);
+        Assert.Equal(lfHash, loneCrHash);
+        Assert.Equal(lfHash, mixedHash);
+        Assert.NotEqual(lfHash, changedHash);
+
+        string HashSynthetic(string first, string second) =>
+            BenchmarkV2RunManifestFactory.HashScorerResources(
+                resources,
+                name => new MemoryStream(Encoding.UTF8.GetBytes(name == resources[0] ? first : second)));
+    }
+
     [Theory]
     [InlineData(LunaExperimentArm.InstructionsOnly)]
     [InlineData(LunaExperimentArm.InstructionsAndReducedContext)]

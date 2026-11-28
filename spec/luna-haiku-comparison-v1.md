@@ -9,18 +9,21 @@ change. No new live output was examined for this protocol. The 2026-11-18 and
 remains **failed**. Do not close [#66](https://github.com/iankernohan/learning-platform/issues/66)
 or [#67](https://github.com/iankernohan/learning-platform/issues/67) on this basis.
 
-Execution is blocked until v2 scorer fingerprint portability is resolved, or
-the owner explicitly accepts a documented reproducibility limitation.
-[PR #86](https://github.com/iankernohan/learning-platform/pull/86) has merged
-(`91e990b`): v1 scorer line-ending normalization, its LF/CRLF/lone-CR
-regression test, and the historical 2026-11-18 v2 screening record are now on
-`main` (and holdout v1 normalization merged in
-[PR #97](https://github.com/iankernohan/learning-platform/pull/97)). However,
-`BenchmarkV2RunManifestFactory.ScorerMaterial` still hashes raw embedded stream
-bytes without line-ending normalization; that remaining v2 portability fix is
-tracked in [#101](https://github.com/iankernohan/learning-platform/issues/101).
-The owner must separately approve any paid synthetic calls, provider and data
-handling, credentials, the numerical decisions and schedule below. The
+v2 scorer fingerprint portability is now resolved for
+[#101](https://github.com/iankernohan/learning-platform/issues/101):
+`BenchmarkV2RunManifestFactory.ScorerMaterial` normalizes `\r\n` and lone `\r`
+line endings to `\n` before UTF-8 SHA-256 hashing while preserving the pinned
+LF v2 scorer hashes and the historical PR #90 run records, matching v1 scorer
+normalization merged in
+[PR #86](https://github.com/iankernohan/learning-platform/pull/86) (`91e990b`)
+and holdout v1 normalization merged in
+[PR #97](https://github.com/iankernohan/learning-platform/pull/97).
+Execution remains blocked on separate owner approval for any paid synthetic
+calls, provider and data handling, credentials, the numerical decisions and
+schedule below, and the remaining downstream Haiku/comparison work
+([#93](https://github.com/iankernohan/learning-platform/issues/93),
+[#94](https://github.com/iankernohan/learning-platform/issues/94),
+[#95](https://github.com/iankernohan/learning-platform/issues/95)). The
 current runner supports OpenAI only; a Haiku adapter and matched orchestration
 are future work, not implied by this document.
 
@@ -113,8 +116,10 @@ using the factory's embedded-resource algorithm.
 
 `BenchmarkV2RunManifestFactory.cs` serializes selected case IDs and source,
 request, or input for datasets; rubric hashes serialize IDs and respective
-annotations/key, not provider outputs. Scorer hashes hash each named embedded
-source resource's raw bytes, then hash the ordered binary names and digests:
+annotations/key, not provider outputs. Scorer hashes normalize `\r\n` and lone
+`\r` to `\n` before UTF-8 SHA-256 hashing each named embedded source resource
+(prior to [#101](https://github.com/iankernohan/learning-platform/issues/101),
+raw stream bytes were hashed), then hash the ordered binary names and digests:
 `BenchmarkV2Scoring.cs`, the workflow fixture file, its application
 validator, and for evaluation also `AnswerEvaluationBenchmarkV2Key.cs`.
 They do **not** fingerprint prompts, adapters, experiment handler, model,
@@ -122,15 +127,18 @@ SDK, schema, execution settings, or provider behavior. The manifest's
 prompt/schema version labels are not hashes of their contents.
 
 All relevant files are LF in the audited Git tree and checkout. Recomputing
-the same scorer algorithm after converting **all** included resources to
-CRLF produces exactly the three historical scorer values. This demonstrates
-one sufficient explanation, not proof of the historical checkout's bytes.
+the historical raw-byte scorer algorithm after converting **all** included
+resources to CRLF produces exactly the three historical PR #90 scorer values.
+This demonstrates one sufficient explanation, not proof of the historical
+checkout's bytes.
 v1 scorer line-ending sensitivity was resolved in merged
 [PR #86](https://github.com/iankernohan/learning-platform/pull/86)
 (`BenchmarkRunManifestFactory` now normalizes CRLF and lone-CR to LF while
-preserving the pinned LF scorer hash below), whereas v2 scorer hashing in
-`BenchmarkV2RunManifestFactory` remains line-ending-sensitive and is tracked in
-[#101](https://github.com/iankernohan/learning-platform/issues/101). The
+preserving the pinned LF scorer hash below), and v2 scorer line-ending
+sensitivity in `BenchmarkV2RunManifestFactory` is resolved for
+[#101](https://github.com/iankernohan/learning-platform/issues/101)
+(`ScorerMaterial` now normalizes CRLF and lone-CR to LF while preserving the
+pinned LF v2 scorer hashes above and the historical PR #90 run values). The
 separate v1 manifest covers v1 cases, answer keys, `BenchmarkScoring.cs` and
 all three validators, not v2; its current LF pinned dataset/rubric/scorer
 hashes are

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.ReviewSessions;
@@ -11,6 +12,28 @@ namespace ProviderBenchmark;
 
 public static class BenchmarkV2RunManifestFactory
 {
+    internal static readonly string[] ExtractionScorerResources =
+    [
+        "ProviderBenchmark.BenchmarkV2Scoring.cs",
+        "ProviderBenchmark.SyntheticExtractionBenchmarkV2.cs",
+        "PersonalLearning.Application.Knowledge.KnowledgeExtractionValidator.cs"
+    ];
+
+    internal static readonly string[] RetrievalScorerResources =
+    [
+        "ProviderBenchmark.BenchmarkV2Scoring.cs",
+        "ProviderBenchmark.RetrievalGenerationBenchmarkV2.cs",
+        "PersonalLearning.Application.RetrievalItems.RetrievalItemGenerationValidator.cs"
+    ];
+
+    internal static readonly string[] EvaluationScorerResources =
+    [
+        "ProviderBenchmark.BenchmarkV2Scoring.cs",
+        "ProviderBenchmark.AnswerEvaluationBenchmarkV2.cs",
+        "ProviderBenchmark.AnswerEvaluationBenchmarkV2Key.cs",
+        "PersonalLearning.Application.ReviewSessions.AnswerEvaluationValidator.cs"
+    ];
+
     public static BenchmarkV2RunManifest Create(
         IReadOnlyList<BenchmarkV2CaseOutcome> outcomes,
         LunaExperimentArm lunaExperiment = LunaExperimentArm.None)
@@ -48,12 +71,7 @@ public static class BenchmarkV2RunManifestFactory
                     SyntheticExtractionBenchmarkV2.RubricVersion,
                     Hash(SerializeExtractionDataset(caseIds)),
                     Hash(SerializeExtractionRubric(caseIds)),
-                    Hash(ScorerMaterial(
-                    [
-                        "ProviderBenchmark.BenchmarkV2Scoring.cs",
-                        "ProviderBenchmark.SyntheticExtractionBenchmarkV2.cs",
-                        "PersonalLearning.Application.Knowledge.KnowledgeExtractionValidator.cs"
-                    ])),
+                    Hash(ScorerMaterial(ExtractionScorerResources)),
                     ExperimentPrompt(workflow, OpenAiKnowledgeProcessor.PromptVersion),
                     KnowledgeExtractionVersions.Current,
                     workflowOutcomes,
@@ -64,12 +82,7 @@ public static class BenchmarkV2RunManifestFactory
                     RetrievalGenerationBenchmarkV2.RubricVersion,
                     Hash(SerializeRetrievalDataset(caseIds)),
                     Hash(SerializeRetrievalRubric(caseIds)),
-                    Hash(ScorerMaterial(
-                    [
-                        "ProviderBenchmark.BenchmarkV2Scoring.cs",
-                        "ProviderBenchmark.RetrievalGenerationBenchmarkV2.cs",
-                        "PersonalLearning.Application.RetrievalItems.RetrievalItemGenerationValidator.cs"
-                    ])),
+                    Hash(ScorerMaterial(RetrievalScorerResources)),
                     ExperimentPrompt(workflow, OpenAiRetrievalItemGenerator.PromptVersion),
                     RetrievalItemGenerationVersions.Current,
                     workflowOutcomes,
@@ -80,13 +93,7 @@ public static class BenchmarkV2RunManifestFactory
                     AnswerEvaluationBenchmarkV2.RubricVersion,
                     Hash(SerializeEvaluationDataset(caseIds)),
                     Hash(SerializeEvaluationRubric(caseIds)),
-                    Hash(ScorerMaterial(
-                    [
-                        "ProviderBenchmark.BenchmarkV2Scoring.cs",
-                        "ProviderBenchmark.AnswerEvaluationBenchmarkV2.cs",
-                        "ProviderBenchmark.AnswerEvaluationBenchmarkV2Key.cs",
-                        "PersonalLearning.Application.ReviewSessions.AnswerEvaluationValidator.cs"
-                    ])),
+                    Hash(ScorerMaterial(EvaluationScorerResources)),
                     ExperimentPrompt(workflow, OpenAiAnswerEvaluator.PromptVersion),
                     AnswerEvaluationValidator.CurrentContractVersion,
                     workflowOutcomes,
@@ -178,22 +185,36 @@ public static class BenchmarkV2RunManifestFactory
                     Expected = AnswerEvaluationBenchmarkV2.ForCase(testCase.Id)
                 }));
 
-    private static byte[] ScorerMaterial(IReadOnlyList<string> resourceNames)
+    private static byte[] ScorerMaterial(IReadOnlyList<string> resourceNames) =>
+        ScorerMaterial(resourceNames, OpenEmbeddedResource);
+
+    internal static string HashScorerResources(
+        IReadOnlyList<string> resourceNames,
+        Func<string, Stream> openResource) =>
+        Hash(ScorerMaterial(resourceNames, openResource));
+
+    internal static byte[] ScorerMaterial(
+        IReadOnlyList<string> resourceNames,
+        Func<string, Stream> openResource)
     {
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
         foreach (var resourceName in resourceNames)
         {
-            using var stream = typeof(BenchmarkV2RunManifestFactory).Assembly
-                .GetManifestResourceStream(resourceName)
-                ?? throw new InvalidOperationException("V2 benchmark scorer fingerprint resource is unavailable.");
+            using var stream = openResource(resourceName);
             writer.Write(resourceName);
-            writer.Write(SHA256.HashData(stream));
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            writer.Write(BenchmarkRunManifestFactory.HashScorerSource(reader.ReadToEnd()));
         }
 
         writer.Flush();
         return buffer.ToArray();
     }
+
+    private static Stream OpenEmbeddedResource(string resourceName) =>
+        typeof(BenchmarkV2RunManifestFactory).Assembly
+            .GetManifestResourceStream(resourceName)
+            ?? throw new InvalidOperationException("V2 benchmark scorer fingerprint resource is unavailable.");
 
     private static int SumAttempts(IEnumerable<BenchmarkV2CaseOutcome> outcomes) =>
         outcomes.Sum(outcome =>
