@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using PersonalLearning.Application.Ai;
 
 namespace ProviderBenchmark;
 
@@ -27,6 +26,13 @@ public static class BenchmarkV2ReportWriter
             .ToArray();
         var manifest = BenchmarkV2RunManifestFactory.Create(outcomes, report.LunaExperiment);
         writer.WriteLine($"manifest_v2={JsonSerializer.Serialize(manifest, ReportJsonOptions)}");
+        if (report.Telemetry is not null)
+        {
+            BenchmarkTelemetrySerializer.WriteLine(
+                SynchronizeTelemetryWithOutcomes(report.Telemetry, outcomes),
+                writer);
+        }
+
         foreach (var outcome in outcomes)
         {
             var categories = outcome.Categories.Select(category => category.ToString()).ToArray();
@@ -56,6 +62,74 @@ public static class BenchmarkV2ReportWriter
         }
 
         writer.WriteLine("benchmark_version=2 status=completed (scores are not a release gate)");
+    }
+
+    private static BenchmarkRunTelemetry SynchronizeTelemetryWithOutcomes(
+        BenchmarkRunTelemetry telemetry,
+        IReadOnlyList<BenchmarkV2CaseOutcome> outcomes)
+    {
+        var byKey = outcomes.ToDictionary(o => (o.Workflow, o.CaseId));
+        var expectedModel = telemetry.ProviderEnvelope.RequestedModel;
+        var updatedCases = telemetry.Cases.Select(c =>
+        {
+            if (!byKey.TryGetValue((c.Workflow, c.CaseId), out var outcome))
+            {
+                return c;
+            }
+
+            var status = outcome.Passed
+                ? BenchmarkCaseExecutionStatus.Passed
+                : BenchmarkCaseExecutionStatus.Failed;
+            var classifications = outcome.Passed
+                ? []
+                : BenchmarkRunTelemetryFactory.ClassifyV2CaseFailures(
+                    false,
+                    outcome.ResultCodes,
+                    c.FailureClassifications);
+
+            var (returnedModel, snapshot, snapshotStatus) = outcome.ModelSnapshot is not null &&
+                !string.Equals(outcome.ModelSnapshot, c.ModelSnapshot, StringComparison.Ordinal)
+                    ? BenchmarkFingerprintCalculator.ClassifyModelSnapshot(outcome.ModelSnapshot, expectedModel)
+                    : (c.ReturnedModel, c.ModelSnapshot, c.SnapshotStatus);
+
+            return c with
+            {
+                Status = status,
+                ReturnedModel = returnedModel,
+                ModelSnapshot = snapshot,
+                SnapshotStatus = snapshotStatus,
+                V2ResultCodes = outcome.ResultCodes,
+                FailureClassifications = classifications
+            };
+        }).ToArray();
+
+        var resolvedProvider = BenchmarkProviderSelection.TryResolve(
+            telemetry.ProviderEnvelope.ProviderIdentifier,
+            expectedModel,
+            out var provider,
+            out _)
+                ? provider
+                : BenchmarkProviderSelection.Default;
+
+        var updatedWorkflows = telemetry.Workflows.Select(w =>
+        {
+            var wfCases = updatedCases.Where(c => c.Workflow == w.Workflow).ToArray();
+            return BenchmarkRunTelemetryFactory.BuildWorkflowSummary(
+                w.Workflow,
+                w.Arm,
+                resolvedProvider,
+                w.DatasetVersion,
+                w.RubricVersion,
+                w.DatasetHash,
+                w.RubricHash,
+                w.ScorerHash,
+                w.PromptVersion,
+                w.PromptHash,
+                w.Envelope,
+                wfCases);
+        }).ToArray();
+
+        return telemetry with { Workflows = updatedWorkflows, Cases = updatedCases };
     }
 
     private static IReadOnlyDictionary<string, string> CaseWorkflows { get; } =

@@ -102,7 +102,8 @@ public sealed record BenchmarkReport(
     IReadOnlyList<BenchmarkCaseOutcome> Cases,
     IReadOnlyList<WorkflowBenchmarkResult> Workflows,
     bool Passed,
-    BenchmarkProviderSelection? Provider = null);
+    BenchmarkProviderSelection? Provider = null,
+    BenchmarkRunTelemetry? Telemetry = null);
 
 public sealed record BenchmarkWorkflowManifest(
     string Workflow,
@@ -227,4 +228,5 @@ public sealed record BenchmarkV2Report(
     IReadOnlyList<BenchmarkV2CaseOutcome> Cases,
     IReadOnlyList<BenchmarkV2WorkflowResult> Workflows,
     BenchmarkV2RunManifest Manifest,
-    LunaExperimentArm LunaExperiment = LunaExperimentArm.None);
+    LunaExperimentArm LunaExperiment = LunaExperimentArm.None,
+    BenchmarkRunTelemetry? Telemetry = null);

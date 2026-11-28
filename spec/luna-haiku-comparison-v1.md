@@ -20,12 +20,19 @@ and holdout v1 normalization merged in
 [PR #97](https://github.com/iankernohan/learning-platform/pull/97).
 Execution remains blocked on separate owner approval for any paid synthetic
 calls, provider and data handling, credentials, the numerical decisions and
-schedule below, and the remaining downstream comparison/execution work
-([#94](https://github.com/iankernohan/learning-platform/issues/94),
-[#95](https://github.com/iankernohan/learning-platform/issues/95)).
+schedule below, and downstream matched orchestration/execution work
+([#95](https://github.com/iankernohan/learning-platform/issues/95)).
 Fake-only benchmark provider selection for [#93](https://github.com/iankernohan/learning-platform/issues/93)
-adds `--provider anthropic` (`claude-haiku-5-5`) alongside the default OpenAI
-`gpt-6-luna` runner without authorizing live calls or matched orchestration.
+([PR #106](https://github.com/iankernohan/learning-platform/pull/106)) adds
+`--provider anthropic` (`claude-haiku-5-5`) alongside the default OpenAI
+`gpt-6-luna` runner, and fake-only matched telemetry and comparison reporting
+for [#94](https://github.com/iankernohan/learning-platform/issues/94) adds
+additive `telemetry_v2_1=` output (recording per-attempt/case latency,
+Option A schema-envelope differences, prompt/schema/alias-normalized context
+SHA-256 hashes, OpenAI/Anthropic cache and reasoning token categories, and
+incomplete-usage flags), versioned `comparison_v1=` paired workflow/case
+reports, and optional separate `estimated_cost_v1=` informational API-cost
+estimates without authorizing live calls or enforcing spend gates.
 
 ## Evidence and frozen material
 
@@ -396,7 +403,7 @@ alias mapping, validators, retry/deadline limits, sanitization and ordering
 with fake HTTP providers. Existing deterministic tests include:
 
 ```sh
-dotnet test tests/PersonalLearning.UnitTests/PersonalLearning.UnitTests.csproj --filter 'FullyQualifiedName~SyntheticProviderBenchmarkTests|FullyQualifiedName~LunaContextExperimentTests|FullyQualifiedName~SyntheticProviderBenchmarkV2RunnerTests|FullyQualifiedName~SyntheticExtractionBenchmarkV2Tests|FullyQualifiedName~RetrievalGenerationBenchmarkV2Tests|FullyQualifiedName~AnswerEvaluationBenchmarkV2Tests'
+dotnet test tests/PersonalLearning.UnitTests/PersonalLearning.UnitTests.csproj --filter 'FullyQualifiedName~SyntheticProviderBenchmarkTests|FullyQualifiedName~LunaContextExperimentTests|FullyQualifiedName~SyntheticProviderBenchmarkV2RunnerTests|FullyQualifiedName~SyntheticExtractionBenchmarkV2Tests|FullyQualifiedName~RetrievalGenerationBenchmarkV2Tests|FullyQualifiedName~AnswerEvaluationBenchmarkV2Tests|FullyQualifiedName~AnthropicBenchmarkProviderTests|FullyQualifiedName~BenchmarkComparisonAndTelemetryTests'
 dotnet format PersonalLearning.sln --verify-no-changes
 dotnet build PersonalLearning.sln --no-restore
 ```
