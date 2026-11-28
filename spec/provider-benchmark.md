@@ -195,11 +195,11 @@ not use the experiment arms described below.
 The issue's [execution update](https://github.com/iankernohan/learning-platform/issues/66#issuecomment-6993591470)
 records the result and an allowed $3.280896 preflight ceiling, not actual cost.
 The more detailed sanitized case codes, fingerprints, and owner-reported
-aggregate billing are in the proposed record in
-[PR #86](https://github.com/iankernohan/learning-platform/pull/86), which is
-still open. Its record states that pre-run organization-limit headroom was not
-verified; preflight did not inspect billing. Neither the screen nor the proposed
-record authorizes activation.
+aggregate billing are recorded below in `## Live v2 screening run record`
+(merged in [PR #86](https://github.com/iankernohan/learning-platform/pull/86)).
+That record states that pre-run organization-limit headroom was not verified;
+preflight did not inspect billing. Neither the screen nor the merged record
+authorizes activation.
 
 ## Luna context-efficiency experiment
 
@@ -391,7 +391,9 @@ deployment, or a spending-limit change.
 ## Live v2 screening run record
 
 This separate record supplements, and does not revise or rescore, the immutable
-v1 result above.
+v1 result above. The archived 2026-11-18 command and cost/preflight details
+below reflect the runner before PR #90 removed cost/preflight CLI flags and are
+not valid for the current runner.
 
 - Run date: **2026-11-18 UTC**.
 - Provider/model: **OpenAI GPT-6 Luna (`gpt-6-luna`)**. A metadata-only model
