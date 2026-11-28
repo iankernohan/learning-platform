@@ -1576,19 +1576,192 @@ public sealed class BenchmarkComparisonAndTelemetryTests
         Assert.Equal(14, safeSchemaDiff.RightStrippedConstraintCount);
     }
 
+    [Fact]
+    public async Task CliSupportsRepeatIndexAndOfflineCompareModeWithFailClosedValidation()
+    {
+        var outWriter = new StringWriter();
+        var errWriter = new StringWriter();
+        Assert.Equal(0, await ProviderBenchmarkCommand.RunAsync(
+            [
+                "--mode", "preflight",
+                "--provider", "anthropic",
+                "--model", "claude-haiku-5-5",
+                "--benchmark-version", "v2",
+                "--workflow", "all",
+                "--repeat-index", "3",
+                "--source-revision", ValidCommitSha
+            ],
+            outWriter,
+            errWriter,
+            _ => null));
+        Assert.Contains("repeat_index=3", outWriter.ToString());
+
+        foreach (var badRepeat in new[] { "0", "-1", "1001", "abc" })
+        {
+            var badErr = new StringWriter();
+            Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(
+                ["--mode", "preflight", "--benchmark-version", "v2", "--repeat-index", badRepeat],
+                new StringWriter(),
+                badErr,
+                _ => null));
+            Assert.Contains("--repeat-index", badErr.ToString());
+        }
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"provider-benchmark-compare-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var clock = new FakeBenchmarkClock(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
+            var haikuR1 = await ExecuteFakeV2ArmAsync(
+                BenchmarkProviderSelection.AnthropicHaiku55,
+                LunaExperimentArm.None,
+                clock,
+                "claude-haiku-5-5",
+                120,
+                ValidCommitSha,
+                repeatIndex: 1);
+            var lunaR1 = await ExecuteFakeV2ArmAsync(
+                BenchmarkProviderSelection.Default,
+                LunaExperimentArm.None,
+                clock,
+                "gpt-6-luna-2026-11-28",
+                150,
+                ValidCommitSha,
+                repeatIndex: 1);
+            var haikuR2 = await ExecuteFakeV2ArmAsync(
+                BenchmarkProviderSelection.AnthropicHaiku55,
+                LunaExperimentArm.None,
+                clock,
+                "claude-haiku-5-5",
+                110,
+                ValidCommitSha,
+                repeatIndex: 2);
+            var lunaR2 = await ExecuteFakeV2ArmAsync(
+                BenchmarkProviderSelection.Default,
+                LunaExperimentArm.None,
+                clock,
+                "gpt-6-luna-2026-11-28",
+                140,
+                ValidCommitSha,
+                repeatIndex: 2);
+
+            // Include UTF-8 BOM on one file and unrelated execution_order.log noise to mirror Windows PowerShell output.
+            WriteReportToFile(Path.Combine(tempDir, "r1_anthropic_baseline.log"), haikuR1, withBom: true);
+            WriteReportToFile(Path.Combine(tempDir, "r1_openai_baseline.log"), lunaR1, withBom: false);
+            WriteReportToFile(Path.Combine(tempDir, "r2_anthropic_baseline.log"), haikuR2, withBom: false);
+            WriteReportToFile(Path.Combine(tempDir, "r2_openai_baseline.log"), lunaR2, withBom: false);
+            await File.WriteAllTextAsync(
+                Path.Combine(tempDir, "execution_order.log"),
+                "=== START 2026-11-28T12:00:00Z rep=1 provider=anthropic arm=baseline ===\n");
+
+            var compareOut = new StringWriter();
+            var compareErr = new StringWriter();
+            var exitCode = await ProviderBenchmarkCommand.RunAsync(
+                [
+                    "--mode", "compare",
+                    "--input-dir", tempDir,
+                    "--planned-repeats", "2",
+                    "--extraction-margin", "0.20",
+                    "--retrieval-margin", "0.17",
+                    "--evaluation-margin", "0.17",
+                    "--include-estimated-cost", "true"
+                ],
+                compareOut,
+                compareErr,
+                _ => null);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(string.Empty, compareErr.ToString());
+
+            var lines = compareOut.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var comparisonLine = Assert.Single(lines, l => l.StartsWith(BenchmarkComparisonReportWriter.ComparisonLinePrefix, StringComparison.Ordinal));
+            var costLine = Assert.Single(lines, l => l.StartsWith(BenchmarkComparisonReportWriter.EstimatedCostLinePrefix, StringComparison.Ordinal));
+            Assert.Equal(3, lines.Count(l => l.StartsWith("comparison_workflow_v1 ", StringComparison.Ordinal)));
+
+            using var compDoc = JsonDocument.Parse(comparisonLine[BenchmarkComparisonReportWriter.ComparisonLinePrefix.Length..]);
+            Assert.Equal("anthropic", compDoc.RootElement.GetProperty("leftProvider").GetProperty("providerIdentifier").GetString());
+            Assert.Equal("openai", compDoc.RootElement.GetProperty("rightProvider").GetProperty("providerIdentifier").GetString());
+            Assert.Equal(2, compDoc.RootElement.GetProperty("leftProvider").GetProperty("runCount").GetInt32());
+            Assert.Equal(2, compDoc.RootElement.GetProperty("rightProvider").GetProperty("runCount").GetInt32());
+            Assert.Equal(
+                "provider_plus_envelope_workflow_comparison",
+                compDoc.RootElement.GetProperty("envelopeAndParity").GetProperty("comparisonClassification").GetString());
+
+            using var costDoc = JsonDocument.Parse(costLine[BenchmarkComparisonReportWriter.EstimatedCostLinePrefix.Length..]);
+            Assert.True(costDoc.RootElement.GetProperty("isEstimated").GetBoolean());
+            Assert.False(costDoc.RootElement.GetProperty("isBilledCost").GetBoolean());
+
+            // Duplicate cell detection fails closed.
+            WriteReportToFile(Path.Combine(tempDir, "r1_anthropic_baseline_duplicate.log"), haikuR1, withBom: false);
+            var dupErr = new StringWriter();
+            Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(
+                ["--mode", "compare", "--input-dir", tempDir],
+                new StringWriter(),
+                dupErr,
+                _ => null));
+            Assert.Contains("Duplicate telemetry run", dupErr.ToString());
+
+            File.Delete(Path.Combine(tempDir, "r1_anthropic_baseline_duplicate.log"));
+
+            // Malformed telemetry line fails closed.
+            await File.WriteAllTextAsync(
+                Path.Combine(tempDir, "corrupt.log"),
+                BenchmarkTelemetrySerializer.LinePrefix + "{not-valid-json\n");
+            var corruptErr = new StringWriter();
+            Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(
+                ["--mode", "compare", "--input-dir", tempDir],
+                new StringWriter(),
+                corruptErr,
+                _ => null));
+            Assert.Contains("Malformed telemetry_v2_1=", corruptErr.ToString());
+
+            // Invalid compare argument combinations fail closed.
+            string[][] invalidCompareArgs =
+            [
+                ["--mode", "compare"],
+                ["--mode", "compare", "--input-dir", Path.Combine(tempDir, "missing-dir")],
+                ["--mode", "compare", "--input-dir", tempDir, "--left-provider", "openai", "--right-provider", "openai"],
+                ["--mode", "compare", "--input-dir", tempDir, "--provider", "openai"],
+                ["--mode", "compare", "--input-dir", tempDir, "--extraction-margin", "0"],
+                ["--mode", "compare", "--input-dir", tempDir, "--retrieval-margin", "1.5"],
+                ["--mode", "compare", "--input-dir", tempDir, "--include-estimated-cost", "maybe"],
+                ["--mode", "preflight", "--input-dir", tempDir]
+            ];
+            foreach (var badArgs in invalidCompareArgs)
+            {
+                Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(badArgs, new StringWriter(), new StringWriter(), _ => null));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private static void WriteReportToFile(string path, BenchmarkV2Report report, bool withBom)
+    {
+        using var writer = new StreamWriter(path, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: withBom));
+        BenchmarkV2ReportWriter.Write(report, writer);
+    }
+
     private static async Task<BenchmarkV2Report> ExecuteFakeV2ArmAsync(
         BenchmarkProviderSelection provider,
         LunaExperimentArm arm,
         FakeBenchmarkClock clock,
         string returnedModel,
         double attemptLatencyMs,
-        string sourceRevision)
+        string sourceRevision,
+        int repeatIndex = 1)
     {
         var collector = new BenchmarkTelemetryCollector(
             clock,
             provider,
             arm,
-            sourceRevision);
+            sourceRevision,
+            repeatIndex);
         var isAnthropic = provider.ProviderIdentifier == BenchmarkProviders.Anthropic;
 
         var extIdx = 0;

@@ -1,15 +1,20 @@
 # Luna–Haiku matched synthetic screening protocol v1
 
-**Status: frozen analysis plan, not an execution authorization.** This is a
-proposal for a future, independently authorized synthetic-only comparison of
-Claude Haiku 5.5 and GPT-6 Luna. It does not authorize inference, credentials,
-real-user transmission, provider activation, deployment, or a release-gate
-change. No new live output was examined for this protocol. The 2026-11-18 and
-2026-11-22 v2 screens are screening only; Luna's original v1 release gate
-remains **failed**. Do not close [#66](https://github.com/iankernohan/learning-platform/issues/66)
-or [#67](https://github.com/iankernohan/learning-platform/issues/67) on this basis.
+**Status: owner-authorized synthetic-only comparison plan (2026-11-28).** This
+document specifies the matched synthetic-only comparison of Claude Haiku 5.5
+(`claude-haiku-5-5`) and GPT-6 Luna (`gpt-6-luna`). On 2026-11-28, the owner
+explicitly authorized executing the pre-registered two-provider synthetic
+comparison recorded below using protected local environment credentials
+(`OPENAI_API_KEY` and workspace-scoped `ANTHROPIC_API_KEY`). This
+authorization covers **synthetic benchmark fixtures only**; it does **not**
+authorize real-user transmission, provider activation, deployment, default
+model changes, or a release-gate change. The 2026-11-18 and 2026-11-22 v2
+screens are screening only; Luna's original v1 release gate remains **failed**.
+Do not close [#66](https://github.com/iankernohan/learning-platform/issues/66)
+or [#67](https://github.com/iankernohan/learning-platform/issues/67) on this
+basis.
 
-v2 scorer fingerprint portability is now resolved for
+v2 scorer fingerprint portability is resolved for
 [#101](https://github.com/iankernohan/learning-platform/issues/101):
 `BenchmarkV2RunManifestFactory.ScorerMaterial` normalizes `\r\n` and lone `\r`
 line endings to `\n` before UTF-8 SHA-256 hashing while preserving the pinned
@@ -18,21 +23,23 @@ normalization merged in
 [PR #86](https://github.com/iankernohan/learning-platform/pull/86) (`91e990b`)
 and holdout v1 normalization merged in
 [PR #97](https://github.com/iankernohan/learning-platform/pull/97).
-Execution remains blocked on separate owner approval for any paid synthetic
-calls, provider and data handling, credentials, the numerical decisions and
-schedule below, and downstream matched orchestration/execution work
-([#95](https://github.com/iankernohan/learning-platform/issues/95)).
-Fake-only benchmark provider selection for [#93](https://github.com/iankernohan/learning-platform/issues/93)
-([PR #106](https://github.com/iankernohan/learning-platform/pull/106)) adds
-`--provider anthropic` (`claude-haiku-5-5`) alongside the default OpenAI
-`gpt-6-luna` runner, and fake-only matched telemetry and comparison reporting
-for [#94](https://github.com/iankernohan/learning-platform/issues/94) adds
-additive `telemetry_v2_1=` output (recording per-attempt/case latency,
-Option A schema-envelope differences, prompt/schema/alias-normalized context
-SHA-256 hashes, OpenAI/Anthropic cache and reasoning token categories, and
-incomplete-usage flags), versioned `comparison_v1=` paired workflow/case
+Benchmark provider selection for
+[#93](https://github.com/iankernohan/learning-platform/issues/93)
+([PR #106](https://github.com/iankernohan/learning-platform/pull/106),
+`7c64792`) adds `--provider anthropic` (`claude-haiku-5-5`) alongside the
+default OpenAI `gpt-6-luna` runner, and matched telemetry and comparison
+reporting for
+[#94](https://github.com/iankernohan/learning-platform/issues/94)
+([PR #107](https://github.com/iankernohan/learning-platform/pull/107),
+`b11dd86`) adds additive `telemetry_v2_1=` output (recording per-attempt/case
+latency, Option A schema-envelope differences, prompt/schema/alias-normalized
+context SHA-256 hashes, OpenAI/Anthropic cache and reasoning token categories,
+and incomplete-usage flags), versioned `comparison_v1=` paired workflow/case
 reports, and optional separate `estimated_cost_v1=` informational API-cost
-estimates without authorizing live calls or enforcing spend gates.
+estimates without enforcing spend gates. `ProviderBenchmarkCommand` also
+supports `--repeat-index <1..1000>` for multi-repeat telemetry tagging and
+offline `--mode compare` for aggregating saved sanitized `telemetry_v2_1=`
+logs.
 
 ## Evidence and frozen material
 
@@ -293,30 +300,82 @@ deadline. Any change to it requires a separately versioned protocol.
 
 ## Pre-registered analysis and decisions
 
-Before any live execution the owner must record numerical extraction
-improvement margin `δ > 0`, separate retrieval and evaluation
-non-inferiority margins `mR > 0` and `mE > 0`, an approved repeat count,
-calendar/run schedule and stopping/operational authorization. None is
-approved here. Pre-register them with exact model identifiers, configurations,
-seed for ordering, protocol revision, fingerprint resolution or accepted
-limitation, and any deviations. Do not tune them after seeing results.
+Before live execution the owner must record numerical extraction improvement
+margin `δ > 0`, separate retrieval and evaluation non-inferiority margins
+`mR > 0` and `mE > 0`, an approved repeat count, counterbalanced schedule, and
+operational authorization. Do not tune them after seeing results.
+
+### Owner pre-registration and live synthetic authorization (2026-11-28)
+
+- **Authorization scope:** The owner explicitly authorized one matched
+  two-provider synthetic-only v2 comparison (`anthropic` / `claude-haiku-5-5`
+  versus `openai` / `gpt-6-luna`) executed locally on Windows using protected
+  process-environment credentials (`ANTHROPIC_API_KEY` scoped to a specific
+  Claude Console workspace, and `OPENAI_API_KEY`). Synthetic fixtures only; no
+  real user content, provider activation, default-model change, deployment, or
+  v1 release-gate revision.
+- **Comparison classification:** **Provider-plus-envelope workflow comparison**
+  (reflecting Option A Anthropic schema-envelope bound stripping and distinct
+  provider defaults; local validators remain authoritative).
+- **Directionality resolution (`Haiku − Luna`):** To align with Issue #95's
+  objective ("whether Claude Haiku 5.5 meaningfully improves extraction over
+  GPT-6 Luna without an unacceptable retrieval or answer-evaluation
+  regression"), paired pass differences are standardized as **Haiku minus
+  Luna** (`Left = anthropic / claude-haiku-5-5`, `Right = openai / gpt-6-luna`
+  in `BenchmarkComparisonEngine.Compare`). This supersedes the earlier
+  unexecuted draft wording that wrote "Luna minus Haiku".
+- **Pre-registered margins (do not revise after seeing live outputs):**
+  - Extraction improvement margin: **`δ = 0.20`** (+1 of 5 extraction cases;
+    requires lower bound `> +0.20`).
+  - Retrieval non-inferiority margin: **`mR = 0.17`** (≈ 1 of 6 retrieval
+    cases; requires lower bound `> -0.17`).
+  - Answer-evaluation non-inferiority margin: **`mE = 0.17`** (≈ 1 of 6
+    evaluation cases; requires lower bound `> -0.17`).
+- **Pre-registered repeat count & corpus scope:** **`R = 3` paired repeats**
+  across all 6 `(provider, arm)` cells = **18 CLI runs / 306 logical v2 case
+  calls** before bounded retries, executed against the exact 17 v2 cases in
+  fixed within-cell order (5 extraction → 6 retrieval → 6 evaluation).
+  **Holdout v1** (`SyntheticProviderBenchmarkHoldoutV1`) is **excluded** from
+  #95 and remains frozen pending separate owner case/rubric review.
+- **Optional informational cost reporting:** Include separate informational
+  `estimated_cost_v1=` output (`--include-estimated-cost true`,
+  `isEstimated: true`, `isBilledCost: false`) using the dated `2026-11-16`
+  published rates documented in `spec/ai-provider-data-handling-decision.md`
+  (`openai`/`gpt-6-luna`: `$0.10` input, `$0.50` output, `$0.01` cached input
+  per MTok; `anthropic`/`claude-haiku-5-5`: `$0.10` input, `$0.50` output per
+  MTok up to 100K standard input tier).
+- **Anthropic authentication note:** `AnthropicBenchmarkTransport` uses
+  `anthropic-version: 2026-10-21` with `Authorization: Bearer` and does not
+  send `anthropic-workspace-id`; therefore `ANTHROPIC_API_KEY` must be scoped
+  to a specific workspace in the Claude Console. Exact account region,
+  returned model snapshots, timestamps, and commit SHA will be recorded in the
+  #95 results PR.
+- **Pre-registered 3×3 Latin-square counterbalanced execution schedule
+  (seed `0x95_2026_1128`):** Every arm appears once in 1st, 2nd, and 3rd
+  position across the 3 repeats, and provider-first order is balanced 2:1 per
+  arm (4 Luna-first / 5 Haiku-first blocks overall):
+
+| Repeat | Block 1 (first → second) | Block 2 (first → second) | Block 3 (first → second) |
+| --- | --- | --- | --- |
+| Repeat 1 (`--repeat-index 1`) | `baseline`: Luna → Haiku | `luna-instructions-v1`: Haiku → Luna | `luna-minimal-context-v1`: Luna → Haiku |
+| Repeat 2 (`--repeat-index 2`) | `luna-instructions-v1`: Luna → Haiku | `luna-minimal-context-v1`: Haiku → Luna | `baseline`: Haiku → Luna |
+| Repeat 3 (`--repeat-index 3`) | `luna-minimal-context-v1`: Haiku → Luna | `baseline`: Luna → Haiku | `luna-instructions-v1`: Haiku → Luna |
 
 Within each approved repeat execute all six provider × arm cells, using the
-fixed within-cell workflow/case order above. Counterbalance provider and arm
-cell order across repeats using a pre-generated seeded balanced permutation;
-record actual order and times. The current CLI runs whole arms sequentially
-and does not orchestrate providers or counterbalancing; future orchestration
-must preserve individual case order and avoid hidden reruns. If a repeat
+fixed within-cell workflow/case order above. Record actual execution order and
+UTC timestamps alongside the sanitized logs. The CLI runs one `(provider, arm)`
+cell per invocation with explicit `--repeat-index <1..3>` and aggregates saved
+sanitized `telemetry_v2_1=` logs offline via `--mode compare`. If a repeat
 cannot be completed, retain its incomplete status; do not replace it
-selectively. Repeat count and dates remain owner decisions.
+selectively.
 
-For each workflow and arm, pair by case ID and repeat, comparing Luna minus
-Haiku. Report every case's pass/fail, codes, attempts, provider/validation
-failures, missingness and the paired win/tie/loss counts; also report
-within-provider instructions versus baseline and minimal versus instructions
-as exploratory paired contrasts. Extraction is assessed on the fixed
-source-grounding rubric; retrieval on selection utility and coverage, not
-question quality; evaluation on the fixed five-part key. Do not combine
+For each workflow and arm, pair by case ID and repeat, comparing **Haiku minus
+Luna** (`Left = Haiku`, `Right = Luna`). Report every case's pass/fail, codes,
+attempts, provider/validation failures, missingness and the paired win/tie/loss
+counts; also report within-provider instructions versus baseline and minimal
+versus instructions as exploratory paired contrasts. Extraction is assessed on
+the fixed source-grounding rubric; retrieval on selection utility and coverage,
+not question quality; evaluation on the fixed five-part key. Do not combine
 workflows into a single success rate or treat identical extraction/evaluation
 inputs in the two instruction arms as independent evidence.
 The current v2 runner maps unrecognized execution exceptions, including
@@ -338,10 +397,10 @@ success, or rerun only failed cases.
 For uncertainty, report the exact case-level paired outcomes and 95%
 conservative confidence interval for the paired pass-rate difference on a
 pre-specified single complete repeat: use two-sided Clopper–Pearson intervals
-at 97.5% for the proportions of Luna-only and Haiku-only passes, then
-subtract their opposite bounds and clip to [-1, 1] (Bonferroni coverage).
-For multiple repeats, also report each case's repeat-level mean and a
-case-cluster bootstrap 95% percentile interval for the case-weighted
+at 97.5% for the proportions of Haiku-only (`Left`) and Luna-only (`Right`)
+passes, then subtract their opposite bounds and clip to [-1, 1] (Bonferroni
+coverage). For multiple repeats, also report each case's repeat-level mean and
+a case-cluster bootstrap 95% percentile interval for the case-weighted
 estimand, resampling cases, not calls; this interval is descriptive and
 unstable with only five or six cases. Report the single-repeat interval for
 each repeat, the number of cases and repeats, and sensitivity to missing
@@ -351,17 +410,17 @@ cases; no population-generalization or precise power claim follows.
 For each arm separately, use the conservative exact interval's lower bound
 when there is one complete repeat; with multiple repeats require both the
 bootstrap lower bound and every repeat's exact lower bound to clear the
-criterion. Extraction improvement requires those bounds for Luna minus Haiku
-to exceed the owner-approved `δ`; retrieval and evaluation non-inferiority
-each require their bounds to exceed `-mR` and `-mE`, respectively. These
-per-comparison 95% intervals are not simultaneous 95% coverage across all
-arms and workflows. Require all three workflow criteria, complete
-reporting, and the missing-data safeguard before describing an arm as meeting
-this screening objective. If bounds are too wide, margins unset, or the
-comparison cannot be matched, conclude **inconclusive**, not equivalent or
-non-inferior. Report all three arms and contrasts, without selecting a winner
-from observed results. These screening criteria do not override v1
-zero-tolerance rules or authorize activation.
+criterion. Extraction improvement requires those bounds for **Haiku minus
+Luna** to exceed the owner-approved `δ` (`0.20`); retrieval and evaluation
+non-inferiority each require their bounds to exceed `-mR` (`-0.17`) and `-mE`
+(`-0.17`), respectively. These per-comparison 95% intervals are not
+simultaneous 95% coverage across all arms and workflows. Require all three
+workflow criteria, complete reporting, and the missing-data safeguard before
+describing an arm as meeting this screening objective. If bounds are too wide,
+margins unset, or the comparison cannot be matched, conclude **inconclusive**,
+not equivalent or non-inferior. Report all three arms and contrasts, without
+selecting a winner from observed results. These screening criteria do not
+override v1 zero-tolerance rules or authorize activation.
 
 ## Bias, adjudication and holdout
 

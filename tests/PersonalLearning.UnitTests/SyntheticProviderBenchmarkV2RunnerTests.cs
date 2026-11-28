@@ -361,7 +361,20 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
                 evaluationClient,
                 TestApiKey,
                 new OpenAiAnswerEvaluatorOptions(true, true, 131_072, 2_048, 262_144, 262_144, 18, 0, 20)),
-            experiment);
+            experiment,
+            timeProvider: FixedClock.Instance);
+    }
+
+    private sealed class FixedClock : TimeProvider
+    {
+        public static readonly FixedClock Instance = new();
+        private static readonly DateTimeOffset FixedUtc = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => FixedUtc;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => FixedUtc.UtcTicks;
     }
 
     private abstract class FakeHandler : HttpMessageHandler

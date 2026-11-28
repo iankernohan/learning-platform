@@ -1,3 +1,4 @@
+using System.Globalization;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.ReviewSessions;
@@ -9,20 +10,72 @@ namespace ProviderBenchmark;
 
 public static class ProviderBenchmarkCommand
 {
-    private static readonly string[] KnownOptions =
+    private const int MaxCompareFiles = 1_000;
+    private const long MaxCompareFileBytes = 10L * 1024 * 1024;
+
+    private static readonly string[] RunModeOptions =
     [
-        "--mode",
         "--provider",
         "--model",
         "--benchmark-version",
         "--experiment",
         "--workflow",
         "--source-revision",
+        "--repeat-index",
         "--independent-authorization",
         "--disclosure-verified",
         "--data-transmission-approved",
         "--provider-controls-verified",
         "--confirm-synthetic-only"
+    ];
+
+    private static readonly string[] CompareModeOptions =
+    [
+        "--input-dir",
+        "--left-provider",
+        "--right-provider",
+        "--planned-repeats",
+        "--extraction-margin",
+        "--retrieval-margin",
+        "--evaluation-margin",
+        "--include-estimated-cost"
+    ];
+
+    private static readonly string[] KnownOptions =
+    [
+        "--mode",
+        .. RunModeOptions,
+        .. CompareModeOptions
+    ];
+
+    private static readonly HashSet<string> SupportedCompareExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".log",
+        ".jsonl",
+        ".txt"
+    };
+
+    private static readonly BenchmarkRateCard[] DocumentedOfficialRateCards =
+    [
+        new BenchmarkRateCard(
+            ProviderIdentifier: BenchmarkProviders.OpenAi,
+            ModelIdentifier: BenchmarkModels.Gpt6Luna,
+            EffectiveDate: new DateOnly(2026, 11, 16),
+            SourceKind: BenchmarkRateSourceKind.OfficialPublishedPricing,
+            InputUsdPerMillionTokens: 0.10m,
+            OutputUsdPerMillionTokens: 0.50m,
+            SourceReference: "openai-pricing-2026-11-16",
+            CachedInputUsdPerMillionTokens: 0.01m,
+            StandardTierMaxInputTokens: 272_000),
+        new BenchmarkRateCard(
+            ProviderIdentifier: BenchmarkProviders.Anthropic,
+            ModelIdentifier: BenchmarkModels.ClaudeHaiku55,
+            EffectiveDate: new DateOnly(2026, 11, 16),
+            SourceKind: BenchmarkRateSourceKind.OfficialPublishedPricing,
+            InputUsdPerMillionTokens: 0.10m,
+            OutputUsdPerMillionTokens: 0.50m,
+            SourceReference: "anthropic-pricing-2026-11-16",
+            StandardTierMaxInputTokens: 100_000)
     ];
 
     public static Task<int> RunAsync(string[] args) =>
@@ -34,7 +87,7 @@ public static class ProviderBenchmarkCommand
         TextWriter error,
         Func<string, string?> getEnvironmentVariable)
     {
-        if (!TryParse(args, out var options, out var providerSelection, out var parseError))
+        if (!TryParse(args, out var options, out var providerSelection, out var repeatIndex, out var compareRequest, out var parseError))
         {
             WriteStop(error, parseError);
             return 2;
@@ -43,8 +96,13 @@ public static class ProviderBenchmarkCommand
         var mode = options["--mode"];
         if (mode == "preflight")
         {
-            WriteExecutionPlan(output, options, providerSelection);
+            WriteExecutionPlan(output, options, providerSelection, repeatIndex);
             return 0;
+        }
+
+        if (mode == "compare")
+        {
+            return RunCompare(compareRequest!, output, error);
         }
 
         if (mode != "live-synthetic" ||
@@ -74,7 +132,8 @@ public static class ProviderBenchmarkCommand
             TimeProvider.System,
             providerSelection,
             experiment,
-            sourceRevision);
+            sourceRevision,
+            repeatIndex);
         using var knowledgeClient = telemetryCollector.CreateHttpClient("extraction", new HttpClientHandler());
         using var retrievalClient = telemetryCollector.CreateHttpClient("retrieval", new HttpClientHandler());
         using var evaluationClient = telemetryCollector.CreateHttpClient("evaluation", new HttpClientHandler());
@@ -107,6 +166,104 @@ public static class ProviderBenchmarkCommand
         var report = await runner.RunAsync(CancellationToken.None);
         BenchmarkReportWriter.Write(report, output);
         return report.Passed ? 0 : 1;
+    }
+
+    private static int RunCompare(
+        CompareCliRequest request,
+        TextWriter output,
+        TextWriter error)
+    {
+        if (!Directory.Exists(request.InputDirectory))
+        {
+            WriteStop(error, "Compare mode requires an existing --input-dir containing sanitized telemetry_v2_1= run logs.");
+            return 2;
+        }
+
+        var files = Directory.EnumerateFiles(request.InputDirectory, "*", SearchOption.TopDirectoryOnly)
+            .Where(path => SupportedCompareExtensions.Contains(Path.GetExtension(path)))
+            .OrderBy(path => Path.GetFileName(path), StringComparer.Ordinal)
+            .ToArray();
+
+        if (files.Length == 0)
+        {
+            WriteStop(error, "No .log, .jsonl, or .txt files were found in --input-dir.");
+            return 2;
+        }
+
+        if (files.Length > MaxCompareFiles)
+        {
+            WriteStop(error, $"Compare mode supports at most {MaxCompareFiles} files in --input-dir.");
+            return 2;
+        }
+
+        var leftRuns = new List<BenchmarkRunTelemetry>();
+        var rightRuns = new List<BenchmarkRunTelemetry>();
+        var seenCells = new HashSet<(string Provider, string Arm, int RepeatIndex)>();
+
+        foreach (var file in files)
+        {
+            var info = new FileInfo(file);
+            if (info.Length > MaxCompareFileBytes)
+            {
+                WriteStop(error, "Input file exceeds the maximum supported compare log size.");
+                return 2;
+            }
+
+            foreach (var rawLine in File.ReadLines(file))
+            {
+                var line = rawLine.Trim().TrimStart('\uFEFF');
+                if (!line.StartsWith(BenchmarkTelemetrySerializer.LinePrefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!BenchmarkTelemetrySerializer.TryDeserialize(line, out var telemetry) || telemetry is null)
+                {
+                    WriteStop(error, "Malformed telemetry_v2_1= line encountered in --input-dir.");
+                    return 2;
+                }
+
+                var providerId = telemetry.ProviderEnvelope.ProviderIdentifier;
+                if (!string.Equals(providerId, request.LeftProvider, StringComparison.Ordinal) &&
+                    !string.Equals(providerId, request.RightProvider, StringComparison.Ordinal))
+                {
+                    WriteStop(error, "Telemetry run provider does not match --left-provider or --right-provider.");
+                    return 2;
+                }
+
+                if (!seenCells.Add((providerId, telemetry.Arm, telemetry.RepeatIndex)))
+                {
+                    WriteStop(error, "Duplicate telemetry run detected for the same provider, arm, and repeat index.");
+                    return 2;
+                }
+
+                if (string.Equals(providerId, request.LeftProvider, StringComparison.Ordinal))
+                {
+                    leftRuns.Add(telemetry);
+                }
+                else
+                {
+                    rightRuns.Add(telemetry);
+                }
+            }
+        }
+
+        if (leftRuns.Count == 0 && rightRuns.Count == 0)
+        {
+            WriteStop(error, "No sanitized telemetry_v2_1= lines were found in --input-dir.");
+            return 2;
+        }
+
+        var comparisonOptions = new BenchmarkComparisonOptions(
+            PlannedRepeats: request.PlannedRepeats,
+            ExtractionImprovementMargin: request.ExtractionMargin,
+            RetrievalNonInferiorityMargin: request.RetrievalMargin,
+            EvaluationNonInferiorityMargin: request.EvaluationMargin,
+            RateCards: request.IncludeEstimatedCost ? DocumentedOfficialRateCards : null);
+
+        var report = BenchmarkComparisonEngine.Compare(leftRuns, rightRuns, comparisonOptions);
+        BenchmarkComparisonReportWriter.Write(report, output);
+        return 0;
     }
 
     private static (IKnowledgeProcessor Knowledge, IRetrievalItemGenerator Retrieval, IAnswerEvaluator Evaluation) CreateProviders(
@@ -187,11 +344,15 @@ public static class ProviderBenchmarkCommand
         string[] args,
         out Dictionary<string, string> options,
         out BenchmarkProviderSelection providerSelection,
+        out int repeatIndex,
+        out CompareCliRequest? compareRequest,
         out string error)
     {
         options = new Dictionary<string, string>(StringComparer.Ordinal);
         providerSelection = BenchmarkProviderSelection.Default;
-        error = "Invalid arguments. Use --mode preflight or --mode live-synthetic with supported options.";
+        repeatIndex = 1;
+        compareRequest = null;
+        error = "Invalid arguments. Use --mode preflight, --mode live-synthetic, or --mode compare with supported options.";
         if (args.Length % 2 != 0)
         {
             return false;
@@ -204,6 +365,22 @@ public static class ProviderBenchmarkCommand
             {
                 return false;
             }
+        }
+
+        if (!options.TryGetValue("--mode", out var mode) ||
+            mode is not ("preflight" or "live-synthetic" or "compare"))
+        {
+            return false;
+        }
+
+        if (mode == "compare")
+        {
+            return TryParseCompareOptions(options, out compareRequest, out error);
+        }
+
+        if (options.Keys.Any(key => CompareModeOptions.Contains(key, StringComparer.Ordinal)))
+        {
+            return false;
         }
 
         if (!BenchmarkProviderSelection.TryResolve(
@@ -223,16 +400,130 @@ public static class ProviderBenchmarkCommand
             return false;
         }
 
+        if (options.TryGetValue("--repeat-index", out var repeatIndexText) &&
+            !TryParseRepeatCount(repeatIndexText, out repeatIndex))
+        {
+            error = "Invalid --repeat-index value. Expected an integer between 1 and 1000.";
+            return false;
+        }
+
         var version = options.GetValueOrDefault("--benchmark-version", "v1");
         var workflow = options.GetValueOrDefault("--workflow", "all").ToLowerInvariant();
-        return options.TryGetValue("--mode", out var mode) &&
-            mode is "preflight" or "live-synthetic" &&
-            version is "v1" or "v2" &&
+        return version is "v1" or "v2" &&
             (!options.TryGetValue("--experiment", out var experiment) ||
              (version == "v2" && experiment is LunaContextExperimentHandler.InstructionsVersion
                  or LunaContextExperimentHandler.ReducedContextVersion)) &&
             workflow is "all" or "extraction" or "retrieval" or "evaluation" &&
             (version == "v2" || workflow == "all");
+    }
+
+    private static bool TryParseCompareOptions(
+        IReadOnlyDictionary<string, string> options,
+        out CompareCliRequest? compareRequest,
+        out string error)
+    {
+        compareRequest = null;
+        error = "Invalid compare arguments.";
+
+        if (options.Keys.Any(key => RunModeOptions.Contains(key, StringComparer.Ordinal)))
+        {
+            error = "Compare mode does not accept execution options such as --provider, --model, --experiment, or live safeguard flags.";
+            return false;
+        }
+
+        if (!options.TryGetValue("--input-dir", out var inputDirectory) ||
+            string.IsNullOrWhiteSpace(inputDirectory))
+        {
+            error = "Compare mode requires --input-dir pointing to saved telemetry_v2_1= logs.";
+            return false;
+        }
+
+        var leftProvider = options.GetValueOrDefault("--left-provider", BenchmarkProviders.Anthropic);
+        var rightProvider = options.GetValueOrDefault("--right-provider", BenchmarkProviders.OpenAi);
+        if (!IsSupportedProvider(leftProvider) ||
+            !IsSupportedProvider(rightProvider) ||
+            string.Equals(leftProvider, rightProvider, StringComparison.Ordinal))
+        {
+            error = "Compare mode requires distinct supported --left-provider and --right-provider values ('openai' and 'anthropic').";
+            return false;
+        }
+
+        int? plannedRepeats = null;
+        if (options.TryGetValue("--planned-repeats", out var plannedRepeatsText))
+        {
+            if (!TryParseRepeatCount(plannedRepeatsText, out var parsedRepeats))
+            {
+                error = "Invalid --planned-repeats value. Expected an integer between 1 and 1000.";
+                return false;
+            }
+
+            plannedRepeats = parsedRepeats;
+        }
+
+        if (!TryParseOptionalMargin(options, "--extraction-margin", out var extractionMargin, out error) ||
+            !TryParseOptionalMargin(options, "--retrieval-margin", out var retrievalMargin, out error) ||
+            !TryParseOptionalMargin(options, "--evaluation-margin", out var evaluationMargin, out error))
+        {
+            return false;
+        }
+
+        var includeEstimatedCost = false;
+        if (options.TryGetValue("--include-estimated-cost", out var includeCostText))
+        {
+            if (string.Equals(includeCostText, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                includeEstimatedCost = true;
+            }
+            else if (!string.Equals(includeCostText, "false", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "Invalid --include-estimated-cost value. Expected 'true' or 'false'.";
+                return false;
+            }
+        }
+
+        compareRequest = new CompareCliRequest(
+            InputDirectory: inputDirectory,
+            LeftProvider: leftProvider,
+            RightProvider: rightProvider,
+            PlannedRepeats: plannedRepeats,
+            ExtractionMargin: extractionMargin,
+            RetrievalMargin: retrievalMargin,
+            EvaluationMargin: evaluationMargin,
+            IncludeEstimatedCost: includeEstimatedCost);
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool IsSupportedProvider(string value) =>
+        value is BenchmarkProviders.OpenAi or BenchmarkProviders.Anthropic;
+
+    private static bool TryParseRepeatCount(string value, out int parsed) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out parsed) &&
+        parsed is >= 1 and <= 1_000;
+
+    private static bool TryParseOptionalMargin(
+        IReadOnlyDictionary<string, string> options,
+        string optionName,
+        out double? margin,
+        out string error)
+    {
+        margin = null;
+        error = string.Empty;
+        if (!options.TryGetValue(optionName, out var raw))
+        {
+            return true;
+        }
+
+        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ||
+            !double.IsFinite(parsed) ||
+            parsed is <= 0.0 or > 1.0)
+        {
+            error = $"Invalid {optionName} value. Expected a number in (0, 1].";
+            return false;
+        }
+
+        margin = parsed;
+        return true;
     }
 
     private static BenchmarkWorkflowSelection ParseWorkflowSelection(string workflow) =>
@@ -260,7 +551,8 @@ public static class ProviderBenchmarkCommand
     private static void WriteExecutionPlan(
         TextWriter output,
         IReadOnlyDictionary<string, string> options,
-        BenchmarkProviderSelection providerSelection)
+        BenchmarkProviderSelection providerSelection,
+        int repeatIndex)
     {
         output.WriteLine(
             $"execution_plan provider={providerSelection.ProviderIdentifier} " +
@@ -269,6 +561,7 @@ public static class ProviderBenchmarkCommand
             $"benchmark_version={options.GetValueOrDefault("--benchmark-version", "v1")} " +
             $"workflow={options.GetValueOrDefault("--workflow", "all")} " +
             $"experiment={options.GetValueOrDefault("--experiment", "none")} " +
+            $"repeat_index={repeatIndex} " +
             $"maximum_retries_per_case={BenchmarkExecutionLimits.MaximumRetriesPerCase} " +
             $"maximum_attempts_per_case={BenchmarkExecutionLimits.MaximumAttemptsPerCase} " +
             $"request_timeout_seconds=20 " +
@@ -281,4 +574,14 @@ public static class ProviderBenchmarkCommand
 
     private static void WriteStop(TextWriter error, string reason) =>
         error.WriteLine($"benchmark_stopped reason={reason}");
+
+    private sealed record CompareCliRequest(
+        string InputDirectory,
+        string LeftProvider,
+        string RightProvider,
+        int? PlannedRepeats,
+        double? ExtractionMargin,
+        double? RetrievalMargin,
+        double? EvaluationMargin,
+        bool IncludeEstimatedCost);
 }
