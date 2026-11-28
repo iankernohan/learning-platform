@@ -13,7 +13,8 @@ public sealed class BenchmarkRunner(
     IKnowledgeProcessor knowledgeProcessor,
     IRetrievalItemGenerator retrievalItemGenerator,
     IAnswerEvaluator answerEvaluator,
-    LunaExperimentArm lunaExperiment = LunaExperimentArm.None)
+    LunaExperimentArm lunaExperiment = LunaExperimentArm.None,
+    BenchmarkProviderSelection? providerSelection = null)
 {
     public async Task<BenchmarkReport> RunAsync(CancellationToken cancellationToken)
     {
@@ -150,7 +151,10 @@ public sealed class BenchmarkRunner(
             }
         }
 
-        return BenchmarkScoring.EvaluateReleaseGate(outcomes);
+        return BenchmarkScoring.EvaluateReleaseGate(outcomes) with
+        {
+            Provider = providerSelection ?? BenchmarkProviderSelection.Default
+        };
     }
 
     public async Task<BenchmarkV2Report> RunV2Async(
@@ -351,6 +355,7 @@ public static class BenchmarkReportWriter
     public static void Write(BenchmarkReport report, TextWriter writer)
     {
         var manifest = BenchmarkRunManifestFactory.Create(report);
+        var expectedModelIdentifier = (report.Provider ?? BenchmarkProviderSelection.Default).ModelIdentifier;
         writer.WriteLine($"manifest={JsonSerializer.Serialize(manifest, ReportJsonOptions)}");
         foreach (var outcome in report.Cases)
         {
@@ -370,9 +375,9 @@ public static class BenchmarkReportWriter
                 attempt_count = Math.Clamp(outcome.AttemptCount, 0, BenchmarkExecutionLimits.MaximumAttemptsPerCase),
                 diagnostics,
                 provider_usage = SafeUsage(outcome.ProviderUsage),
-                model_snapshot = IsSafeModelIdentifier(
+                model_snapshot = BenchmarkProviderSelection.IsSafeModelIdentifier(
                     outcome.ModelSnapshot,
-                    OpenAiKnowledgeProcessor.Model)
+                    expectedModelIdentifier)
                     ? outcome.ModelSnapshot
                     : null
             }, ReportJsonOptions));
@@ -392,14 +397,6 @@ public static class BenchmarkReportWriter
 
     private static string SafeWorkflow(string workflow) =>
         workflow is "extraction" or "retrieval" or "evaluation" ? workflow : "unknown";
-
-    private static bool IsSafeModelIdentifier(string? value, string expectedModelIdentifier) =>
-        !string.IsNullOrEmpty(value) &&
-        value.Length <= 100 &&
-        value.All(character =>
-            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-') &&
-        (string.Equals(value, expectedModelIdentifier, StringComparison.Ordinal) ||
-         value.StartsWith(expectedModelIdentifier + "-", StringComparison.Ordinal));
 
     private static BenchmarkTokenUsage? SafeUsage(BenchmarkTokenUsage? usage)
     {

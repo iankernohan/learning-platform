@@ -101,7 +101,8 @@ public sealed record WorkflowBenchmarkResult(
 public sealed record BenchmarkReport(
     IReadOnlyList<BenchmarkCaseOutcome> Cases,
     IReadOnlyList<WorkflowBenchmarkResult> Workflows,
-    bool Passed);
+    bool Passed,
+    BenchmarkProviderSelection? Provider = null);
 
 public sealed record BenchmarkWorkflowManifest(
     string Workflow,

@@ -23,14 +23,15 @@ public static class BenchmarkRunManifestFactory
 
     public static BenchmarkRunManifest Create(BenchmarkReport report)
     {
+        var provider = report.Provider ?? BenchmarkProviderSelection.Default;
         var workflows = new[]
         {
             CreateWorkflow(report, "extraction", OpenAiKnowledgeProcessor.PromptVersion,
-                KnowledgeExtractionVersions.Current, OpenAiKnowledgeProcessor.Model),
+                KnowledgeExtractionVersions.Current, provider.ProviderIdentifier, provider.ModelIdentifier),
             CreateWorkflow(report, "retrieval", OpenAiRetrievalItemGenerator.PromptVersion,
-                RetrievalItemGenerationVersions.Current, OpenAiRetrievalItemGenerator.Model),
+                RetrievalItemGenerationVersions.Current, provider.ProviderIdentifier, provider.ModelIdentifier),
             CreateWorkflow(report, "evaluation", OpenAiAnswerEvaluator.PromptVersion,
-                AnswerEvaluationValidator.CurrentContractVersion, OpenAiAnswerEvaluator.Model)
+                AnswerEvaluationValidator.CurrentContractVersion, provider.ProviderIdentifier, provider.ModelIdentifier)
         };
         var outcomes = report.Cases;
         var settings = new BenchmarkRunSettings(
@@ -61,6 +62,7 @@ public static class BenchmarkRunManifestFactory
         string workflow,
         string promptVersion,
         string schemaVersion,
+        string providerIdentifier,
         string modelIdentifier)
     {
         var outcomes = report.Cases.Where(outcome => outcome.Workflow == workflow).ToArray();
@@ -82,7 +84,7 @@ public static class BenchmarkRunManifestFactory
                 SumReturned(usages.Select(value => value.OutputTokens)));
         return new BenchmarkWorkflowManifest(
             workflow,
-            "openai",
+            providerIdentifier,
             promptVersion,
             schemaVersion,
             modelIdentifier,

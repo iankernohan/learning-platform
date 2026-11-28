@@ -1,7 +1,9 @@
-using System.Net.Http;
+using PersonalLearning.Application.Knowledge;
+using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Infrastructure.Knowledge;
-using PersonalLearning.Infrastructure.ReviewSessions;
 using PersonalLearning.Infrastructure.RetrievalItems;
+using PersonalLearning.Infrastructure.ReviewSessions;
 
 namespace ProviderBenchmark;
 
@@ -10,6 +12,8 @@ public static class ProviderBenchmarkCommand
     private static readonly string[] KnownOptions =
     [
         "--mode",
+        "--provider",
+        "--model",
         "--benchmark-version",
         "--experiment",
         "--workflow",
@@ -20,18 +24,25 @@ public static class ProviderBenchmarkCommand
         "--confirm-synthetic-only"
     ];
 
-    public static async Task<int> RunAsync(string[] args)
+    public static Task<int> RunAsync(string[] args) =>
+        RunAsync(args, Console.Out, Console.Error, Environment.GetEnvironmentVariable);
+
+    internal static async Task<int> RunAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error,
+        Func<string, string?> getEnvironmentVariable)
     {
-        if (!TryParse(args, out var options))
+        if (!TryParse(args, out var options, out var providerSelection, out var parseError))
         {
-            WriteStop("Invalid arguments. Use --mode preflight or --mode live-synthetic with supported options.");
+            WriteStop(error, parseError);
             return 2;
         }
 
         var mode = options["--mode"];
         if (mode == "preflight")
         {
-            WriteExecutionPlan(options);
+            WriteExecutionPlan(output, options, providerSelection);
             return 0;
         }
 
@@ -42,14 +53,17 @@ public static class ProviderBenchmarkCommand
             !IsTrue(options, "--provider-controls-verified") ||
             !IsTrue(options, "--confirm-synthetic-only"))
         {
-            WriteStop("Live execution requires independent authorization and every operational safeguard confirmation.");
+            WriteStop(error, "Live execution requires independent authorization and every operational safeguard confirmation.");
             return 2;
         }
 
-        var apiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        var apiKeyVariable = providerSelection.ProviderIdentifier == BenchmarkProviders.Anthropic
+            ? "ANTHROPIC_API_KEY"
+            : "OPENAI_API_KEY";
+        var apiKey = getEnvironmentVariable(apiKeyVariable);
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            WriteStop("Live execution requires OPENAI_API_KEY in the process environment.");
+            WriteStop(error, $"Live execution requires {apiKeyVariable} in the process environment.");
             return 2;
         }
 
@@ -57,55 +71,106 @@ public static class ProviderBenchmarkCommand
         using var knowledgeClient = CreateProviderClient("extraction", experiment);
         using var retrievalClient = CreateProviderClient("retrieval", experiment);
         using var evaluationClient = CreateProviderClient("evaluation", experiment);
-        var knowledgeOptions = new OpenAiKnowledgeProcessorOptions(
-            DataTransmissionApproved: true,
-            ProviderControlsVerified: true,
-            MaxInputBytes: 131_072,
-            MaxOutputTokens: BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
-            MaxRequestBytes: BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
-            MaxResponseBytes: 262_144,
-            MaxRequestsPerProcess: BenchmarkScoring.ExtractionCaseCount *
-                BenchmarkExecutionLimits.MaximumAttemptsPerCase,
-            MaxRetries: BenchmarkExecutionLimits.MaximumRetriesPerCase,
-            RequestTimeoutSeconds: 20);
-        var retrievalOptions = new OpenAiRetrievalItemGeneratorOptions(
-            true,
-            true,
-            131_072,
-            BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
-            BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
-            262_144,
-            BenchmarkScoring.RetrievalCaseCount * BenchmarkExecutionLimits.MaximumAttemptsPerCase,
-            BenchmarkExecutionLimits.MaximumRetriesPerCase,
-            20);
-        var evaluationOptions = new OpenAiAnswerEvaluatorOptions(
-            true,
-            true,
-            131_072,
-            BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
-            BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
-            262_144,
-            BenchmarkScoring.EvaluationCaseCount * BenchmarkExecutionLimits.MaximumAttemptsPerCase,
-            BenchmarkExecutionLimits.MaximumRetriesPerCase,
-            20);
+
+        var (knowledgeProcessor, retrievalItemGenerator, answerEvaluator) = CreateProviders(
+            providerSelection,
+            apiKey,
+            knowledgeClient,
+            retrievalClient,
+            evaluationClient);
 
         var runner = new BenchmarkRunner(
-            new OpenAiKnowledgeProcessor(knowledgeClient, apiKey, knowledgeOptions),
-            new OpenAiRetrievalItemGenerator(retrievalClient, apiKey, retrievalOptions),
-            new OpenAiAnswerEvaluator(evaluationClient, apiKey, evaluationOptions),
-            experiment);
+            knowledgeProcessor,
+            retrievalItemGenerator,
+            answerEvaluator,
+            experiment,
+            providerSelection);
 
         if (options.GetValueOrDefault("--benchmark-version", "v1") == "v2")
         {
             var selection = ParseWorkflowSelection(options.GetValueOrDefault("--workflow", "all"));
             var v2Report = await runner.RunV2Async(selection, CancellationToken.None);
-            BenchmarkV2ReportWriter.Write(v2Report, Console.Out);
+            BenchmarkV2ReportWriter.Write(v2Report, output);
             return 0;
         }
 
         var report = await runner.RunAsync(CancellationToken.None);
-        BenchmarkReportWriter.Write(report, Console.Out);
+        BenchmarkReportWriter.Write(report, output);
         return report.Passed ? 0 : 1;
+    }
+
+    private static (IKnowledgeProcessor Knowledge, IRetrievalItemGenerator Retrieval, IAnswerEvaluator Evaluation) CreateProviders(
+        BenchmarkProviderSelection providerSelection,
+        string apiKey,
+        HttpClient knowledgeClient,
+        HttpClient retrievalClient,
+        HttpClient evaluationClient)
+    {
+        if (providerSelection.ProviderIdentifier == BenchmarkProviders.Anthropic)
+        {
+            var knowledgeOptions = new AnthropicBenchmarkProviderOptions(
+                DataTransmissionApproved: true,
+                ProviderControlsVerified: true,
+                MaxInputBytes: BenchmarkExecutionLimits.MaximumInputBytesPerAttempt,
+                MaxOutputTokens: BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
+                MaxRequestBytes: BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
+                MaxResponseBytes: BenchmarkExecutionLimits.MaximumResponseBytesPerAttempt,
+                MaxRequestsPerProcess: BenchmarkScoring.ExtractionCaseCount *
+                    BenchmarkExecutionLimits.MaximumAttemptsPerCase,
+                MaxRetries: BenchmarkExecutionLimits.MaximumRetriesPerCase,
+                RequestTimeoutSeconds: 20);
+            var retrievalOptions = knowledgeOptions with
+            {
+                MaxRequestsPerProcess = BenchmarkScoring.RetrievalCaseCount *
+                    BenchmarkExecutionLimits.MaximumAttemptsPerCase
+            };
+            var evaluationOptions = knowledgeOptions with
+            {
+                MaxRequestsPerProcess = BenchmarkScoring.EvaluationCaseCount *
+                    BenchmarkExecutionLimits.MaximumAttemptsPerCase
+            };
+            return (
+                new AnthropicKnowledgeProcessor(knowledgeClient, apiKey, knowledgeOptions),
+                new AnthropicRetrievalItemGenerator(retrievalClient, apiKey, retrievalOptions),
+                new AnthropicAnswerEvaluator(evaluationClient, apiKey, evaluationOptions));
+        }
+
+        var openAiKnowledgeOptions = new OpenAiKnowledgeProcessorOptions(
+            DataTransmissionApproved: true,
+            ProviderControlsVerified: true,
+            MaxInputBytes: BenchmarkExecutionLimits.MaximumInputBytesPerAttempt,
+            MaxOutputTokens: BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
+            MaxRequestBytes: BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
+            MaxResponseBytes: BenchmarkExecutionLimits.MaximumResponseBytesPerAttempt,
+            MaxRequestsPerProcess: BenchmarkScoring.ExtractionCaseCount *
+                BenchmarkExecutionLimits.MaximumAttemptsPerCase,
+            MaxRetries: BenchmarkExecutionLimits.MaximumRetriesPerCase,
+            RequestTimeoutSeconds: 20);
+        var openAiRetrievalOptions = new OpenAiRetrievalItemGeneratorOptions(
+            true,
+            true,
+            BenchmarkExecutionLimits.MaximumInputBytesPerAttempt,
+            BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
+            BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
+            BenchmarkExecutionLimits.MaximumResponseBytesPerAttempt,
+            BenchmarkScoring.RetrievalCaseCount * BenchmarkExecutionLimits.MaximumAttemptsPerCase,
+            BenchmarkExecutionLimits.MaximumRetriesPerCase,
+            20);
+        var openAiEvaluationOptions = new OpenAiAnswerEvaluatorOptions(
+            true,
+            true,
+            BenchmarkExecutionLimits.MaximumInputBytesPerAttempt,
+            BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
+            BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
+            BenchmarkExecutionLimits.MaximumResponseBytesPerAttempt,
+            BenchmarkScoring.EvaluationCaseCount * BenchmarkExecutionLimits.MaximumAttemptsPerCase,
+            BenchmarkExecutionLimits.MaximumRetriesPerCase,
+            20);
+
+        return (
+            new OpenAiKnowledgeProcessor(knowledgeClient, apiKey, openAiKnowledgeOptions),
+            new OpenAiRetrievalItemGenerator(retrievalClient, apiKey, openAiRetrievalOptions),
+            new OpenAiAnswerEvaluator(evaluationClient, apiKey, openAiEvaluationOptions));
     }
 
     private static HttpClient CreateProviderClient(string workflow, LunaExperimentArm experiment) =>
@@ -116,9 +181,15 @@ public static class ProviderBenchmarkCommand
             Timeout = Timeout.InfiniteTimeSpan
         };
 
-    private static bool TryParse(string[] args, out Dictionary<string, string> options)
+    private static bool TryParse(
+        string[] args,
+        out Dictionary<string, string> options,
+        out BenchmarkProviderSelection providerSelection,
+        out string error)
     {
         options = new Dictionary<string, string>(StringComparer.Ordinal);
+        providerSelection = BenchmarkProviderSelection.Default;
+        error = "Invalid arguments. Use --mode preflight or --mode live-synthetic with supported options.";
         if (args.Length % 2 != 0)
         {
             return false;
@@ -131,6 +202,16 @@ public static class ProviderBenchmarkCommand
             {
                 return false;
             }
+        }
+
+        if (!BenchmarkProviderSelection.TryResolve(
+                options.GetValueOrDefault("--provider"),
+                options.GetValueOrDefault("--model"),
+                out providerSelection,
+                out var providerError))
+        {
+            error = providerError;
+            return false;
         }
 
         var version = options.GetValueOrDefault("--benchmark-version", "v1");
@@ -167,10 +248,16 @@ public static class ProviderBenchmarkCommand
         options.TryGetValue(key, out var value) &&
         string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
 
-    private static void WriteExecutionPlan(IReadOnlyDictionary<string, string> options)
+    private static void WriteExecutionPlan(
+        TextWriter output,
+        IReadOnlyDictionary<string, string> options,
+        BenchmarkProviderSelection providerSelection)
     {
-        Console.WriteLine(
-            $"execution_plan benchmark_version={options.GetValueOrDefault("--benchmark-version", "v1")} " +
+        output.WriteLine(
+            $"execution_plan provider={providerSelection.ProviderIdentifier} " +
+            $"model={providerSelection.ModelIdentifier} " +
+            $"schema_envelope={providerSelection.SchemaEnvelopeMode} " +
+            $"benchmark_version={options.GetValueOrDefault("--benchmark-version", "v1")} " +
             $"workflow={options.GetValueOrDefault("--workflow", "all")} " +
             $"experiment={options.GetValueOrDefault("--experiment", "none")} " +
             $"maximum_retries_per_case={BenchmarkExecutionLimits.MaximumRetriesPerCase} " +
@@ -183,6 +270,6 @@ public static class ProviderBenchmarkCommand
             "status=not_started");
     }
 
-    private static void WriteStop(string reason) =>
-        Console.Error.WriteLine($"benchmark_stopped reason={reason}");
+    private static void WriteStop(TextWriter error, string reason) =>
+        error.WriteLine($"benchmark_stopped reason={reason}");
 }
