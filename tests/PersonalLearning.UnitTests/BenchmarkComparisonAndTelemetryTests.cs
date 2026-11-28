@@ -1703,17 +1703,59 @@ public sealed class BenchmarkComparisonAndTelemetryTests
 
             File.Delete(Path.Combine(tempDir, "r1_anthropic_baseline_duplicate.log"));
 
-            // Malformed telemetry line fails closed.
-            await File.WriteAllTextAsync(
-                Path.Combine(tempDir, "corrupt.log"),
-                BenchmarkTelemetrySerializer.LinePrefix + "{not-valid-json\n");
-            var corruptErr = new StringWriter();
-            Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(
-                ["--mode", "compare", "--input-dir", tempDir],
-                new StringWriter(),
-                corruptErr,
+            // Malformed or invalid-schema telemetry lines fail closed (never silently coerced to openai).
+            var invalidPayloads = new[]
+            {
+                "{not-valid-json",
+                "{}",
+                "{\"telemetryVersion\":\"2.1\",\"benchmarkVersion\":\"2\",\"arm\":\"baseline\",\"repeatIndex\":2,\"providerEnvelope\":{\"providerIdentifier\":\"gemini\",\"requestedModel\":\"gemini-3\"},\"workflows\":[],\"cases\":[]}",
+                "{\"telemetryVersion\":\"2.1\",\"benchmarkVersion\":\"2\",\"arm\":\"unknown-arm\",\"repeatIndex\":1,\"providerEnvelope\":{\"providerIdentifier\":\"openai\",\"requestedModel\":\"gpt-6-luna\"},\"workflows\":[],\"cases\":[]}",
+                "{\"telemetryVersion\":\"2.1\",\"benchmarkVersion\":\"2\",\"arm\":\"baseline\",\"repeatIndex\":0,\"providerEnvelope\":{\"providerIdentifier\":\"openai\",\"requestedModel\":\"gpt-6-luna\"},\"workflows\":[],\"cases\":[]}",
+                "{\"telemetryVersion\":\"2.1\",\"benchmarkVersion\":\"2\",\"arm\":\"baseline\",\"repeatIndex\":-5,\"providerEnvelope\":{\"providerIdentifier\":\"openai\",\"requestedModel\":\"gpt-6-luna\"},\"workflows\":[],\"cases\":[]}",
+                "{\"telemetryVersion\":\"2.1\",\"benchmarkVersion\":\"2\",\"arm\":\"baseline\",\"repeatIndex\":1001,\"providerEnvelope\":{\"providerIdentifier\":\"openai\",\"requestedModel\":\"gpt-6-luna\"},\"workflows\":[],\"cases\":[]}",
+                "{\"telemetryVersion\":\"9.9\",\"benchmarkVersion\":\"2\",\"arm\":\"baseline\",\"repeatIndex\":1,\"providerEnvelope\":{\"providerIdentifier\":\"openai\",\"requestedModel\":\"gpt-6-luna\"},\"workflows\":[],\"cases\":[]}",
+                "{\"telemetryVersion\":\"2.1\",\"benchmarkVersion\":\"2\",\"arm\":\"baseline\",\"repeatIndex\":1,\"providerEnvelope\":{\"providerIdentifier\":\"openai\",\"requestedModel\":\"gpt-6-luna\"}}"
+            };
+            var corruptPath = Path.Combine(tempDir, "corrupt.log");
+            foreach (var invalidPayload in invalidPayloads)
+            {
+                await File.WriteAllTextAsync(
+                    corruptPath,
+                    BenchmarkTelemetrySerializer.LinePrefix + invalidPayload + "\n");
+                var corruptErr = new StringWriter();
+                Assert.Equal(2, await ProviderBenchmarkCommand.RunAsync(
+                    ["--mode", "compare", "--input-dir", tempDir],
+                    new StringWriter(),
+                    corruptErr,
+                    _ => null));
+                Assert.Contains("Malformed or unsupported telemetry_v2_1=", corruptErr.ToString());
+            }
+
+            File.Delete(corruptPath);
+
+            // Swapped direction (--left-provider openai --right-provider anthropic) works as expected.
+            var swappedOut = new StringWriter();
+            var swappedErr = new StringWriter();
+            Assert.Equal(0, await ProviderBenchmarkCommand.RunAsync(
+                [
+                    "--mode", "compare",
+                    "--input-dir", tempDir,
+                    "--left-provider", "openai",
+                    "--right-provider", "anthropic",
+                    "--planned-repeats", "2"
+                ],
+                swappedOut,
+                swappedErr,
                 _ => null));
-            Assert.Contains("Malformed telemetry_v2_1=", corruptErr.ToString());
+            Assert.Equal(string.Empty, swappedErr.ToString());
+            var swappedLine = swappedOut.ToString()
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Single(l => l.StartsWith(BenchmarkComparisonReportWriter.ComparisonLinePrefix, StringComparison.Ordinal));
+            using (var swappedDoc = JsonDocument.Parse(swappedLine[BenchmarkComparisonReportWriter.ComparisonLinePrefix.Length..]))
+            {
+                Assert.Equal("openai", swappedDoc.RootElement.GetProperty("leftProvider").GetProperty("providerIdentifier").GetString());
+                Assert.Equal("anthropic", swappedDoc.RootElement.GetProperty("rightProvider").GetProperty("providerIdentifier").GetString());
+            }
 
             // Invalid compare argument combinations fail closed.
             string[][] invalidCompareArgs =
@@ -1739,6 +1781,155 @@ public sealed class BenchmarkComparisonAndTelemetryTests
                 Directory.Delete(tempDir, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public async Task CliCompareHandlesOneSidedDirectoriesBomWhitespaceAndLiveRepeatIndexPropagation()
+    {
+        var clock = new FakeBenchmarkClock(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
+        var openaiRun = await ExecuteFakeV2ArmAsync(
+            BenchmarkProviderSelection.Default,
+            LunaExperimentArm.None,
+            clock,
+            "gpt-6-luna-2026-11-28",
+            100,
+            ValidCommitSha,
+            repeatIndex: 1);
+        var anthropicRun = await ExecuteFakeV2ArmAsync(
+            BenchmarkProviderSelection.AnthropicHaiku55,
+            LunaExperimentArm.None,
+            clock,
+            "claude-haiku-5-5",
+            90,
+            ValidCommitSha,
+            repeatIndex: 1);
+
+        // 1. OpenAI-only directory under default (left=anthropic, right=openai) preserves Anthropic identity & Option A parity.
+        var openAiOnlyDir = Path.Combine(Path.GetTempPath(), $"provider-benchmark-openai-only-{Guid.NewGuid():N}");
+        var anthropicOnlyDir = Path.Combine(Path.GetTempPath(), $"provider-benchmark-anthropic-only-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(openAiOnlyDir);
+        Directory.CreateDirectory(anthropicOnlyDir);
+        try
+        {
+            // Also verify BOM followed by leading spaces is parsed cleanly.
+            var telemetryLine = BenchmarkTelemetrySerializer.LinePrefix + BenchmarkTelemetrySerializer.Serialize(openaiRun.Telemetry!);
+            await File.WriteAllTextAsync(
+                Path.Combine(openAiOnlyDir, "r1_openai_baseline.log"),
+                "\uFEFF   " + telemetryLine + "\n",
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+            var oaiOut = new StringWriter();
+            var oaiErr = new StringWriter();
+            Assert.Equal(0, await ProviderBenchmarkCommand.RunAsync(
+                ["--mode", "compare", "--input-dir", openAiOnlyDir, "--include-estimated-cost", "true"],
+                oaiOut,
+                oaiErr,
+                _ => null));
+            Assert.Equal(string.Empty, oaiErr.ToString());
+
+            var oaiLines = oaiOut.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var oaiComp = Assert.Single(oaiLines, l => l.StartsWith(BenchmarkComparisonReportWriter.ComparisonLinePrefix, StringComparison.Ordinal));
+            var oaiCost = Assert.Single(oaiLines, l => l.StartsWith(BenchmarkComparisonReportWriter.EstimatedCostLinePrefix, StringComparison.Ordinal));
+
+            using (var doc = JsonDocument.Parse(oaiComp[BenchmarkComparisonReportWriter.ComparisonLinePrefix.Length..]))
+            {
+                Assert.Equal("anthropic", doc.RootElement.GetProperty("leftProvider").GetProperty("providerIdentifier").GetString());
+                Assert.Equal("claude-haiku-5-5", doc.RootElement.GetProperty("leftProvider").GetProperty("requestedModel").GetString());
+                Assert.Equal(0, doc.RootElement.GetProperty("leftProvider").GetProperty("runCount").GetInt32());
+                Assert.Equal("openai", doc.RootElement.GetProperty("rightProvider").GetProperty("providerIdentifier").GetString());
+                Assert.Equal(1, doc.RootElement.GetProperty("rightProvider").GetProperty("runCount").GetInt32());
+                Assert.True(doc.RootElement.GetProperty("envelopeAndParity").GetProperty("settingDifferences").GetArrayLength() > 0);
+                foreach (var wfDiff in doc.RootElement.GetProperty("envelopeAndParity").GetProperty("workflowSchemaDifferences").EnumerateArray())
+                {
+                    Assert.False(wfDiff.GetProperty("providerSchemasIdentical").GetBoolean());
+                }
+            }
+
+            using (var costDoc = JsonDocument.Parse(oaiCost[BenchmarkComparisonReportWriter.EstimatedCostLinePrefix.Length..]))
+            {
+                Assert.Equal("anthropic", costDoc.RootElement.GetProperty("left").GetProperty("providerIdentifier").GetString());
+                Assert.Equal("openai", costDoc.RootElement.GetProperty("right").GetProperty("providerIdentifier").GetString());
+            }
+
+            // 2. Anthropic-only directory under default (left=anthropic, right=openai) preserves OpenAI identity on the right side.
+            WriteReportToFile(Path.Combine(anthropicOnlyDir, "r1_anthropic_baseline.log"), anthropicRun, withBom: false);
+            var antOut = new StringWriter();
+            var antErr = new StringWriter();
+            Assert.Equal(0, await ProviderBenchmarkCommand.RunAsync(
+                ["--mode", "compare", "--input-dir", anthropicOnlyDir, "--include-estimated-cost", "true"],
+                antOut,
+                antErr,
+                _ => null));
+            Assert.Equal(string.Empty, antErr.ToString());
+
+            var antLines = antOut.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var antComp = Assert.Single(antLines, l => l.StartsWith(BenchmarkComparisonReportWriter.ComparisonLinePrefix, StringComparison.Ordinal));
+            var antCost = Assert.Single(antLines, l => l.StartsWith(BenchmarkComparisonReportWriter.EstimatedCostLinePrefix, StringComparison.Ordinal));
+
+            using (var doc = JsonDocument.Parse(antComp[BenchmarkComparisonReportWriter.ComparisonLinePrefix.Length..]))
+            {
+                Assert.Equal("anthropic", doc.RootElement.GetProperty("leftProvider").GetProperty("providerIdentifier").GetString());
+                Assert.Equal(1, doc.RootElement.GetProperty("leftProvider").GetProperty("runCount").GetInt32());
+                Assert.Equal("openai", doc.RootElement.GetProperty("rightProvider").GetProperty("providerIdentifier").GetString());
+                Assert.Equal("gpt-6-luna", doc.RootElement.GetProperty("rightProvider").GetProperty("requestedModel").GetString());
+                Assert.Equal(0, doc.RootElement.GetProperty("rightProvider").GetProperty("runCount").GetInt32());
+            }
+
+            using (var costDoc = JsonDocument.Parse(antCost[BenchmarkComparisonReportWriter.EstimatedCostLinePrefix.Length..]))
+            {
+                Assert.Equal("anthropic", costDoc.RootElement.GetProperty("left").GetProperty("providerIdentifier").GetString());
+                Assert.Equal("openai", costDoc.RootElement.GetProperty("right").GetProperty("providerIdentifier").GetString());
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(openAiOnlyDir))
+            {
+                Directory.Delete(openAiOnlyDir, recursive: true);
+            }
+
+            if (Directory.Exists(anthropicOnlyDir))
+            {
+                Directory.Delete(anthropicOnlyDir, recursive: true);
+            }
+        }
+
+        // 3. Live-synthetic mode propagates --repeat-index 3 into emitted telemetry_v2_1= using fake HTTP handlers.
+        var extIdx = 0;
+        var liveOut = new StringWriter();
+        var liveErr = new StringWriter();
+        var liveExit = await ProviderBenchmarkCommand.RunAsync(
+            [
+                "--mode", "live-synthetic",
+                "--provider", "anthropic",
+                "--model", "claude-haiku-5-5",
+                "--benchmark-version", "v2",
+                "--workflow", "extraction",
+                "--repeat-index", "3",
+                "--source-revision", ValidCommitSha,
+                "--independent-authorization", "true",
+                "--disclosure-verified", "true",
+                "--data-transmission-approved", "true",
+                "--provider-controls-verified", "true",
+                "--confirm-synthetic-only", "true"
+            ],
+            liveOut,
+            liveErr,
+            name => name == "ANTHROPIC_API_KEY" ? "fake-test-key" : null,
+            _ => new ScriptedHandler((_, _) =>
+            {
+                var json = JsonSerializer.Serialize(SyntheticExtractionBenchmarkV2.Cases[extIdx++].Output, JsonOptions);
+                return Task.FromResult(WrapProviderSuccess(isAnthropic: true, "claude-haiku-5-5", json));
+            }));
+
+        Assert.Equal(0, liveExit);
+        Assert.Equal(string.Empty, liveErr.ToString());
+        var emittedTelemetryLine = liveOut.ToString()
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Single(l => l.StartsWith(BenchmarkTelemetrySerializer.LinePrefix, StringComparison.Ordinal));
+        Assert.True(BenchmarkTelemetrySerializer.TryDeserializeStrict(emittedTelemetryLine, out var parsedLive));
+        Assert.Equal(3, parsedLive!.RepeatIndex);
+        Assert.All(parsedLive.Cases, c => Assert.Equal(3, c.RepeatIndex));
     }
 
     private static void WriteReportToFile(string path, BenchmarkV2Report report, bool withBom)

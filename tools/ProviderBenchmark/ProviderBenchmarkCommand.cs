@@ -85,7 +85,8 @@ public static class ProviderBenchmarkCommand
         string[] args,
         TextWriter output,
         TextWriter error,
-        Func<string, string?> getEnvironmentVariable)
+        Func<string, string?> getEnvironmentVariable,
+        Func<string, HttpMessageHandler>? createInnerHandler = null)
     {
         if (!TryParse(args, out var options, out var providerSelection, out var repeatIndex, out var compareRequest, out var parseError))
         {
@@ -134,9 +135,10 @@ public static class ProviderBenchmarkCommand
             experiment,
             sourceRevision,
             repeatIndex);
-        using var knowledgeClient = telemetryCollector.CreateHttpClient("extraction", new HttpClientHandler());
-        using var retrievalClient = telemetryCollector.CreateHttpClient("retrieval", new HttpClientHandler());
-        using var evaluationClient = telemetryCollector.CreateHttpClient("evaluation", new HttpClientHandler());
+        Func<string, HttpMessageHandler> handlerFactory = createInnerHandler ?? (_ => new HttpClientHandler());
+        using var knowledgeClient = telemetryCollector.CreateHttpClient("extraction", handlerFactory("extraction"));
+        using var retrievalClient = telemetryCollector.CreateHttpClient("retrieval", handlerFactory("retrieval"));
+        using var evaluationClient = telemetryCollector.CreateHttpClient("evaluation", handlerFactory("evaluation"));
 
         var (knowledgeProcessor, retrievalItemGenerator, answerEvaluator) = CreateProviders(
             providerSelection,
@@ -211,15 +213,15 @@ public static class ProviderBenchmarkCommand
 
             foreach (var rawLine in File.ReadLines(file))
             {
-                var line = rawLine.Trim().TrimStart('\uFEFF');
+                var line = rawLine.Trim().TrimStart('\uFEFF').TrimStart();
                 if (!line.StartsWith(BenchmarkTelemetrySerializer.LinePrefix, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                if (!BenchmarkTelemetrySerializer.TryDeserialize(line, out var telemetry) || telemetry is null)
+                if (!BenchmarkTelemetrySerializer.TryDeserializeStrict(line, out var telemetry) || telemetry is null)
                 {
-                    WriteStop(error, "Malformed telemetry_v2_1= line encountered in --input-dir.");
+                    WriteStop(error, "Malformed or unsupported telemetry_v2_1= line encountered in --input-dir.");
                     return 2;
                 }
 
@@ -254,12 +256,17 @@ public static class ProviderBenchmarkCommand
             return 2;
         }
 
+        BenchmarkProviderSelection.TryResolve(request.LeftProvider, null, out var expectedLeft, out _);
+        BenchmarkProviderSelection.TryResolve(request.RightProvider, null, out var expectedRight, out _);
+
         var comparisonOptions = new BenchmarkComparisonOptions(
             PlannedRepeats: request.PlannedRepeats,
             ExtractionImprovementMargin: request.ExtractionMargin,
             RetrievalNonInferiorityMargin: request.RetrievalMargin,
             EvaluationNonInferiorityMargin: request.EvaluationMargin,
-            RateCards: request.IncludeEstimatedCost ? DocumentedOfficialRateCards : null);
+            RateCards: request.IncludeEstimatedCost ? DocumentedOfficialRateCards : null,
+            ExpectedLeftProvider: expectedLeft,
+            ExpectedRightProvider: expectedRight);
 
         var report = BenchmarkComparisonEngine.Compare(leftRuns, rightRuns, comparisonOptions);
         BenchmarkComparisonReportWriter.Write(report, output);
