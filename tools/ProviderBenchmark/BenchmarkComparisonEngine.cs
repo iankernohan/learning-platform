@@ -960,7 +960,15 @@ public static class BenchmarkComparisonEngine
             mismatches.Add("execution_bounds_mismatch");
         }
 
-        foreach (var arm in leftRuns.Select(r => r.Arm).Intersect(rightRuns.Select(r => r.Arm), StringComparer.Ordinal))
+        var sharedArms = leftRuns.Select(r => r.Arm)
+            .Intersect(rightRuns.Select(r => r.Arm), StringComparer.Ordinal)
+            .ToArray();
+        if (leftRuns.Count > 0 && rightRuns.Count > 0 && sharedArms.Length == 0)
+        {
+            mismatches.Add("no_shared_arms");
+        }
+
+        foreach (var arm in sharedArms)
         {
             var lArm = leftRuns.Where(r => r.Arm == arm).ToArray();
             var rArm = rightRuns.Where(r => r.Arm == arm).ToArray();

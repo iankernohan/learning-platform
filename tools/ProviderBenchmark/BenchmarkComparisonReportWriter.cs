@@ -58,7 +58,7 @@ public static class BenchmarkTelemetrySerializer
         "1.4"
     };
 
-    private static readonly HashSet<string> AllowedValidatorNames = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> AllowedValidatorNames = new(StringComparer.Ordinal)
     {
         "KnowledgeExtractionValidator",
         "RetrievalItemGenerationValidator",
@@ -573,8 +573,7 @@ public static class BenchmarkTelemetrySerializer
         Enum.IsDefined(diagnostic.Stage) &&
         Enum.IsDefined(diagnostic.Category) &&
         AllowedDiagnosticCodes.Contains(diagnostic.Code) &&
-        (diagnostic.ValidationSubcode is null || AllowedValidationSubcodes.Contains(diagnostic.ValidationSubcode)) &&
-        AllowedValidatorNames.Count > 0;
+        (diagnostic.ValidationSubcode is null || AllowedValidationSubcodes.Contains(diagnostic.ValidationSubcode));
 
     private static int? SafeAttemptTokenCount(int? value) =>
         value is >= 0 and <= 10_000_000 ? value : null;
@@ -644,6 +643,7 @@ public static class BenchmarkComparisonReportWriter
     private static readonly HashSet<string> AllowedParityMismatchCodes = new(StringComparer.Ordinal)
     {
         "missing_provider_runs",
+        "no_shared_arms",
         "benchmark_version_mismatch",
         "execution_bounds_mismatch",
         "missing_workflow_extraction",
@@ -904,10 +904,9 @@ public static class BenchmarkComparisonReportWriter
                 RightStrippedConstraints = (sd.RightStrippedConstraints ?? [])
                     .Where(BenchmarkFingerprintCalculator.IsSafeStrippedConstraint)
                     .ToArray(),
-                AuthoritativeLocalValidator = sd.AuthoritativeLocalValidator is
-                    "KnowledgeExtractionValidator" or "RetrievalItemGenerationValidator" or "AnswerEvaluationValidator"
-                        ? sd.AuthoritativeLocalValidator
-                        : BenchmarkTelemetryVersions.UnknownValue
+                AuthoritativeLocalValidator = BenchmarkTelemetrySerializer.AllowedValidatorNames.Contains(sd.AuthoritativeLocalValidator)
+                    ? sd.AuthoritativeLocalValidator
+                    : BenchmarkTelemetryVersions.UnknownValue
             }).ToArray();
 
         var safeMissingMeta = (parity.MissingOrUnknownMetadata ?? [])

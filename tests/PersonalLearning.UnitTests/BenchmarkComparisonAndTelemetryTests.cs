@@ -946,6 +946,261 @@ public sealed class BenchmarkComparisonAndTelemetryTests
             _ => null));
     }
 
+    [Fact]
+    public void SeparateReasoningBillingAndRateCardValidationWorkAsExpected()
+    {
+        var separateCard = new BenchmarkRateCard(
+            ProviderIdentifier: "openai",
+            ModelIdentifier: "gpt-6-luna",
+            EffectiveDate: new DateOnly(2026, 11, 28),
+            SourceKind: BenchmarkRateSourceKind.OwnerSupplied,
+            InputUsdPerMillionTokens: 0.10m,
+            OutputUsdPerMillionTokens: 0.50m,
+            SourceReference: "owner-rate-card",
+            ReasoningBillingMode: BenchmarkReasoningBillingMode.SeparateFromOutputTokens,
+            ReasoningOutputUsdPerMillionTokens: 2.00m);
+
+        var attemptWithReasoning = new BenchmarkAttemptTelemetry(
+            AttemptNumber: 1,
+            IsRetry: false,
+            RetriedAfterAttempt: false,
+            RequestedProvider: "openai",
+            RequestedModel: "gpt-6-luna",
+            ReturnedModel: "gpt-6-luna-2026-11-18",
+            ModelSnapshot: "gpt-6-luna-2026-11-18",
+            SnapshotStatus: BenchmarkSnapshotStatus.DatedSnapshot,
+            StartedAtUtc: null,
+            CompletedAtUtc: null,
+            LatencyMs: 75,
+            HttpStatusCode: 200,
+            Outcome: BenchmarkAttemptOutcome.Succeeded,
+            DiagnosticCode: null,
+            Usage: new BenchmarkDetailedTokenUsage(1_000, 1_000, 0, null, 200, 50, 1_200));
+
+        // 1000 * 0.10/M + 200 * 0.50/M + 50 * 2.00/M = 0.0001 + 0.0001 + 0.0001 = 0.0003
+        var complete = BenchmarkCostEstimator.EstimateAttempt(attemptWithReasoning, separateCard);
+        Assert.True(complete.IsComplete);
+        Assert.Null(complete.ReasoningIncludedSubcomponentUsd);
+        Assert.Equal(0.0001m, complete.ReasoningSeparateUsd);
+        Assert.Equal(0.0003m, complete.ExactEstimatedUsd);
+
+        var missingReasoningUsage = attemptWithReasoning with
+        {
+            Usage = attemptWithReasoning.Usage! with { ReasoningOutputTokens = null }
+        };
+        var partialUsage = BenchmarkCostEstimator.EstimateAttempt(missingReasoningUsage, separateCard);
+        Assert.False(partialUsage.IsComplete);
+        Assert.Contains("missing_reasoning_token_usage", partialUsage.MissingComponents);
+        Assert.Equal(0.0002m, partialUsage.ExactEstimatedUsd);
+
+        var cardMissingRate = separateCard with { ReasoningOutputUsdPerMillionTokens = null };
+        var partialRate = BenchmarkCostEstimator.EstimateAttempt(attemptWithReasoning, cardMissingRate);
+        Assert.False(partialRate.IsComplete);
+        Assert.Contains("missing_reasoning_output_rate", partialRate.MissingComponents);
+
+        Assert.Throws<ArgumentException>(() => (separateCard with { EffectiveDate = default }).Validate());
+        Assert.Throws<ArgumentException>(() => (separateCard with { ProviderIdentifier = "unknown" }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (separateCard with { InputUsdPerMillionTokens = -0.01m }).Validate());
+        Assert.Throws<ArgumentException>(() => (separateCard with { SourceReference = "unsafe/ref with spaces" }).Validate());
+
+        var anthropicTelemetry = BenchmarkRunTelemetryFactory.CreateV2(
+            outcomes: [],
+            selection: BenchmarkWorkflowSelection.Extraction,
+            providerSelection: BenchmarkProviderSelection.AnthropicHaiku55);
+        Assert.Throws<ArgumentException>(() => BenchmarkCostEstimator.EstimateRun(anthropicTelemetry, separateCard));
+    }
+
+    [Fact]
+    public async Task InterruptedRunBuildsPartialTelemetryAndV1RunsPreserveCompatWithTelemetry()
+    {
+        var clock = new FakeBenchmarkClock(new DateTimeOffset(2026, 11, 28, 22, 0, 0, TimeSpan.Zero));
+        using var cts = new CancellationTokenSource();
+        var collector = new BenchmarkTelemetryCollector(
+            clock,
+            BenchmarkProviderSelection.Default,
+            LunaExperimentArm.None,
+            ValidCommitSha);
+
+        var calls = 0;
+        using var extClient = collector.CreateHttpClient("extraction", new ScriptedHandler((_, _) =>
+        {
+            clock.AdvanceMilliseconds(50);
+            var index = calls++;
+            if (index >= 2)
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            }
+
+            var json = JsonSerializer.Serialize(SyntheticExtractionBenchmarkV2.Cases[index].Output, JsonOptions);
+            return Task.FromResult(WrapProviderSuccess(false, "gpt-6-luna-2026-11-18", json));
+        }));
+        using var unusedClient = collector.CreateHttpClient("retrieval", new ScriptedHandler((_, _) =>
+            throw new InvalidOperationException("Not called")));
+
+        var runner = new BenchmarkRunner(
+            new OpenAiKnowledgeProcessor(
+                extClient,
+                OpenAiTestKey,
+                new OpenAiKnowledgeProcessorOptions(true, true, 131_072, 2_048, 262_144, 262_144, 30, 2, 20)),
+            new OpenAiRetrievalItemGenerator(
+                unusedClient,
+                OpenAiTestKey,
+                new OpenAiRetrievalItemGeneratorOptions(true, true, 131_072, 2_048, 262_144, 262_144, 30, 2, 20)),
+            new OpenAiAnswerEvaluator(
+                unusedClient,
+                OpenAiTestKey,
+                new OpenAiAnswerEvaluatorOptions(true, true, 131_072, 2_048, 262_144, 262_144, 60, 2, 20)),
+            LunaExperimentArm.None,
+            BenchmarkProviderSelection.Default,
+            collector,
+            clock,
+            ValidCommitSha);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            runner.RunV2Async(BenchmarkWorkflowSelection.Extraction, cts.Token));
+
+        var partial = collector.BuildPartialV2Telemetry(BenchmarkWorkflowSelection.Extraction);
+        var wf = Assert.Single(partial.Workflows);
+        Assert.Equal(5, wf.PlannedCaseCount);
+        Assert.Equal(2, wf.ExecutedCaseCount);
+        Assert.Equal(3, wf.MissingCaseCount);
+        Assert.Equal(BenchmarkUsageCompleteness.IncompleteMissingCases, wf.Usage.CompletenessStatus);
+        Assert.False(wf.Usage.IsComplete);
+        Assert.Equal(2, wf.CaseLatency.SampleCount);
+        Assert.Equal(3, wf.CaseLatency.MissingCount);
+
+        // Also verify no_shared_arms parity mismatch when left and right have disjoint arms.
+        var leftBaselineOnly = BenchmarkRunTelemetryFactory.CreateV2(
+            outcomes: [],
+            selection: BenchmarkWorkflowSelection.Extraction,
+            providerSelection: BenchmarkProviderSelection.Default,
+            lunaExperiment: LunaExperimentArm.None);
+        var rightInstructionsOnly = BenchmarkRunTelemetryFactory.CreateV2(
+            outcomes: [],
+            selection: BenchmarkWorkflowSelection.Extraction,
+            providerSelection: BenchmarkProviderSelection.AnthropicHaiku55,
+            lunaExperiment: LunaExperimentArm.InstructionsOnly);
+        var disjointArms = BenchmarkComparisonEngine.Compare(
+            leftBaselineOnly,
+            rightInstructionsOnly,
+            new BenchmarkComparisonOptions(TimeProvider: clock));
+        Assert.False(disjointArms.EnvelopeAndParity.IsMatchedCorpusAndScorer);
+        Assert.Contains("no_shared_arms", disjointArms.EnvelopeAndParity.ParityMismatches);
+
+        // Verify v1 BenchmarkRunner captures telemetry while BenchmarkReportWriter preserves unchanged v1 output without cost.
+        var v1Collector = new BenchmarkTelemetryCollector(
+            clock,
+            BenchmarkProviderSelection.Default,
+            LunaExperimentArm.None,
+            ValidCommitSha);
+        var v1ExtIdx = 0;
+        using var v1ExtClient = v1Collector.CreateHttpClient("extraction", new ScriptedHandler((_, _) =>
+        {
+            clock.AdvanceMilliseconds(30);
+            var testCase = SyntheticBenchmarkCases.Extraction[v1ExtIdx++];
+            var expected = SyntheticBenchmarkAnswerKey.ForExtraction(testCase.Id);
+            var contract = new KnowledgeExtractionContract(
+                KnowledgeExtractionVersions.Current,
+                expected.Concepts.Select((concept, idx) => new ExtractedConcept(
+                    $"c-{idx + 1}", concept.Name, concept.Definition, null, concept.Evidence, 0.95, [])).ToArray(),
+                expected.Relationships.Select(rel => new ExtractedRelationship(
+                    $"c-{expected.Concepts.ToList().FindIndex(c => c.Name == rel.FromConceptName) + 1}",
+                    $"c-{expected.Concepts.ToList().FindIndex(c => c.Name == rel.ToConceptName) + 1}",
+                    rel.Type,
+                    rel.Evidence,
+                    0.95,
+                    [])).ToArray());
+            return Task.FromResult(WrapProviderSuccess(false, "gpt-6-luna-2026-11-18", JsonSerializer.Serialize(contract, JsonOptions)));
+        }));
+        var v1RetIdx = 0;
+        using var v1RetClient = v1Collector.CreateHttpClient("retrieval", new ScriptedHandler(async (req, ct) =>
+        {
+            clock.AdvanceMilliseconds(40);
+            var testCase = SyntheticBenchmarkCases.Retrieval[v1RetIdx++];
+            var expectedItems = SyntheticBenchmarkAnswerKey.ForRetrieval(testCase.Id);
+            var body = await req.Content!.ReadAsStringAsync(ct);
+            using var reqDoc = JsonDocument.Parse(body);
+            var projJson = reqDoc.RootElement.GetProperty("input")[1].GetProperty("content").GetString()!;
+            using var proj = JsonDocument.Parse(projJson);
+            var concepts = proj.RootElement.GetProperty("concepts").EnumerateArray().ToArray();
+            var rels = proj.RootElement.GetProperty("relationships").EnumerateArray().ToArray();
+            var items = expectedItems.Select(expected => new
+            {
+                exerciseType = expected.ExerciseType,
+                conceptAliases = expected.ConceptNames.Select(name =>
+                    concepts.Single(c => c.GetProperty("name").GetString() == name).GetProperty("alias").GetString()).ToArray(),
+                relationshipAlias = expected.RelationshipFromName is null
+                    ? null
+                    : rels.Single(r =>
+                        concepts.Single(c => c.GetProperty("alias").GetString() == r.GetProperty("fromConceptAlias").GetString()).GetProperty("name").GetString() == expected.RelationshipFromName &&
+                        concepts.Single(c => c.GetProperty("alias").GetString() == r.GetProperty("toConceptAlias").GetString()).GetProperty("name").GetString() == expected.RelationshipToName)
+                        .GetProperty("alias").GetString()
+            }).ToArray();
+            return WrapProviderSuccess(false, "gpt-6-luna-2026-11-18", JsonSerializer.Serialize(new { version = RetrievalItemGenerationVersions.Current, items }));
+        }));
+        var v1EvalIdx = 0;
+        using var v1EvalClient = v1Collector.CreateHttpClient("evaluation", new ScriptedHandler((_, _) =>
+        {
+            clock.AdvanceMilliseconds(20);
+            var testCase = SyntheticBenchmarkCases.Evaluation[v1EvalIdx++];
+            var expected = SyntheticBenchmarkAnswerKey.ForEvaluation(testCase.Id);
+            var evidence = testCase.Input.SourceEvidence[0];
+            var res = new AnswerEvaluationResult(
+                AnswerEvaluationValidator.CurrentContractVersion,
+                expected.Correctness,
+                [],
+                [],
+                [evidence],
+                evidence,
+                expected.Correctness == AnswerCorrectness.Incorrect ? SchedulingRating.Again : SchedulingRating.Good,
+                0.9,
+                null,
+                false,
+                expected.Kind switch
+                {
+                    EvaluationAnswerKind.PartiallyCorrect or EvaluationAnswerKind.CorrectPoorExplanation => AnswerCompleteness.Partial,
+                    EvaluationAnswerKind.Incorrect or EvaluationAnswerKind.PlausibleMisconception => AnswerCompleteness.Incomplete,
+                    _ => AnswerCompleteness.Complete
+                },
+                expected.Kind switch
+                {
+                    EvaluationAnswerKind.PartiallyCorrect => ConceptualUnderstanding.Partial,
+                    EvaluationAnswerKind.Incorrect or EvaluationAnswerKind.PlausibleMisconception => ConceptualUnderstanding.Misunderstood,
+                    EvaluationAnswerKind.CorrectPoorExplanation => ConceptualUnderstanding.NotDemonstrated,
+                    _ => ConceptualUnderstanding.Demonstrated
+                },
+                AnswerRelevance.Relevant);
+            return Task.FromResult(WrapProviderSuccess(false, "gpt-6-luna-2026-11-18", JsonSerializer.Serialize(res, JsonOptions)));
+        }));
+
+        var v1Runner = new BenchmarkRunner(
+            new OpenAiKnowledgeProcessor(v1ExtClient, OpenAiTestKey, new OpenAiKnowledgeProcessorOptions(true, true, 131_072, 2_048, 262_144, 262_144, 30, 2, 20)),
+            new OpenAiRetrievalItemGenerator(v1RetClient, OpenAiTestKey, new OpenAiRetrievalItemGeneratorOptions(true, true, 131_072, 2_048, 262_144, 262_144, 30, 2, 20)),
+            new OpenAiAnswerEvaluator(v1EvalClient, OpenAiTestKey, new OpenAiAnswerEvaluatorOptions(true, true, 131_072, 2_048, 262_144, 262_144, 60, 2, 20)),
+            LunaExperimentArm.None,
+            BenchmarkProviderSelection.Default,
+            v1Collector,
+            clock,
+            ValidCommitSha);
+
+        var v1Report = await v1Runner.RunAsync(CancellationToken.None);
+        Assert.True(v1Report.Passed);
+        Assert.NotNull(v1Report.Telemetry);
+        Assert.Equal("1", v1Report.Telemetry!.BenchmarkVersion);
+        Assert.Equal(40, v1Report.Telemetry.ExecutedCaseCount);
+        Assert.Equal(0, v1Report.Telemetry.MissingCaseCount);
+        Assert.Equal(1_100d, v1Report.Telemetry.TotalDurationMs);
+        Assert.Equal(300d, v1Report.Telemetry.Workflows[0].CaseLatency.TotalMs);
+        Assert.Equal(400d, v1Report.Telemetry.Workflows[1].CaseLatency.TotalMs);
+        Assert.Equal(400d, v1Report.Telemetry.Workflows[2].CaseLatency.TotalMs);
+
+        using var v1Writer = new StringWriter();
+        BenchmarkReportWriter.Write(v1Report, v1Writer);
+        Assert.DoesNotContain("costUsd", v1Writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("telemetry_v2_1=", v1Writer.ToString(), StringComparison.Ordinal);
+    }
+
     private static async Task<BenchmarkV2Report> ExecuteFakeV2ArmAsync(
         BenchmarkProviderSelection provider,
         LunaExperimentArm arm,
