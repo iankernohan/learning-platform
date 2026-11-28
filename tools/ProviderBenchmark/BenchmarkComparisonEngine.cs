@@ -18,7 +18,9 @@ public sealed record BenchmarkComparisonOptions(
     int CostRoundingDecimals = BenchmarkCostEstimator.DefaultRoundingDecimals,
     ulong BootstrapSeed = 0x94_2026_1128UL,
     int BootstrapIterations = 2_000,
-    TimeProvider? TimeProvider = null);
+    TimeProvider? TimeProvider = null,
+    BenchmarkProviderSelection? ExpectedLeftProvider = null,
+    BenchmarkProviderSelection? ExpectedRightProvider = null);
 
 public sealed record BenchmarkProviderParticipantSummary(
     string ProviderIdentifier,
@@ -259,10 +261,12 @@ public static class BenchmarkComparisonEngine
         var benchmarkVersion = leftRuns.FirstOrDefault()?.BenchmarkVersion
             ?? rightRuns.First().BenchmarkVersion;
 
+        var leftFallbackProvider = effectiveOptions.ExpectedLeftProvider ?? BenchmarkProviderSelection.Default;
+        var rightFallbackProvider = effectiveOptions.ExpectedRightProvider ?? BenchmarkProviderSelection.AnthropicHaiku55;
         var leftAnchor = leftRuns.FirstOrDefault()?.ProviderEnvelope
-            ?? BenchmarkFingerprintCalculator.CreateProviderEnvelope(BenchmarkProviderSelection.Default, LunaExperimentArm.None);
+            ?? BenchmarkFingerprintCalculator.CreateProviderEnvelope(leftFallbackProvider, LunaExperimentArm.None);
         var rightAnchor = rightRuns.FirstOrDefault()?.ProviderEnvelope
-            ?? BenchmarkFingerprintCalculator.CreateProviderEnvelope(BenchmarkProviderSelection.AnthropicHaiku55, LunaExperimentArm.None);
+            ?? BenchmarkFingerprintCalculator.CreateProviderEnvelope(rightFallbackProvider, LunaExperimentArm.None);
 
         var leftParticipant = BuildParticipantSummary(leftRuns, leftAnchor);
         var rightParticipant = BuildParticipantSummary(rightRuns, rightAnchor);

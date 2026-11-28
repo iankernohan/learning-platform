@@ -145,6 +145,96 @@ public static class BenchmarkTelemetrySerializer
         }
     }
 
+    public static bool TryDeserializeStrict(string jsonOrPrefixedLine, out BenchmarkRunTelemetry? telemetry)
+    {
+        telemetry = null;
+        if (string.IsNullOrWhiteSpace(jsonOrPrefixedLine))
+        {
+            return false;
+        }
+
+        var trimmed = jsonOrPrefixedLine.Trim().TrimStart('\uFEFF').TrimStart();
+        if (trimmed.StartsWith(LinePrefix, StringComparison.Ordinal))
+        {
+            trimmed = trimmed[LinePrefix.Length..];
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(trimmed);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            if (!root.TryGetProperty("telemetryVersion", out var versionProp) ||
+                versionProp.ValueKind != JsonValueKind.String ||
+                !string.Equals(versionProp.GetString(), BenchmarkTelemetryVersions.TelemetryVersion, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (!root.TryGetProperty("benchmarkVersion", out var benchmarkVersionProp) ||
+                benchmarkVersionProp.ValueKind != JsonValueKind.String ||
+                benchmarkVersionProp.GetString() is not ("1" or "2"))
+            {
+                return false;
+            }
+
+            if (!root.TryGetProperty("arm", out var armProp) ||
+                armProp.ValueKind != JsonValueKind.String ||
+                !BenchmarkFingerprintCalculator.TryParseArm(armProp.GetString(), out _))
+            {
+                return false;
+            }
+
+            if (!root.TryGetProperty("repeatIndex", out var repeatProp) ||
+                repeatProp.ValueKind != JsonValueKind.Number ||
+                !repeatProp.TryGetInt32(out var repeatIndex) ||
+                repeatIndex is < 1 or > 1_000)
+            {
+                return false;
+            }
+
+            if (!root.TryGetProperty("providerEnvelope", out var envelopeProp) ||
+                envelopeProp.ValueKind != JsonValueKind.Object ||
+                !envelopeProp.TryGetProperty("providerIdentifier", out var providerIdProp) ||
+                providerIdProp.ValueKind != JsonValueKind.String ||
+                !envelopeProp.TryGetProperty("requestedModel", out var requestedModelProp) ||
+                requestedModelProp.ValueKind != JsonValueKind.String ||
+                !BenchmarkProviderSelection.TryResolve(
+                    providerIdProp.GetString(),
+                    requestedModelProp.GetString(),
+                    out _,
+                    out _))
+            {
+                return false;
+            }
+
+            if (!root.TryGetProperty("workflows", out var workflowsProp) ||
+                workflowsProp.ValueKind != JsonValueKind.Array ||
+                !root.TryGetProperty("cases", out var casesProp) ||
+                casesProp.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            var parsed = JsonSerializer.Deserialize<BenchmarkRunTelemetry>(trimmed, JsonOptions);
+            if (parsed is null)
+            {
+                return false;
+            }
+
+            telemetry = Sanitize(parsed);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     public static BenchmarkRunTelemetry Sanitize(BenchmarkRunTelemetry telemetry)
     {
         var safeBenchmarkVersion = telemetry.BenchmarkVersion is "1" or "2"
