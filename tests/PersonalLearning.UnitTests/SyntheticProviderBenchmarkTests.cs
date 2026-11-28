@@ -19,6 +19,22 @@ public sealed class SyntheticProviderBenchmarkTests
     private const string TestApiKey = "synthetic-test-key";
 
     [Fact]
+    public void ScorerFingerprintNormalizesLfCrlfAndLoneCr()
+    {
+        const string source = "public class Scorer\n{\n    public int Value => 1;\n}\n";
+        var expected = Convert.ToHexString(BenchmarkRunManifestFactory.HashScorerSource(source));
+
+        Assert.Equal(
+            expected,
+            Convert.ToHexString(BenchmarkRunManifestFactory.HashScorerSource(
+                source.Replace("\n", "\r\n", StringComparison.Ordinal))));
+        Assert.Equal(
+            expected,
+            Convert.ToHexString(BenchmarkRunManifestFactory.HashScorerSource(
+                source.Replace("\n", "\r", StringComparison.Ordinal))));
+    }
+
+    [Fact]
     public void CorpusContainsFortyUniqueSyntheticCasesAndAllAnswerKinds()
     {
         Assert.Equal(10, SyntheticBenchmarkCases.Extraction.Count);

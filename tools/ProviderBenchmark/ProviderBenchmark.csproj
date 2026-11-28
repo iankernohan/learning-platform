@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="PersonalLearning.UnitTests" />
     <EmbeddedResource Include="BenchmarkScoring.cs" LogicalName="ProviderBenchmark.BenchmarkScoring.cs" />
     <EmbeddedResource Include="SyntheticExtractionBenchmarkV2.cs"
                       LogicalName="ProviderBenchmark.SyntheticExtractionBenchmarkV2.cs" />

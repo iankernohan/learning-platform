@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using PersonalLearning.Application.Ai;
 using PersonalLearning.Application.Knowledge;
@@ -124,11 +125,20 @@ public static class BenchmarkRunManifestFactory
                 .GetManifestResourceStream(resourceName)
                 ?? throw new InvalidOperationException("Benchmark scorer fingerprint resource is unavailable.");
             writer.Write(resourceName);
-            writer.Write(SHA256.HashData(stream));
+            using var reader = new StreamReader(stream);
+            writer.Write(HashScorerSource(reader.ReadToEnd()));
         }
 
         writer.Flush();
         return buffer.ToArray();
+    }
+
+    internal static byte[] HashScorerSource(string source)
+    {
+        var canonicalSource = source
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace("\r", "\n", StringComparison.Ordinal);
+        return SHA256.HashData(Encoding.UTF8.GetBytes(canonicalSource));
     }
 
     private static byte[] SerializeDatasetMaterial() =>
