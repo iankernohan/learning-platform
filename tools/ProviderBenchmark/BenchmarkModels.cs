@@ -80,6 +80,8 @@ public sealed record BenchmarkDiagnostic(
     string Code,
     string? ValidationSubcode);
 
+public sealed record BenchmarkTokenUsage(int? InputTokens, int? OutputTokens);
+
 public sealed record BenchmarkCaseOutcome(
     string CaseId,
     string Workflow,
@@ -87,7 +89,7 @@ public sealed record BenchmarkCaseOutcome(
     IReadOnlyList<BenchmarkFailure> Failures,
     IReadOnlyList<BenchmarkDiagnostic>? Diagnostics = null,
     int AttemptCount = 1,
-    ProviderUsage? ProviderUsage = null,
+    BenchmarkTokenUsage? ProviderUsage = null,
     string? ModelSnapshot = null);
 
 public sealed record WorkflowBenchmarkResult(
@@ -112,7 +114,7 @@ public sealed record BenchmarkWorkflowManifest(
     int RequiredPasses,
     int AttemptCount,
     string Status,
-    ProviderUsage? ProviderUsage);
+    BenchmarkTokenUsage? ProviderUsage);
 
 public sealed record BenchmarkRunSettings(
     int MaximumRetriesPerCase,
@@ -122,10 +124,7 @@ public sealed record BenchmarkRunSettings(
     int MaximumRequestBytes,
     int MaximumResponseBytes,
     int MaximumOutputTokens,
-    string SamplingConfiguration,
-    decimal MaximumEstimatedBudgetUsd,
-    bool ProviderSideHardLimitRequired,
-    bool CurrentRateVerificationRequired);
+    string SamplingConfiguration);
 
 public sealed record BenchmarkRunManifest(
     string ManifestVersion,
@@ -140,17 +139,17 @@ public sealed record BenchmarkRunManifest(
     string Status,
     IReadOnlyList<BenchmarkWorkflowManifest> Workflows);
 
-public sealed record CostPreflightResult(
-    bool Allowed,
-    string? StopReason,
-    decimal EstimatedMaximumCostUsd,
-    decimal InputUsdPerMillion,
-    decimal OutputUsdPerMillion,
-    decimal RemainingBudgetUsd,
-    int LogicalCalls,
-    int MaximumAttempts,
-    int MaximumInputTokensPerAttempt,
-    int MaximumOutputTokensPerAttempt);
+public static class BenchmarkExecutionLimits
+{
+    public const int MaximumInputBytesPerAttempt = 131_072;
+    public const int MaximumRequestBytesPerAttempt = 262_144;
+    public const int MaximumResponseBytesPerAttempt = 262_144;
+    public const int MaximumOutputTokensPerAttempt = 2_048;
+    public const int MaximumRetriesPerCase = 2;
+    public const int MaximumAttemptsPerCase = MaximumRetriesPerCase + 1;
+    public const int MaximumAttemptCount =
+        BenchmarkScoring.LogicalCallCount * MaximumAttemptsPerCase;
+}
 
 public enum BenchmarkWorkflowSelection
 {
@@ -194,7 +193,9 @@ public sealed record BenchmarkV2CaseOutcome(
     bool Passed,
     IReadOnlyList<BenchmarkV2ResultCode> ResultCodes,
     IReadOnlyList<BenchmarkV2OutcomeCategory> Categories,
-    int AttemptCount);
+    int AttemptCount,
+    BenchmarkTokenUsage? ProviderUsage = null,
+    string? ModelSnapshot = null);
 
 public sealed record BenchmarkV2WorkflowResult(
     string Workflow,
@@ -224,4 +225,5 @@ public sealed record BenchmarkV2RunManifest(
 public sealed record BenchmarkV2Report(
     IReadOnlyList<BenchmarkV2CaseOutcome> Cases,
     IReadOnlyList<BenchmarkV2WorkflowResult> Workflows,
-    BenchmarkV2RunManifest Manifest);
+    BenchmarkV2RunManifest Manifest,
+    LunaExperimentArm LunaExperiment = LunaExperimentArm.None);

@@ -34,17 +34,14 @@ public static class BenchmarkRunManifestFactory
         };
         var outcomes = report.Cases;
         var settings = new BenchmarkRunSettings(
-            BenchmarkCostPreflight.MaximumRetriesPerCase,
-            BenchmarkCostPreflight.MaximumAttemptsPerCase,
+            BenchmarkExecutionLimits.MaximumRetriesPerCase,
+            BenchmarkExecutionLimits.MaximumAttemptsPerCase,
             20,
-            131_072,
-            BenchmarkCostPreflight.MaximumRequestBytesPerAttempt,
-            262_144,
-            BenchmarkCostPreflight.MaximumOutputTokensPerAttempt,
-            "provider-defaults",
-            BenchmarkCostPreflight.MaximumBudgetUsd,
-            true,
-            true);
+            BenchmarkExecutionLimits.MaximumInputBytesPerAttempt,
+            BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
+            BenchmarkExecutionLimits.MaximumResponseBytesPerAttempt,
+            BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
+            "provider-defaults");
         return new BenchmarkRunManifest(
             "1",
             "SHA-256",
@@ -53,7 +50,7 @@ public static class BenchmarkRunManifestFactory
             Hash(ScorerMaterial()),
             outcomes.Count,
             SumAttempts(outcomes),
-            BenchmarkCostPreflight.MaximumAttemptCount,
+            BenchmarkExecutionLimits.MaximumAttemptCount,
             settings,
             report.Passed ? "passed" : "failed",
             workflows);
@@ -80,10 +77,9 @@ public static class BenchmarkRunManifestFactory
             .ToArray();
         var usage = usages.Length == 0
             ? null
-            : new PersonalLearning.Application.Ai.ProviderUsage(
+            : new BenchmarkTokenUsage(
                 SumReturned(usages.Select(value => value.InputTokens)),
-                SumReturned(usages.Select(value => value.OutputTokens)),
-                SumReturned(usages.Select(value => value.CostUsd)));
+                SumReturned(usages.Select(value => value.OutputTokens)));
         return new BenchmarkWorkflowManifest(
             workflow,
             "openai",
@@ -156,31 +152,24 @@ public static class BenchmarkRunManifestFactory
 
     private static int SumAttempts(IEnumerable<BenchmarkCaseOutcome> outcomes) =>
         outcomes.Sum(outcome =>
-            Math.Clamp(outcome.AttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase));
+            Math.Clamp(outcome.AttemptCount, 0, BenchmarkExecutionLimits.MaximumAttemptsPerCase));
 
-    private static ProviderUsage? SafeUsage(ProviderUsage? usage)
+    private static BenchmarkTokenUsage? SafeUsage(BenchmarkTokenUsage? usage)
     {
         if (usage is null)
         {
             return null;
         }
 
-        var safe = new ProviderUsage(
+        var safe = new BenchmarkTokenUsage(
             usage.InputTokens is >= 0 and <= 10_000_000 ? usage.InputTokens : null,
-            usage.OutputTokens is >= 0 and <= 10_000_000 ? usage.OutputTokens : null,
-            usage.CostUsd is >= 0 and <= 1_000 ? usage.CostUsd : null);
-        return safe.InputTokens is null && safe.OutputTokens is null && safe.CostUsd is null
+            usage.OutputTokens is >= 0 and <= 10_000_000 ? usage.OutputTokens : null);
+        return safe.InputTokens is null && safe.OutputTokens is null
             ? null
             : safe;
     }
 
     private static int? SumReturned(IEnumerable<int?> values)
-    {
-        var returned = values.Where(value => value.HasValue).Select(value => value!.Value).ToArray();
-        return returned.Length == 0 ? null : returned.Sum();
-    }
-
-    private static decimal? SumReturned(IEnumerable<decimal?> values)
     {
         var returned = values.Where(value => value.HasValue).Select(value => value!.Value).ToArray();
         return returned.Length == 0 ? null : returned.Sum();

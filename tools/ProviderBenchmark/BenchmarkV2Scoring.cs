@@ -15,7 +15,7 @@ public static class BenchmarkV2Scoring
             codes.Length == 0,
             codes,
             codes.Select(CategoryFor).Distinct().Order().ToArray(),
-            Math.Clamp(attemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase));
+            Math.Clamp(attemptCount, 0, BenchmarkExecutionLimits.MaximumAttemptsPerCase));
     }
 
     public static BenchmarkV2ResultCode MapExtractionResult(

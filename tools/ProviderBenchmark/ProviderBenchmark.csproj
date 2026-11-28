@@ -20,6 +20,8 @@
                       LogicalName="ProviderBenchmark.AnswerEvaluationBenchmarkV2Key.cs" />
     <EmbeddedResource Include="BenchmarkV2Scoring.cs"
                       LogicalName="ProviderBenchmark.BenchmarkV2Scoring.cs" />
+    <EmbeddedResource Include="SyntheticProviderBenchmarkHoldoutV1.cs"
+                      LogicalName="ProviderBenchmark.SyntheticProviderBenchmarkHoldoutV1.cs" />
     <EmbeddedResource Include="..\..\src\PersonalLearning.Application\Knowledge\KnowledgeExtractionValidator.cs"
                       LogicalName="PersonalLearning.Application.Knowledge.KnowledgeExtractionValidator.cs" />
     <EmbeddedResource Include="..\..\src\PersonalLearning.Application\RetrievalItems\RetrievalItemGenerationValidator.cs"

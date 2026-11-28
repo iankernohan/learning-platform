@@ -28,6 +28,9 @@ Prioritize a working end-to-end learning lifecycle over speculative infrastructu
 - Work in small, reviewable increments.
 - Inspect before changing.
 - Prefer the simplest maintainable solution.
+- The owner manages costs, budgets, billing, and spending limits. Agents must
+  not investigate or enforce them as task prerequisites. This does not grant
+  approval for a new paid service, deployment, or other approval-gated action.
 - Preserve source provenance and review history.
 - Keep deterministic business logic outside LLM prompts.
 - Use AI for interpretation and language tasks, not for operations that should be deterministic.

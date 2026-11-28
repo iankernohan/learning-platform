@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PersonalLearning.Application.Ai;
+using PersonalLearning.Infrastructure.Knowledge;
 
 namespace ProviderBenchmark;
 
@@ -24,7 +26,7 @@ public static class BenchmarkV2ReportWriter
                 Categories = outcome.Categories.Where(Enum.IsDefined).ToArray()
             })
             .ToArray();
-        var manifest = BenchmarkV2RunManifestFactory.Create(outcomes);
+        var manifest = BenchmarkV2RunManifestFactory.Create(outcomes, report.LunaExperiment);
         writer.WriteLine($"manifest_v2={JsonSerializer.Serialize(manifest, ReportJsonOptions)}");
         foreach (var outcome in outcomes)
         {
@@ -39,7 +41,9 @@ public static class BenchmarkV2ReportWriter
                 status = outcome.Passed ? "passed" : "failed",
                 categories,
                 result_codes = resultCodes,
-                attempt_count = Math.Clamp(outcome.AttemptCount, 0, BenchmarkCostPreflight.MaximumAttemptsPerCase)
+                attempt_count = Math.Clamp(outcome.AttemptCount, 0, BenchmarkExecutionLimits.MaximumAttemptsPerCase),
+                model_snapshot = SafeModel(outcome.ModelSnapshot),
+                provider_usage = SafeUsage(outcome.ProviderUsage)
             }, ReportJsonOptions));
         }
 
@@ -65,4 +69,25 @@ public static class BenchmarkV2ReportWriter
 
     private static string SafeWorkflow(string workflow) =>
         workflow is "extraction" or "retrieval" or "evaluation" ? workflow : "unknown";
+
+    private static string? SafeModel(string? value) =>
+        value is { Length: > 0 and <= 100 } &&
+        value.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-') &&
+        (value == OpenAiKnowledgeProcessor.Model ||
+         value.StartsWith(OpenAiKnowledgeProcessor.Model + "-", StringComparison.Ordinal))
+            ? value
+            : null;
+
+    private static BenchmarkTokenUsage? SafeUsage(BenchmarkTokenUsage? usage)
+    {
+        if (usage is null)
+        {
+            return null;
+        }
+
+        var safe = new BenchmarkTokenUsage(
+            usage.InputTokens is >= 0 and <= 10_000_000 ? usage.InputTokens : null,
+            usage.OutputTokens is >= 0 and <= 10_000_000 ? usage.OutputTokens : null);
+        return safe.InputTokens is null && safe.OutputTokens is null ? null : safe;
+    }
 }

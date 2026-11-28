@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net.Http;
 using PersonalLearning.Infrastructure.Knowledge;
 using PersonalLearning.Infrastructure.ReviewSessions;
@@ -12,13 +11,9 @@ public static class ProviderBenchmarkCommand
     [
         "--mode",
         "--benchmark-version",
+        "--experiment",
         "--workflow",
-        "--input-usd-per-million",
-        "--output-usd-per-million",
-        "--rates-verified-on",
-        "--remaining-budget-usd",
         "--independent-authorization",
-        "--provider-hard-limit-verified",
         "--disclosure-verified",
         "--data-transmission-approved",
         "--provider-controls-verified",
@@ -29,47 +24,19 @@ public static class ProviderBenchmarkCommand
     {
         if (!TryParse(args, out var options))
         {
-            WriteStop("Invalid arguments. Use --mode preflight or --mode live-synthetic with all required values.");
-            return 2;
-        }
-
-        if (!TryReadDecimal(options, "--input-usd-per-million", out var inputRate) ||
-            !TryReadDecimal(options, "--output-usd-per-million", out var outputRate) ||
-            !TryReadDecimal(options, "--remaining-budget-usd", out var remaining) ||
-            !DateOnly.TryParseExact(
-                options.GetValueOrDefault("--rates-verified-on"),
-                "yyyy-MM-dd",
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out var ratesVerifiedOn))
-        {
-            WriteStop("Preflight requires positive rates, verified remaining headroom, and a rate verification date.");
-            return 2;
-        }
-
-        var todayUtc = DateOnly.FromDateTime(DateTime.UtcNow);
-        var preflight = BenchmarkCostPreflight.Evaluate(
-            inputRate,
-            outputRate,
-            ratesVerifiedOn,
-            remaining,
-            todayUtc);
-        WritePreflight(preflight, ratesVerifiedOn);
-        if (!preflight.Allowed)
-        {
-            WriteStop(preflight.StopReason!);
+            WriteStop("Invalid arguments. Use --mode preflight or --mode live-synthetic with supported options.");
             return 2;
         }
 
         var mode = options["--mode"];
         if (mode == "preflight")
         {
+            WriteExecutionPlan(options);
             return 0;
         }
 
         if (mode != "live-synthetic" ||
             !IsTrue(options, "--independent-authorization") ||
-            !IsTrue(options, "--provider-hard-limit-verified") ||
             !IsTrue(options, "--disclosure-verified") ||
             !IsTrue(options, "--data-transmission-approved") ||
             !IsTrue(options, "--provider-controls-verified") ||
@@ -86,45 +53,47 @@ public static class ProviderBenchmarkCommand
             return 2;
         }
 
-        using var knowledgeClient = CreateProviderClient();
-        using var retrievalClient = CreateProviderClient();
-        using var evaluationClient = CreateProviderClient();
+        var experiment = ParseExperiment(options.GetValueOrDefault("--experiment"));
+        using var knowledgeClient = CreateProviderClient("extraction", experiment);
+        using var retrievalClient = CreateProviderClient("retrieval", experiment);
+        using var evaluationClient = CreateProviderClient("evaluation", experiment);
         var knowledgeOptions = new OpenAiKnowledgeProcessorOptions(
             DataTransmissionApproved: true,
             ProviderControlsVerified: true,
             MaxInputBytes: 131_072,
-            MaxOutputTokens: BenchmarkCostPreflight.MaximumOutputTokensPerAttempt,
-            MaxRequestBytes: BenchmarkCostPreflight.MaximumRequestBytesPerAttempt,
+            MaxOutputTokens: BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
+            MaxRequestBytes: BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
             MaxResponseBytes: 262_144,
             MaxRequestsPerProcess: BenchmarkScoring.ExtractionCaseCount *
-                BenchmarkCostPreflight.MaximumAttemptsPerCase,
-            MaxRetries: BenchmarkCostPreflight.MaximumRetriesPerCase,
+                BenchmarkExecutionLimits.MaximumAttemptsPerCase,
+            MaxRetries: BenchmarkExecutionLimits.MaximumRetriesPerCase,
             RequestTimeoutSeconds: 20);
         var retrievalOptions = new OpenAiRetrievalItemGeneratorOptions(
             true,
             true,
             131_072,
-            BenchmarkCostPreflight.MaximumOutputTokensPerAttempt,
-            BenchmarkCostPreflight.MaximumRequestBytesPerAttempt,
+            BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
+            BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
             262_144,
-            BenchmarkScoring.RetrievalCaseCount * BenchmarkCostPreflight.MaximumAttemptsPerCase,
-            BenchmarkCostPreflight.MaximumRetriesPerCase,
+            BenchmarkScoring.RetrievalCaseCount * BenchmarkExecutionLimits.MaximumAttemptsPerCase,
+            BenchmarkExecutionLimits.MaximumRetriesPerCase,
             20);
         var evaluationOptions = new OpenAiAnswerEvaluatorOptions(
             true,
             true,
             131_072,
-            BenchmarkCostPreflight.MaximumOutputTokensPerAttempt,
-            BenchmarkCostPreflight.MaximumRequestBytesPerAttempt,
+            BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt,
+            BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt,
             262_144,
-            BenchmarkScoring.EvaluationCaseCount * BenchmarkCostPreflight.MaximumAttemptsPerCase,
-            BenchmarkCostPreflight.MaximumRetriesPerCase,
+            BenchmarkScoring.EvaluationCaseCount * BenchmarkExecutionLimits.MaximumAttemptsPerCase,
+            BenchmarkExecutionLimits.MaximumRetriesPerCase,
             20);
 
         var runner = new BenchmarkRunner(
             new OpenAiKnowledgeProcessor(knowledgeClient, apiKey, knowledgeOptions),
             new OpenAiRetrievalItemGenerator(retrievalClient, apiKey, retrievalOptions),
-            new OpenAiAnswerEvaluator(evaluationClient, apiKey, evaluationOptions));
+            new OpenAiAnswerEvaluator(evaluationClient, apiKey, evaluationOptions),
+            experiment);
 
         if (options.GetValueOrDefault("--benchmark-version", "v1") == "v2")
         {
@@ -139,8 +108,10 @@ public static class ProviderBenchmarkCommand
         return report.Passed ? 0 : 1;
     }
 
-    private static HttpClient CreateProviderClient() =>
-        new(new HttpClientHandler(), disposeHandler: true)
+    private static HttpClient CreateProviderClient(string workflow, LunaExperimentArm experiment) =>
+        new(experiment != LunaExperimentArm.None
+            ? new LunaContextExperimentHandler(workflow, experiment, new HttpClientHandler())
+            : new HttpClientHandler(), disposeHandler: true)
         {
             Timeout = Timeout.InfiniteTimeSpan
         };
@@ -167,9 +138,11 @@ public static class ProviderBenchmarkCommand
         return options.TryGetValue("--mode", out var mode) &&
             mode is "preflight" or "live-synthetic" &&
             version is "v1" or "v2" &&
+            (!options.TryGetValue("--experiment", out var experiment) ||
+             (version == "v2" && experiment is LunaContextExperimentHandler.InstructionsVersion
+                 or LunaContextExperimentHandler.ReducedContextVersion)) &&
             workflow is "all" or "extraction" or "retrieval" or "evaluation" &&
-            (version == "v2" || workflow == "all") &&
-            HasRequiredPreflightOptions(options);
+            (version == "v2" || workflow == "all");
     }
 
     private static BenchmarkWorkflowSelection ParseWorkflowSelection(string workflow) =>
@@ -182,38 +155,32 @@ public static class ProviderBenchmarkCommand
             _ => throw new ArgumentOutOfRangeException(nameof(workflow))
         };
 
-    private static bool HasRequiredPreflightOptions(IReadOnlyDictionary<string, string> options) =>
-        options.ContainsKey("--input-usd-per-million") &&
-        options.ContainsKey("--output-usd-per-million") &&
-        options.ContainsKey("--rates-verified-on") &&
-        options.ContainsKey("--remaining-budget-usd");
-
-    private static bool TryReadDecimal(
-        IReadOnlyDictionary<string, string> options,
-        string key,
-        out decimal value) =>
-        decimal.TryParse(
-            options.GetValueOrDefault(key),
-            NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture,
-            out value);
+    private static LunaExperimentArm ParseExperiment(string? experiment) => experiment switch
+    {
+        null => LunaExperimentArm.None,
+        LunaContextExperimentHandler.InstructionsVersion => LunaExperimentArm.InstructionsOnly,
+        LunaContextExperimentHandler.ReducedContextVersion => LunaExperimentArm.InstructionsAndReducedContext,
+        _ => throw new ArgumentOutOfRangeException(nameof(experiment))
+    };
 
     private static bool IsTrue(IReadOnlyDictionary<string, string> options, string key) =>
         options.TryGetValue(key, out var value) &&
         string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
 
-    private static void WritePreflight(CostPreflightResult result, DateOnly ratesVerifiedOn)
+    private static void WriteExecutionPlan(IReadOnlyDictionary<string, string> options)
     {
         Console.WriteLine(
-            $"preflight model=gpt-6-luna rates_verified_on={ratesVerifiedOn:yyyy-MM-dd} " +
-            $"calls={result.LogicalCalls} max_attempts={result.MaximumAttempts} " +
-            $"input_usd_per_million={result.InputUsdPerMillion.ToString("0.########", CultureInfo.InvariantCulture)} " +
-            $"output_usd_per_million={result.OutputUsdPerMillion.ToString("0.########", CultureInfo.InvariantCulture)} " +
-            $"input_tokens_per_attempt<={result.MaximumInputTokensPerAttempt} " +
-            $"output_tokens_per_attempt<={result.MaximumOutputTokensPerAttempt} " +
-            $"estimated_maximum_usd={result.EstimatedMaximumCostUsd.ToString("0.000000", CultureInfo.InvariantCulture)} " +
-            $"remaining_usd={result.RemainingBudgetUsd.ToString("0.00", CultureInfo.InvariantCulture)} " +
-            $"status={(result.Allowed ? "allowed" : "blocked")}");
+            $"execution_plan benchmark_version={options.GetValueOrDefault("--benchmark-version", "v1")} " +
+            $"workflow={options.GetValueOrDefault("--workflow", "all")} " +
+            $"experiment={options.GetValueOrDefault("--experiment", "none")} " +
+            $"maximum_retries_per_case={BenchmarkExecutionLimits.MaximumRetriesPerCase} " +
+            $"maximum_attempts_per_case={BenchmarkExecutionLimits.MaximumAttemptsPerCase} " +
+            $"request_timeout_seconds=20 " +
+            $"maximum_input_bytes_per_attempt={BenchmarkExecutionLimits.MaximumInputBytesPerAttempt} " +
+            $"maximum_request_bytes_per_attempt={BenchmarkExecutionLimits.MaximumRequestBytesPerAttempt} " +
+            $"maximum_response_bytes_per_attempt={BenchmarkExecutionLimits.MaximumResponseBytesPerAttempt} " +
+            $"maximum_output_tokens_per_attempt={BenchmarkExecutionLimits.MaximumOutputTokensPerAttempt} " +
+            "status=not_started");
     }
 
     private static void WriteStop(string reason) =>

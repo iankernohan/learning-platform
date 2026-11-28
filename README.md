@@ -25,6 +25,11 @@ repository permissions and branch protection to enforce approval and merge
 restrictions. The readiness label is not a lock. Existing CI checks remain
 separate from this manual agent handoff.
 
+Role instructions live under `factory/` and are configured as manual-only
+custom agents for GitHub Copilot in `.github/agents/` (using `.github/skills/`)
+and for Antigravity in `.agents/agents/` (with `.agents/skills.json` exposing
+`.github/skills/`).
+
 ## Prerequisites
 
 - .NET 10 SDK (10.0.100 or later in the 10.0 line; `global.json` selects the latest installed feature band).
@@ -111,11 +116,11 @@ application's append-only review history after withdrawal. Increment
 require affected users to consent again.
 OpenAI GPT-6 Luna has
 been selected as the initial model. The owner has approved the minimized
-payload boundaries, required user disclosure, a $5 maximum-target monthly API
-budget, and synthetic benchmark gates; live use remains blocked on verification
-of current provider terms and controls/region,
-provider-side spend-limit configuration and verification, and benchmark
-results. See `spec/ai-provider-data-handling-decision.md`. Processing claims
+payload boundaries, required user disclosure, and synthetic benchmark gates;
+live user-content processing remains blocked on verification of current
+provider terms and controls/region and the benchmark results. The owner
+manages costs, budgets, billing, and spending limits. See
+`spec/ai-provider-data-handling-decision.md`. Processing claims
 expire after five minutes and can be reclaimed on a later request; attempt IDs
 prevent expired workers from persisting results after a newer claim. Concepts
 are automatically accepted
@@ -137,11 +142,9 @@ live calls or use real learning content or credentials for development/tests.
 The owner-approved payload is `OriginalContent` only; source ID, subject,
 topic, and other metadata are excluded. Before enabling it, confirm the
 required user disclosure is in place, verify current `gpt-6-luna` availability,
-Responses endpoint terms, retention and region/data controls, configure and
-verify a provider-side hard spending limit consistent with the $5
-maximum-target monthly budget (with $1 and $4 alerts), and apply operational
-limits. Owner-scoped current consent is enforced independently before each
-provider call. Application request counters are not a provider billing cap.
+Responses endpoint terms, retention and region/data controls, and apply
+operational limits. Owner-scoped current consent is enforced independently
+before each provider call.
 Provider selection or these configuration settings alone are not
 authorization.
 
@@ -172,8 +175,7 @@ field, uses the fixed OpenAI Responses endpoint and `gpt-6-luna` model, requests
 strict JSON Schema output, and sets `store: false`. It does not silently select
 another model or endpoint. It limits input and serialized request bytes, output
 tokens, response bytes, retries, total request time, and requests per process.
-The process request counter resets on restart and is not a monthly spend cap;
-configure and verify a hard account-level billing limit before activation.
+The process request counter resets on restart.
 The `ProviderControlsVerified` flag is an operator assertion, not an automatic
 check of OpenAI account settings or current terms.
 
@@ -240,12 +242,9 @@ The source-linked browser workflow can list persisted retrieval items and
 request generation after knowledge review. The runtime adapter is unavailable
 by default. It remains so until the approved payload boundary below and
 server-side consent enforcement are in place, provider terms and
-region/retention controls are verified, a provider account hard spend cap is
-configured and verified, and bounded request/token limits are applied. The
-owner has approved the payload boundary, required disclosure, and $5
-maximum-target monthly budget. Use a provider-side hard limit with $1 and $4
-alerts; application request counters are not a monthly spending cap. Provider
-selection or setting environment variables is not itself authorization. CI
+region/retention controls are verified, and bounded request/token limits are
+applied. The owner has approved the payload boundary and required disclosure.
+Provider selection or setting environment variables is not itself authorization. CI
 and local development must use fake providers only; do not make live calls or
 use real learning content or credentials in tests.
 
@@ -280,9 +279,8 @@ RetrievalItemGeneration__OpenAI__RequestTimeoutSeconds=30
 
 Activation fails at startup if either approval, the provider-control
 acknowledgment, the server-side secret, or any bounded limit is missing or
-outside its supported range. The process request counter resets on restart and
-is not a monthly spend cap; configure and verify a hard provider-account
-billing cap before activation. `ProviderControlsVerified` is an operator
+outside its supported range. The process request counter resets on restart.
+`ProviderControlsVerified` is an operator
 assertion, not an automatic check of provider settings or current terms.
 Responses are untrusted: unknown aliases, malformed selections, unsupported
 types, and ungrounded or stale knowledge are rejected locally. Provider errors
@@ -386,20 +384,17 @@ confirmed review records; it has not been applied to production.
 The answer evaluator is unavailable by default. Keep it disabled until the
 owner-approved active-answer/minimum-context payload and server-side consent
 enforcement are in place; current model, Responses endpoint terms, retention
-and region/data controls are verified; a provider-side hard spending limit
-consistent with the $5 maximum-target monthly budget is configured and
-verified; and bounded operational limits are in place. Configure alerts at $1
-and $4; application request counters are not provider billing enforcement.
+and region/data controls are verified; and bounded operational limits are in
+place.
 The owner approved a synthetic benchmark with at least 20 answer-evaluation
 cases and a target of 18/20 passing, as well as gates for extraction and
 retrieval generation. The benchmark must pass all thresholds and zero-tolerance
-checks before live provider calls. No separate one-time benchmark spending
-allowance is approved; its amount is an owner decision if paid execution needs
-it. Provider selection or configuration flags alone are not authorization to
+checks before live provider calls with user content. Provider selection or
+configuration flags alone are not authorization to
 transmit user content. Before live use, confirm current account and endpoint
 settings; `ProviderControlsVerified` is an operator assertion, not an automatic
 check. See `spec/provider-benchmark.md` for the fixed synthetic corpus, blind
-scoring rules, fake-only tests, bounded cost preflight, and guarded run
+scoring rules, fake-only tests, the authorized screening, and guarded run
 instructions.
 
 When and only when those approvals and checks are complete, configure the API
