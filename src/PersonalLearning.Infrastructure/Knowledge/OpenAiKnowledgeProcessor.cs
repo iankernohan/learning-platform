@@ -16,13 +16,15 @@ public sealed record OpenAiKnowledgeProcessorOptions(
     int MaxResponseBytes,
     int MaxRequestsPerProcess,
     int MaxRetries,
-    int RequestTimeoutSeconds)
+    int RequestTimeoutSeconds,
+    string Model = OpenAiKnowledgeProcessor.Model)
 {
     public void Validate(string apiKey)
     {
         if (string.IsNullOrWhiteSpace(apiKey) ||
             !DataTransmissionApproved ||
             !ProviderControlsVerified ||
+            !AiModelIdentifier.IsValid(Model) ||
             MaxInputBytes is < 1 or > 131_072 ||
             MaxOutputTokens is < 1 or > 8_192 ||
             MaxRequestBytes is < 1 or > 262_144 ||
@@ -32,7 +34,7 @@ public sealed record OpenAiKnowledgeProcessorOptions(
             RequestTimeoutSeconds is < 1 or > 60)
         {
             throw new InvalidOperationException(
-                "OpenAI knowledge processing requires explicit approval, verified provider controls, a server-side key, and bounded limits.");
+                "OpenAI knowledge processing requires explicit approval, verified provider controls, a server-side key, a valid model identifier, and bounded limits.");
         }
     }
 }
@@ -49,6 +51,8 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor, IProviderCal
     private readonly string _apiKey;
     private readonly OpenAiKnowledgeProcessorOptions _options;
     private int _requestsStarted;
+
+    public string ConfiguredModel => _options.Model;
 
     public int LastAttemptCount { get; private set; }
 
@@ -85,7 +89,7 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor, IProviderCal
         var userContent = KnowledgeExtractionWorkflowSpec.CreateUserContent(request);
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            model = Model,
+            model = ConfiguredModel,
             store = false,
             max_output_tokens = _options.MaxOutputTokens,
             input = new object[]
@@ -169,7 +173,7 @@ public sealed class OpenAiKnowledgeProcessor : IKnowledgeProcessor, IProviderCal
                         response,
                         _options.MaxResponseBytes,
                         deadline.Token);
-                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, Model);
+                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, ConfiguredModel);
                     return ParseExtraction(responseBytes);
                 }
             }
