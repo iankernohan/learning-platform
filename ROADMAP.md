@@ -7,8 +7,8 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-11-29, `main` (commit `2a696d4`, CI run
-[46282674283](https://github.com/iankernohan/learning-platform/actions/runs/46282674283)
+As of 2026-11-29, `main` (commit `88987c9`, CI run
+[46284077628](https://github.com/iankernohan/learning-platform/actions/runs/46284077628)
 passed both `backend` and `frontend`) contains the .NET modular monolith, React
 frontend, PostgreSQL migrations, and CI. Authentication, source capture,
 source-linked knowledge review and retrieval generation, retrieval-item
@@ -135,11 +135,13 @@ Current Milestone 10 status:
   (`knowledge-extraction-v2`, `retrieval-generation-v2`,
   `answer-evaluation-v4`), and added closed-enum `BenchmarkValidationDiagnostics`
   without changing embedded validators or pinned hashes.
-- **Controlled activation readiness (#67):** The evidence-backed go/no-go
-  checklist, safeguard inventory, immutable benchmark/waiver history, residual
-  risks, and rollback steps are recorded in `spec/provider-activation-readiness.md`,
-  keeping all providers **not activated** pending separate owner checks and
-  approvals.
+- **Controlled activation readiness (#67 — completed and merged in PR #117):**
+  The evidence-backed go/no-go checklist, safeguard inventory, immutable
+  benchmark/waiver history, residual risks, and rollback steps are recorded in
+  `spec/provider-activation-readiness.md` (`88987c9`, CI run
+  [46284077628](https://github.com/iankernohan/learning-platform/actions/runs/46284077628)
+  passed), keeping all providers **not activated** pending separate owner checks
+  and approvals.
 
 The full learning lifecycle is **not yet available with the default
 configuration**: all three model-backed workflows remain unavailable and
@@ -159,12 +161,13 @@ deployment, or real user content without separate explicit owner approval. See
 
 The progress dashboard, full-lifecycle integration coverage, and A2UI
 presentation are implemented and verified in merged PRs #55, #56, and #59.
-GitHub milestones 1–9 are closed after verifying their implementation outcomes
-and passing CI. Milestone 10 implementation and documentation deliverables are
-complete (#110 merged in PR #115, #111 merged in PR #116, and #67 readiness
-checklist in `spec/provider-activation-readiness.md`; #66 and #112 closed as
-`not planned` per the owner's 2026-11-28 waiver); live provider activation and
-deployment remain blocked pending separate owner approvals.
+GitHub milestones 1–10 are closed after verifying their implementation and
+documentation deliverables and passing CI (Milestone 10 completed `#110` in
+PR #115, `#111` in PR #116, and `#67` in PR #117; `#66` and `#112` were closed
+as `not planned` per the owner's 2026-11-28 waiver). Live provider activation
+and production deployment remain blocked pending separate owner approvals.
+GitHub Milestone 11 (`Deployment & Operations Hardening`) is open with sequenced
+pre-deployment hardening issues `#118`–`#121`; `#118` is marked `factory:ready`.
 
 ## Delivery sequence
 
@@ -183,19 +186,19 @@ capabilities or planned work outside those milestones.
 | 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged (#31, #36). Gated answer-evaluation adapter merged in #45; live use remains approval-gated. | Implemented; GitHub milestone closed |
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation with allowlisted components/actions and ordinary React fallback merged in #59. | Implemented; GitHub milestone closed |
-| 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), and controlled activation readiness checklist (#67, `spec/provider-activation-readiness.md`) completed. Owner chose on 2026-11-28 to proceed with `gpt-6-luna` while preserving switchability and to waive further live Luna release-gate benchmarking (#66 and #112 closed as `not planned`; historical failed v1 / inconclusive v2 records preserved). Remaining: owner external verification and explicit go/no-go sign-off. | Ready for owner go/no-go review; not activated |
-| Deployment & Operations | Hosting, secrets, migration release procedure, and operational verification. | Not started; separate owner approval required |
+| 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), and controlled activation readiness checklist (#67 / PR #117, `spec/provider-activation-readiness.md`) completed and verified. Owner chose on 2026-11-28 to proceed with `gpt-6-luna` while preserving switchability and to waive further live Luna release-gate benchmarking (#66 and #112 closed as `not planned`; historical failed v1 / inconclusive v2 records preserved). Remaining: owner external verification and explicit go/no-go sign-off. | Deliverables verified; GitHub milestone closed; provider not activated |
+| 11. Deployment & Operations Hardening | Pre-deployment engineering and operational runbooks without deploying or provisioning secrets: `#118` (API dev/prod config, `ProblemDetails`, `ForwardedHeaders`/HSTS, production `SigningKey` guardrail, `/health/ready`, sanitized logging), `#119` (OpenAPI, fail-closed CORS, optional `VITE_API_BASE_URL`), `#120` (non-root API `Dockerfile`, CI idempotent migration-script verification, Supabase RLS compatibility), and `#121` (`spec/deployment-and-operations.md` blueprint, rollback runbook, and owner approval gates). Actual hosting commitment, secret provisioning, production migration execution, and deployment remain separately owner-gated. | In progress / planned (`#118` ready); production deployment remains owner-gated |
 
 ## Next work and dependencies
 
-1. **Owner go/no-go verification (`spec/provider-activation-readiness.md`):**
-   Complete the owner-only external checks (current OpenAI terms/controls/region,
-   project Model Usage and spend-limit/alert verification, disclosure currency,
-   and explicit residual-risk acceptance) before making separate decisions on
-   credential provisioning and controlled activation.
-2. **Deployment and operations are not started.** Review hosting, secrets,
-   migration/release procedures, and production activation separately and
-   obtain explicit owner approval.
+1. **Milestone 11 — Deployment & Operations Hardening (unblocked engineering/docs preparation; no production deployment or secrets):**
+   - **#118 (`factory:ready`, P1):** Harden API production configuration, error handling, readiness health check, and sanitized operational logging.
+   - **#119 (P1, depends on #118):** Add OpenAPI documentation and configurable CORS / API base URL for static frontend hosting.
+   - **#120 (P1, depends on #118, #119):** Add reproducible API container build and CI verification of idempotent migration scripts (plus Supabase RLS defense-in-depth guidance).
+   - **#121 (P1, depends on #118–#120):** Document deployment architecture, hosting verification, and production release/rollback runbook (`spec/deployment-and-operations.md`).
+2. **Owner approval gates (parallel external verification & separate authorizations required before deployment or live AI use):**
+   - **Provider go/no-go verification (`spec/provider-activation-readiness.md`, O1–O6):** Complete the owner-only external checks (current OpenAI terms/controls/region, project Model Usage and spend-limit/alert verification, disclosure currency, and explicit residual-risk acceptance) before separate decisions on credential provisioning, controlled activation, and real user content.
+   - **Production deployment & migrations:** Separately review and approve hosting selection, production secret provisioning, production database migration execution, and initial fail-closed deployment after Milestone 11 hardening is complete.
 
 The Orchestrator should re-evaluate the backlog after implementation,
 verification, or other approved work changes these blockers; do not mark a
