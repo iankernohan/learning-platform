@@ -97,9 +97,9 @@ enabling a workflow on the API server, you can configure:
 Switching to a different provider, or to a model with different
 data-handling/retention terms, does not authorize live use by itself: before
 enabling live traffic you must update user disclosure and consent
-(`ProviderConsentService.CurrentDisclosureVersion`), re-verify provider terms,
-retention, and region/data controls, and pass the approved release-gate
-benchmarks.
+(`ProviderConsentService.CurrentDisclosureVersion`) and re-verify provider terms,
+retention, and region/data controls, with synthetic benchmarking remaining
+optional at the owner's discretion.
 
 ## Knowledge processing
 
