@@ -57,10 +57,7 @@ internal static class OpenAiResponseMetadataReader
             : null;
 
     private static bool IsSafeModelIdentifier(string? value, string expectedModelIdentifier) =>
-        !string.IsNullOrEmpty(value) &&
-        value.Length <= 100 &&
-        value.All(character =>
-            char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-') &&
+        AiModelIdentifier.IsValid(value) &&
         (string.Equals(value, expectedModelIdentifier, StringComparison.Ordinal) ||
          value.StartsWith(expectedModelIdentifier + "-", StringComparison.Ordinal));
 }

@@ -17,13 +17,15 @@ public sealed record OpenAiRetrievalItemGeneratorOptions(
     int MaxResponseBytes,
     int MaxRequestsPerProcess,
     int MaxRetries,
-    int RequestTimeoutSeconds)
+    int RequestTimeoutSeconds,
+    string Model = OpenAiRetrievalItemGenerator.Model)
 {
     public void Validate(string apiKey)
     {
         if (string.IsNullOrWhiteSpace(apiKey) ||
             !DataTransmissionApproved ||
             !ProviderControlsVerified ||
+            !AiModelIdentifier.IsValid(Model) ||
             MaxInputBytes is < 1 or > 131_072 ||
             MaxOutputTokens is < 1 or > 8_192 ||
             MaxRequestBytes is < 1 or > 262_144 ||
@@ -33,7 +35,7 @@ public sealed record OpenAiRetrievalItemGeneratorOptions(
             RequestTimeoutSeconds is < 1 or > 60)
         {
             throw new InvalidOperationException(
-                "OpenAI retrieval generation requires explicit approval, verified provider controls, a server-side key, and bounded limits.");
+                "OpenAI retrieval generation requires explicit approval, verified provider controls, a server-side key, a valid model identifier, and bounded limits.");
         }
     }
 }
@@ -50,6 +52,8 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
     private readonly string _apiKey;
     private readonly OpenAiRetrievalItemGeneratorOptions _options;
     private int _requestsStarted;
+
+    public string ConfiguredModel => _options.Model;
 
     public int LastAttemptCount { get; private set; }
 
@@ -85,7 +89,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
 
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            model = Model,
+            model = ConfiguredModel,
             store = false,
             max_output_tokens = _options.MaxOutputTokens,
             input = new object[]
@@ -169,7 +173,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
                         response,
                         _options.MaxResponseBytes,
                         deadline.Token);
-                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, Model);
+                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, ConfiguredModel);
                     return ParseOutput(responseBytes, projection.ConceptIds, projection.ConnectionIds);
                 }
             }

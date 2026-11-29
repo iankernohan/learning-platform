@@ -78,6 +78,29 @@ that value outside source control. Integration tests generate their own signing
 key and configure an isolated test issuer in memory, so they do not contact
 Supabase or require production credentials.
 
+### AI provider and model selection
+
+All three AI workflows (`KnowledgeProcessing`, `RetrievalItemGeneration`, and
+`ReviewEvaluation`) are disabled and fail-closed by default. When explicitly
+enabling a workflow on the API server, you can configure:
+
+- `<Workflow>__Provider` (optional; defaults to `OpenAI`, case-insensitive).
+  Only `OpenAI` is currently supported in the runtime API; enabling a workflow
+  with an unsupported provider fails closed at startup with
+  `InvalidOperationException`.
+- `<Workflow>__OpenAI__Model` (optional, or `<Workflow>__Model` when the
+  provider-specific key is unset; defaults to `gpt-6-luna`). Model identifiers
+  are validated fail-closed at startup (non-empty, at most 100 characters,
+  ASCII letters/digits plus `.`, `_`, and `-` only; no whitespace or control
+  characters).
+
+Switching to a different provider, or to a model with different
+data-handling/retention terms, does not authorize live use by itself: before
+enabling live traffic you must update user disclosure and consent
+(`ProviderConsentService.CurrentDisclosureVersion`) and re-verify provider terms,
+retention, and region/data controls, with synthetic benchmarking remaining
+optional at the owner's discretion.
+
 ## Knowledge processing
 
 `POST /api/v1/sources/{sourceId}/process` processes an owned source, and
@@ -155,7 +178,9 @@ frontend variable, log, or command committed to shell history. Keep
 `Enabled=false` and the approval flags false otherwise.
 
 ```text
+KnowledgeProcessing__Provider=OpenAI
 KnowledgeProcessing__OpenAI__Enabled=true
+KnowledgeProcessing__OpenAI__Model=gpt-6-luna
 KnowledgeProcessing__OpenAI__ApiKey=<server-side secret>
 KnowledgeProcessing__OpenAI__DataTransmissionApproved=true
 KnowledgeProcessing__OpenAI__ProviderControlsVerified=true
@@ -169,9 +194,10 @@ KnowledgeProcessing__OpenAI__RequestTimeoutSeconds=30
 ```
 
 Activation fails at startup if a required approval, provider-control
-acknowledgment, secret, or bounded limit is missing or outside its supported
-range. The adapter sends only the source text in a JSON-escaped untrusted-data
-field, uses the fixed OpenAI Responses endpoint and `gpt-6-luna` model, requests
+acknowledgment, secret, provider selection, model identifier, or bounded limit is
+missing, unsupported, or outside its supported range. The adapter sends only the
+source text in a JSON-escaped untrusted-data field, uses the fixed OpenAI
+Responses endpoint and the configured model (default `gpt-6-luna`), requests
 strict JSON Schema output, and sets `store: false`. It does not silently select
 another model or endpoint. It limits input and serialized request bytes, output
 tokens, response bytes, retries, total request time, and requests per process.
@@ -264,7 +290,9 @@ disabled and approval flags false otherwise; never expose the key to the
 browser, logs, or source control.
 
 ```text
+RetrievalItemGeneration__Provider=OpenAI
 RetrievalItemGeneration__OpenAI__Enabled=true
+RetrievalItemGeneration__OpenAI__Model=gpt-6-luna
 RetrievalItemGeneration__OpenAI__ApiKey=<server-side secret>
 RetrievalItemGeneration__OpenAI__DataTransmissionApproved=true
 RetrievalItemGeneration__OpenAI__ProviderControlsVerified=true
@@ -278,8 +306,8 @@ RetrievalItemGeneration__OpenAI__RequestTimeoutSeconds=30
 ```
 
 Activation fails at startup if either approval, the provider-control
-acknowledgment, the server-side secret, or any bounded limit is missing or
-outside its supported range. The process request counter resets on restart.
+acknowledgment, the server-side secret, provider selection, model identifier, or
+any bounded limit is missing, unsupported, or outside its supported range. The process request counter resets on restart.
 `ProviderControlsVerified` is an operator
 assertion, not an automatic check of provider settings or current terms.
 Responses are untrusted: unknown aliases, malformed selections, unsupported
@@ -403,7 +431,9 @@ environment variable, never in source control, frontend configuration, logs, or
 shell history:
 
 ```text
+ReviewEvaluation__Provider=OpenAI
 ReviewEvaluation__OpenAI__Enabled=true
+ReviewEvaluation__OpenAI__Model=gpt-6-luna
 ReviewEvaluation__OpenAI__ApiKey=<server-side secret>
 ReviewEvaluation__OpenAI__DataTransmissionApproved=true
 ReviewEvaluation__OpenAI__ProviderControlsVerified=true
@@ -417,8 +447,9 @@ ReviewEvaluation__OpenAI__RequestTimeoutSeconds=30
 ```
 
 Activation fails at startup if either approval acknowledgment, the server-side
-key, or a bounded limit is missing or outside its supported range. The fixed
-`gpt-6-luna` Responses API request sends the current question, reference answer,
+key, provider selection, model identifier, or a bounded limit is missing,
+unsupported, or outside its supported range. The Responses API request using the
+configured model (default `gpt-6-luna`) sends the current question, reference answer,
 rubric, approved source evidence, and active answer; a purposeful follow-up also
 includes the previous answer and follow-up question. Account, session, retrieval,
 and review-history identifiers and other user/session data are not projected.

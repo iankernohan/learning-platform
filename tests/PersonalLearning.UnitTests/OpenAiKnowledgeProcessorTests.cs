@@ -279,6 +279,81 @@ public sealed class OpenAiKnowledgeProcessorTests
             new OpenAiKnowledgeProcessor(client, ApiKey, Options() with { MaxRetries = 3 }));
     }
 
+    [Fact]
+    public async Task UsesDefaultAndCustomValidModelInRequestAndMetadataReader()
+    {
+        const string customModel = "gpt-6.1-mini_v2";
+        const string customSnapshot = "gpt-6.1-mini_v2-2026-11-01";
+        var responseBody = ValidResponse(SourceText, model: customSnapshot);
+        var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(responseBody)));
+        using var client = new HttpClient(handler);
+
+        var defaultProcessor = new OpenAiKnowledgeProcessor(client, ApiKey, Options());
+        Assert.Equal(OpenAiKnowledgeProcessor.Model, defaultProcessor.ConfiguredModel);
+
+        var customProcessor = new OpenAiKnowledgeProcessor(
+            client,
+            ApiKey,
+            Options() with { Model = customModel });
+        Assert.Equal(customModel, customProcessor.ConfiguredModel);
+
+        await customProcessor.ExtractAsync(
+            new KnowledgeExtractionRequest(Guid.NewGuid(), SourceText, null, null),
+            CancellationToken.None);
+
+        using var request = JsonDocument.Parse(handler.RequestBody!);
+        Assert.Equal(customModel, request.RootElement.GetProperty("model").GetString());
+        Assert.Equal(customSnapshot, customProcessor.LastModelSnapshot);
+
+        var mismatchedResponseHandler = new FakeHandler((_, _) =>
+            Task.FromResult(JsonResponse(ValidResponse(SourceText, model: OpenAiKnowledgeProcessor.Model))));
+        using var mismatchedClient = new HttpClient(mismatchedResponseHandler);
+        var mismatchedProcessor = new OpenAiKnowledgeProcessor(
+            mismatchedClient,
+            ApiKey,
+            Options() with { Model = customModel });
+        await mismatchedProcessor.ExtractAsync(
+            new KnowledgeExtractionRequest(Guid.NewGuid(), SourceText, null, null),
+            CancellationToken.None);
+        Assert.Null(mismatchedProcessor.LastModelSnapshot);
+
+        var maxLengthModel = new string('a', 100);
+        var maxLengthProcessor = new OpenAiKnowledgeProcessor(
+            client,
+            ApiKey,
+            Options() with { Model = maxLengthModel });
+        Assert.Equal(maxLengthModel, maxLengthProcessor.ConfiguredModel);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("gpt-6 luna")]
+    [InlineData("gpt-6\nluna")]
+    [InlineData("gpt-6\tluna")]
+    [InlineData("gpt-6/luna")]
+    [InlineData("gpt-6:luna")]
+    [InlineData("gpt-6é")]
+    public void RejectsInvalidOrUnsafeModelIdentifiers(string? invalidModel)
+    {
+        using var client = new HttpClient(new FakeHandler((_, _) =>
+            Task.FromResult(JsonResponse(ValidResponse(SourceText)))));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new OpenAiKnowledgeProcessor(client, ApiKey, Options() with { Model = invalidModel! }));
+    }
+
+    [Fact]
+    public void RejectsOverlongModelIdentifier()
+    {
+        using var client = new HttpClient(new FakeHandler((_, _) =>
+            Task.FromResult(JsonResponse(ValidResponse(SourceText)))));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new OpenAiKnowledgeProcessor(client, ApiKey, Options() with { Model = new string('a', 101) }));
+    }
+
     private static OpenAiKnowledgeProcessorOptions Options() =>
         new(true, true, 32_768, 2_048, 131_072, 131_072, 10, 1, 5);
 
@@ -297,12 +372,13 @@ public sealed class OpenAiKnowledgeProcessorTests
             ],
             []);
 
-    private static string ValidResponse(string evidence)
+    private static string ValidResponse(string evidence, string? model = null)
     {
         var extraction = JsonSerializer.Serialize(ValidExtraction(evidence), JsonOptions);
         return JsonSerializer.Serialize(new
         {
             status = "completed",
+            model,
             output = new[]
             {
                 new

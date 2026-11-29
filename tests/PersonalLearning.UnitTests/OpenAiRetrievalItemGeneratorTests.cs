@@ -227,13 +227,84 @@ public sealed class OpenAiRetrievalItemGeneratorTests
             new OpenAiRetrievalItemGenerator(client, ApiKey, Options() with { MaxRetries = 3 }));
     }
 
+    [Fact]
+    public async Task UsesDefaultAndCustomValidModelInRequestAndMetadataReader()
+    {
+        const string customModel = "gpt-6.1-mini_v2";
+        const string customSnapshot = "gpt-6.1-mini_v2-2026-11-01";
+        var handler = new FakeHandler((requestBody, _) => Task.FromResult(JsonResponse(
+            ValidResponseFor(requestBody, model: customSnapshot))));
+        using var client = new HttpClient(handler);
+
+        var defaultGenerator = new OpenAiRetrievalItemGenerator(client, ApiKey, Options());
+        Assert.Equal(OpenAiRetrievalItemGenerator.Model, defaultGenerator.ConfiguredModel);
+
+        var customGenerator = new OpenAiRetrievalItemGenerator(
+            client,
+            ApiKey,
+            Options() with { Model = customModel });
+        Assert.Equal(customModel, customGenerator.ConfiguredModel);
+
+        await customGenerator.GenerateAsync(CreateRequest(), CancellationToken.None);
+
+        using var request = JsonDocument.Parse(handler.RequestBody!);
+        Assert.Equal(customModel, request.RootElement.GetProperty("model").GetString());
+        Assert.Equal(customSnapshot, customGenerator.LastModelSnapshot);
+
+        var mismatchedHandler = new FakeHandler((requestBody, _) => Task.FromResult(JsonResponse(
+            ValidResponseFor(requestBody, model: OpenAiRetrievalItemGenerator.Model))));
+        using var mismatchedClient = new HttpClient(mismatchedHandler);
+        var mismatchedGenerator = new OpenAiRetrievalItemGenerator(
+            mismatchedClient,
+            ApiKey,
+            Options() with { Model = customModel });
+        await mismatchedGenerator.GenerateAsync(CreateRequest(), CancellationToken.None);
+        Assert.Null(mismatchedGenerator.LastModelSnapshot);
+
+        var maxLengthModel = new string('a', 100);
+        var maxLengthGenerator = new OpenAiRetrievalItemGenerator(
+            client,
+            ApiKey,
+            Options() with { Model = maxLengthModel });
+        Assert.Equal(maxLengthModel, maxLengthGenerator.ConfiguredModel);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("gpt-6 luna")]
+    [InlineData("gpt-6\nluna")]
+    [InlineData("gpt-6\tluna")]
+    [InlineData("gpt-6/luna")]
+    [InlineData("gpt-6:luna")]
+    [InlineData("gpt-6é")]
+    public void RejectsInvalidOrUnsafeModelIdentifiers(string? invalidModel)
+    {
+        using var client = new HttpClient(new FakeHandler((_, _) =>
+            Task.FromResult(JsonResponse(ValidResponseFor("{}")))));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new OpenAiRetrievalItemGenerator(client, ApiKey, Options() with { Model = invalidModel! }));
+    }
+
+    [Fact]
+    public void RejectsOverlongModelIdentifier()
+    {
+        using var client = new HttpClient(new FakeHandler((_, _) =>
+            Task.FromResult(JsonResponse(ValidResponseFor("{}")))));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new OpenAiRetrievalItemGenerator(client, ApiKey, Options() with { Model = new string('a', 101) }));
+    }
+
     private static RetrievalItemGenerationRequest CreateRequest() =>
         new(SourceId, SourceText, Concepts, Connections);
 
     private static OpenAiRetrievalItemGeneratorOptions Options() =>
         new(true, true, 65_536, 2_048, 131_072, 131_072, 10, 1, 5);
 
-    private static string ValidResponseFor(string requestBody)
+    private static string ValidResponseFor(string requestBody, string? model = null)
     {
         using var request = JsonDocument.Parse(requestBody);
         var projectedText = request.RootElement.GetProperty("input")[1].GetProperty("content").GetString()!;
@@ -257,13 +328,14 @@ public sealed class OpenAiRetrievalItemGeneratorTests
                 }
             }
         });
-        return Response(contract);
+        return Response(contract, model);
     }
 
-    private static string Response(string contract) =>
+    private static string Response(string contract, string? model = null) =>
         JsonSerializer.Serialize(new
         {
             status = "completed",
+            model,
             output = new[]
             {
                 new

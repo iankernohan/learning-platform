@@ -130,8 +130,11 @@ builder.Services.AddScoped<KnowledgeExtractionValidator>();
 builder.Services.AddScoped<KnowledgeAutoAcceptancePolicy>();
 builder.Services.AddScoped<KnowledgeProcessingService>();
 builder.Services.AddScoped<KnowledgeReviewService>();
-var openAiKnowledgeConfiguration = builder.Configuration.GetSection("KnowledgeProcessing:OpenAI");
-if (openAiKnowledgeConfiguration.GetValue<bool>("Enabled"))
+if (ResolveEnabledOpenAiConfiguration(
+    builder.Configuration,
+    "KnowledgeProcessing",
+    OpenAiKnowledgeProcessor.Model,
+    out var knowledgeModel) is { } openAiKnowledgeConfiguration)
 {
     var openAiApiKey = openAiKnowledgeConfiguration["ApiKey"] ?? string.Empty;
     var openAiOptions = new OpenAiKnowledgeProcessorOptions(
@@ -143,7 +146,8 @@ if (openAiKnowledgeConfiguration.GetValue<bool>("Enabled"))
         openAiKnowledgeConfiguration.GetValue<int?>("MaxResponseBytes") ?? 0,
         openAiKnowledgeConfiguration.GetValue<int?>("MaxRequestsPerProcess") ?? 0,
         openAiKnowledgeConfiguration.GetValue<int?>("MaxRetries") ?? -1,
-        openAiKnowledgeConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0);
+        openAiKnowledgeConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0,
+        knowledgeModel);
     openAiOptions.Validate(openAiApiKey);
     builder.Services.AddSingleton<IKnowledgeProcessor>(serviceProvider =>
         new OpenAiKnowledgeProcessor(
@@ -171,8 +175,11 @@ builder.Services.AddScoped<ProgressDashboardService>();
 builder.Services.AddScoped<IReviewSessionRepository, ReviewSessionRepository>();
 builder.Services.AddScoped<ReviewSessionService>();
 builder.Services.AddScoped<AnswerEvaluationValidator>();
-var openAiAnswerEvaluationConfiguration = builder.Configuration.GetSection("ReviewEvaluation:OpenAI");
-if (openAiAnswerEvaluationConfiguration.GetValue<bool>("Enabled"))
+if (ResolveEnabledOpenAiConfiguration(
+    builder.Configuration,
+    "ReviewEvaluation",
+    OpenAiAnswerEvaluator.Model,
+    out var reviewEvaluationModel) is { } openAiAnswerEvaluationConfiguration)
 {
     var openAiApiKey = openAiAnswerEvaluationConfiguration["ApiKey"] ?? string.Empty;
     var openAiOptions = new OpenAiAnswerEvaluatorOptions(
@@ -184,7 +191,8 @@ if (openAiAnswerEvaluationConfiguration.GetValue<bool>("Enabled"))
         openAiAnswerEvaluationConfiguration.GetValue<int?>("MaxResponseBytes") ?? 0,
         openAiAnswerEvaluationConfiguration.GetValue<int?>("MaxRequestsPerProcess") ?? 0,
         openAiAnswerEvaluationConfiguration.GetValue<int?>("MaxRetries") ?? -1,
-        openAiAnswerEvaluationConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0);
+        openAiAnswerEvaluationConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0,
+        reviewEvaluationModel);
     openAiOptions.Validate(openAiApiKey);
     builder.Services.AddHttpClient("OpenAIAnswerEvaluation", client =>
     {
@@ -204,8 +212,11 @@ else
 builder.Services.AddScoped<RetrievalItemGenerationValidator>();
 builder.Services.AddScoped<RetrievalItemGenerationService>();
 builder.Services.AddScoped<RetrievalItemManagementService>();
-var openAiRetrievalConfiguration = builder.Configuration.GetSection("RetrievalItemGeneration:OpenAI");
-if (openAiRetrievalConfiguration.GetValue<bool>("Enabled"))
+if (ResolveEnabledOpenAiConfiguration(
+    builder.Configuration,
+    "RetrievalItemGeneration",
+    OpenAiRetrievalItemGenerator.Model,
+    out var retrievalModel) is { } openAiRetrievalConfiguration)
 {
     var openAiApiKey = openAiRetrievalConfiguration["ApiKey"] ?? string.Empty;
     var openAiOptions = new OpenAiRetrievalItemGeneratorOptions(
@@ -217,7 +228,8 @@ if (openAiRetrievalConfiguration.GetValue<bool>("Enabled"))
         openAiRetrievalConfiguration.GetValue<int?>("MaxResponseBytes") ?? 0,
         openAiRetrievalConfiguration.GetValue<int?>("MaxRequestsPerProcess") ?? 0,
         openAiRetrievalConfiguration.GetValue<int?>("MaxRetries") ?? -1,
-        openAiRetrievalConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0);
+        openAiRetrievalConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0,
+        retrievalModel);
     openAiOptions.Validate(openAiApiKey);
     builder.Services.AddSingleton<IRetrievalItemGenerator>(serviceProvider =>
         new OpenAiRetrievalItemGenerator(
@@ -250,6 +262,46 @@ api.MapProviderConsent();
 api.MapDashboard();
 
 app.Run();
+
+static IConfigurationSection? ResolveEnabledOpenAiConfiguration(
+    IConfiguration configuration,
+    string workflowName,
+    string defaultModel,
+    out string resolvedModel)
+{
+    var workflowSection = configuration.GetSection(workflowName);
+    var configuredProvider = workflowSection["Provider"];
+    var provider = configuredProvider ?? "OpenAI";
+    var openAiSection = workflowSection.GetSection("OpenAI");
+
+    var isSelectedProviderEnabled = !string.IsNullOrWhiteSpace(provider) &&
+        workflowSection.GetSection(provider).GetValue<bool>("Enabled");
+    var isAnyWorkflowActivationSet =
+        openAiSection.GetValue<bool>("Enabled") ||
+        workflowSection.GetValue<bool>("Enabled") ||
+        isSelectedProviderEnabled;
+
+    if (!string.Equals(provider, "OpenAI", StringComparison.OrdinalIgnoreCase))
+    {
+        if (isAnyWorkflowActivationSet)
+        {
+            throw new InvalidOperationException(
+                $"Unsupported AI provider configured for '{workflowName}'. Only 'OpenAI' is supported.");
+        }
+
+        resolvedModel = defaultModel;
+        return null;
+    }
+
+    if (!openAiSection.GetValue<bool>("Enabled"))
+    {
+        resolvedModel = defaultModel;
+        return null;
+    }
+
+    resolvedModel = openAiSection["Model"] ?? workflowSection["Model"] ?? defaultModel;
+    return openAiSection;
+}
 
 public partial class Program
 {

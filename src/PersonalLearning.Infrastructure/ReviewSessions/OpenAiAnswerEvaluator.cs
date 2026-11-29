@@ -16,13 +16,15 @@ public sealed record OpenAiAnswerEvaluatorOptions(
     int MaxResponseBytes,
     int MaxRequestsPerProcess,
     int MaxRetries,
-    int RequestTimeoutSeconds)
+    int RequestTimeoutSeconds,
+    string Model = OpenAiAnswerEvaluator.Model)
 {
     public void Validate(string apiKey)
     {
         if (string.IsNullOrWhiteSpace(apiKey) ||
             !DataTransmissionApproved ||
             !ProviderControlsVerified ||
+            !AiModelIdentifier.IsValid(Model) ||
             MaxInputBytes is < 1 or > 131_072 ||
             MaxOutputTokens is < 1 or > 8_192 ||
             MaxRequestBytes is < 1 or > 262_144 ||
@@ -32,7 +34,7 @@ public sealed record OpenAiAnswerEvaluatorOptions(
             RequestTimeoutSeconds is < 1 or > 60)
         {
             throw new InvalidOperationException(
-                "OpenAI answer evaluation requires explicit approval, verified provider controls, a server-side key, and bounded limits.");
+                "OpenAI answer evaluation requires explicit approval, verified provider controls, a server-side key, a valid model identifier, and bounded limits.");
         }
     }
 }
@@ -49,6 +51,8 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator, IProviderCallDiagn
     private readonly string _apiKey;
     private readonly OpenAiAnswerEvaluatorOptions _options;
     private int _requestsStarted;
+
+    public string ConfiguredModel => _options.Model;
 
     public int LastAttemptCount { get; private set; }
 
@@ -84,7 +88,7 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator, IProviderCallDiagn
 
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            model = Model,
+            model = ConfiguredModel,
             store = false,
             max_output_tokens = _options.MaxOutputTokens,
             input = new object[]
@@ -172,7 +176,7 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator, IProviderCallDiagn
                         response,
                         _options.MaxResponseBytes,
                         deadline.Token);
-                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, Model);
+                    (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, ConfiguredModel);
                     return ParseEvaluation(responseBytes);
                 }
             }
