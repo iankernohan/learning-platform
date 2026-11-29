@@ -65,4 +65,10 @@ public interface IAnswerEvaluator
     Task<AnswerEvaluationResult> EvaluateAsync(
         AnswerEvaluationInput input,
         CancellationToken cancellationToken);
+
+    Task<AnswerEvaluationResult> EvaluateAsync(
+        AnswerEvaluationInput input,
+        bool allowFollowUp,
+        CancellationToken cancellationToken) =>
+        EvaluateAsync(input, cancellationToken);
 }

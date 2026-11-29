@@ -40,15 +40,24 @@ public sealed class BenchmarkRunner(
             using var scope = collector.BeginCase("extraction", testCase.Id, ++caseOrder, cancellationToken);
             BenchmarkCaseOutcome outcome;
             string? providerCode = null;
+            IReadOnlyList<BenchmarkValidationSubcode>? validationSubcodes = null;
             try
             {
                 var output = await knowledgeProcessor.ExtractAsync(testCase.Request, cancellationToken);
                 outcome = AttachProviderMetadata(
                     BenchmarkScoring.ScoreExtraction(testCase, output),
                     knowledgeProcessor);
+                if (outcome.Failures.Contains(BenchmarkFailure.ApplicationValidationFailure) ||
+                    outcome.Failures.Contains(BenchmarkFailure.FabricatedSourceReference))
+                {
+                    validationSubcodes = BenchmarkValidationDiagnostics.ClassifyExtraction(
+                        output,
+                        testCase.Request.OriginalContent);
+                }
             }
             catch (KnowledgeExtractionValidationException)
             {
+                validationSubcodes = [BenchmarkValidationSubcode.ContractBoundsOrEnum];
                 outcome = Failed(
                     testCase.Id,
                     "extraction",
@@ -90,7 +99,8 @@ public sealed class BenchmarkRunner(
                 [],
                 diagnostics,
                 providerCode,
-                knowledgeProcessor);
+                knowledgeProcessor,
+                validationSubcodes);
             outcomes.Add(outcome);
         }
 
@@ -100,15 +110,25 @@ public sealed class BenchmarkRunner(
             using var scope = collector.BeginCase("retrieval", testCase.Id, ++caseOrder, cancellationToken);
             BenchmarkCaseOutcome outcome;
             string? providerCode = null;
+            IReadOnlyList<BenchmarkValidationSubcode>? validationSubcodes = null;
             try
             {
                 var output = await retrievalItemGenerator.GenerateAsync(testCase.Request, cancellationToken);
                 outcome = AttachProviderMetadata(
                     BenchmarkScoring.ScoreRetrieval(testCase, output),
                     retrievalItemGenerator);
+                if (outcome.Failures.Contains(BenchmarkFailure.ApplicationValidationFailure))
+                {
+                    validationSubcodes = BenchmarkValidationDiagnostics.ClassifyRetrieval(
+                        output,
+                        testCase.Request.OriginalContent,
+                        testCase.Request.Concepts,
+                        testCase.Request.Connections);
+                }
             }
             catch (RetrievalItemGenerationValidationException)
             {
+                validationSubcodes = [BenchmarkValidationSubcode.ContractBoundsOrEnum];
                 outcome = Failed(
                     testCase.Id,
                     "retrieval",
@@ -150,7 +170,8 @@ public sealed class BenchmarkRunner(
                 [],
                 diagnostics,
                 providerCode,
-                retrievalItemGenerator);
+                retrievalItemGenerator,
+                validationSubcodes);
             outcomes.Add(outcome);
         }
 
@@ -160,15 +181,33 @@ public sealed class BenchmarkRunner(
             using var scope = collector.BeginCase("evaluation", testCase.Id, ++caseOrder, cancellationToken);
             BenchmarkCaseOutcome outcome;
             string? providerCode = null;
+            IReadOnlyList<BenchmarkValidationSubcode>? validationSubcodes = null;
             try
             {
-                var output = await answerEvaluator.EvaluateAsync(testCase.Input, cancellationToken);
+                var output = await answerEvaluator.EvaluateAsync(
+                    testCase.Input,
+                    allowFollowUp: false,
+                    cancellationToken);
                 outcome = AttachProviderMetadata(
                     BenchmarkScoring.ScoreEvaluation(testCase, output),
                     answerEvaluator);
+                if (outcome.Failures.Contains(BenchmarkFailure.ApplicationValidationFailure) ||
+                    outcome.Failures.Contains(BenchmarkFailure.UnsupportedEvidenceAsFact))
+                {
+                    validationSubcodes = BenchmarkValidationDiagnostics.ClassifyEvaluation(
+                        output,
+                        testCase.Input,
+                        allowFollowUp: false);
+                }
             }
             catch (InvalidAnswerEvaluationException exception)
             {
+                validationSubcodes =
+                [
+                    exception.Failure == AnswerEvaluationValidationFailure.UnsupportedFactualClaim
+                        ? BenchmarkValidationSubcode.UnsupportedFactualClaim
+                        : BenchmarkValidationSubcode.ContractBoundsOrEnum
+                ];
                 outcome = Failed(
                     testCase.Id,
                     "evaluation",
@@ -209,7 +248,8 @@ public sealed class BenchmarkRunner(
                 [],
                 diagnostics,
                 providerCode,
-                answerEvaluator);
+                answerEvaluator,
+                validationSubcodes);
             outcomes.Add(outcome);
         }
 
@@ -268,6 +308,9 @@ public sealed class BenchmarkRunner(
                     exception => exception is KnowledgeExtractionValidationException
                         ? BenchmarkV2ResultCode.ContractValidationFailure
                         : null,
+                    (output, codes) => HasExtractionValidationCode(codes)
+                        ? BenchmarkValidationDiagnostics.ClassifyExtraction(output, testCase.Source)
+                        : null,
                     knowledgeProcessor,
                     cancellationToken));
             }
@@ -290,6 +333,13 @@ public sealed class BenchmarkRunner(
                     exception => exception is RetrievalItemGenerationValidationException
                         ? BenchmarkV2ResultCode.ApplicationContractFailure
                         : null,
+                    (output, codes) => codes.Contains(BenchmarkV2ResultCode.ApplicationContractFailure)
+                        ? BenchmarkValidationDiagnostics.ClassifyRetrieval(
+                            output,
+                            testCase.Request.OriginalContent,
+                            testCase.Request.Concepts,
+                            testCase.Request.Connections)
+                        : null,
                     retrievalItemGenerator,
                     cancellationToken));
             }
@@ -305,7 +355,7 @@ public sealed class BenchmarkRunner(
                     "evaluation",
                     ++caseOrder,
                     collector,
-                    token => answerEvaluator.EvaluateAsync(testCase.Input, token),
+                    token => answerEvaluator.EvaluateAsync(testCase.Input, allowFollowUp: false, token),
                     output => AnswerEvaluationBenchmarkV2.Score(testCase, output).Failures
                         .Select(BenchmarkV2Scoring.MapEvaluationResult)
                         .ToArray(),
@@ -313,6 +363,12 @@ public sealed class BenchmarkRunner(
                         ? invalid.Failure == AnswerEvaluationValidationFailure.UnsupportedFactualClaim
                             ? BenchmarkV2ResultCode.UnsupportedFactualClaim
                             : BenchmarkV2ResultCode.ContractValidationFailure
+                        : null,
+                    (output, codes) => HasEvaluationValidationCode(codes)
+                        ? BenchmarkValidationDiagnostics.ClassifyEvaluation(
+                            output,
+                            testCase.Input,
+                            allowFollowUp: false)
                         : null,
                     answerEvaluator,
                     cancellationToken));
@@ -351,6 +407,7 @@ public sealed class BenchmarkRunner(
         Func<CancellationToken, Task<TOutput>> execute,
         Func<TOutput, IReadOnlyList<BenchmarkV2ResultCode>> score,
         Func<Exception, BenchmarkV2ResultCode?> validationFailure,
+        Func<TOutput, IReadOnlyList<BenchmarkV2ResultCode>, IReadOnlyList<BenchmarkValidationSubcode>?> classifyValidationSubcodes,
         object provider,
         CancellationToken cancellationToken)
     {
@@ -372,6 +429,7 @@ public sealed class BenchmarkRunner(
             var providerCode = ExtractProviderCode(exception);
             var exceptionClassifications = ExtractExceptionClassifications(exception, mappedValidation, providerCode);
             var diagnostics = ExtractExceptionDiagnostics(exception, mappedValidation, providerCode);
+            var exceptionSubcodes = ExtractExceptionValidationSubcodes(exception, mappedValidation);
 
             collector.CompleteCase(
                 scope,
@@ -380,13 +438,16 @@ public sealed class BenchmarkRunner(
                 outcome.ResultCodes,
                 diagnostics,
                 providerCode,
-                provider);
+                provider,
+                exceptionSubcodes);
             return outcome;
         }
 
         try
         {
-            var scored = CreateV2Outcome(caseId, workflow, score(output), provider);
+            var codes = score(output);
+            var scored = CreateV2Outcome(caseId, workflow, codes, provider);
+            var validationSubcodes = classifyValidationSubcodes(output, scored.ResultCodes);
             collector.CompleteCase(
                 scope,
                 scored.Passed,
@@ -394,7 +455,8 @@ public sealed class BenchmarkRunner(
                 scored.ResultCodes,
                 [],
                 terminalProviderCode: null,
-                provider);
+                provider,
+                validationSubcodes);
             return scored;
         }
         catch
@@ -414,6 +476,42 @@ public sealed class BenchmarkRunner(
                 provider);
             return scoringFailed;
         }
+    }
+
+    private static bool HasExtractionValidationCode(IReadOnlyList<BenchmarkV2ResultCode> codes) =>
+        codes.Contains(BenchmarkV2ResultCode.ContractValidationFailure) ||
+        codes.Contains(BenchmarkV2ResultCode.InvalidEvidence) ||
+        codes.Contains(BenchmarkV2ResultCode.InvalidReference);
+
+    private static bool HasEvaluationValidationCode(IReadOnlyList<BenchmarkV2ResultCode> codes) =>
+        codes.Contains(BenchmarkV2ResultCode.ContractValidationFailure) ||
+        codes.Contains(BenchmarkV2ResultCode.UnsupportedFactualClaim);
+
+    private static IReadOnlyList<BenchmarkValidationSubcode>? ExtractExceptionValidationSubcodes(
+        Exception exception,
+        BenchmarkV2ResultCode? mappedValidation)
+    {
+        if (exception is InvalidAnswerEvaluationException invalid)
+        {
+            return
+            [
+                invalid.Failure == AnswerEvaluationValidationFailure.UnsupportedFactualClaim
+                    ? BenchmarkValidationSubcode.UnsupportedFactualClaim
+                    : BenchmarkValidationSubcode.ContractBoundsOrEnum
+            ];
+        }
+
+        if (mappedValidation.HasValue)
+        {
+            return
+            [
+                mappedValidation.Value == BenchmarkV2ResultCode.UnsupportedFactualClaim
+                    ? BenchmarkValidationSubcode.UnsupportedFactualClaim
+                    : BenchmarkValidationSubcode.ContractBoundsOrEnum
+            ];
+        }
+
+        return null;
     }
 
     private static string? ExtractProviderCode(Exception exception) => exception switch

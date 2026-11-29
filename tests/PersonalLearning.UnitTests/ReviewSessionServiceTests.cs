@@ -111,6 +111,7 @@ public sealed class ReviewSessionServiceTests
         Assert.Equal("Follow-up answer", repository.Item.FollowUpAnswer);
         Assert.Null(finalEvaluation!.FollowUpEvidence);
         Assert.Equal(2, evaluator.CallCount);
+        Assert.Equal([true, false], evaluator.AllowFollowUpCalls);
         Assert.Equal(question, evaluator.LastInput!.FollowUpQuestion);
         Assert.Equal("Initial answer", evaluator.LastInput.Answer);
         Assert.Equal("Follow-up answer", evaluator.LastInput.FollowUpAnswer);
@@ -278,13 +279,21 @@ public sealed class ReviewSessionServiceTests
     {
         public int CallCount { get; private set; }
         public AnswerEvaluationInput? LastInput { get; private set; }
+        public List<bool> AllowFollowUpCalls { get; } = [];
 
         public Task<AnswerEvaluationResult> EvaluateAsync(
             AnswerEvaluationInput input,
+            CancellationToken cancellationToken) =>
+            EvaluateAsync(input, allowFollowUp: input.FollowUpAnswer is null, cancellationToken);
+
+        public Task<AnswerEvaluationResult> EvaluateAsync(
+            AnswerEvaluationInput input,
+            bool allowFollowUp,
             CancellationToken cancellationToken)
         {
             CallCount++;
             LastInput = input;
+            AllowFollowUpCalls.Add(allowFollowUp);
             var answerEvidence = input.FollowUpAnswer is null
                 ? null
                 : new AnswerEvaluationFinding(
@@ -300,10 +309,10 @@ public sealed class ReviewSessionServiceTests
                 "learns patterns from examples",
                 SchedulingRating.Good,
                 0.8,
-                requestFollowUp && input.FollowUpAnswer is null
+                requestFollowUp && allowFollowUp
                     ? returnUngroundedFollowUp ? "Why are networks conscious?" : "learns patterns from examples"
                     : null,
-                requestFollowUp && input.FollowUpAnswer is null,
+                requestFollowUp && allowFollowUp,
                 AnswerCompleteness.Partial,
                 ConceptualUnderstanding.Partial,
                 AnswerRelevance.Relevant));

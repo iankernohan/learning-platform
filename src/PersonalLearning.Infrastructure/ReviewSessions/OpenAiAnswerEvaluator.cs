@@ -71,8 +71,14 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator, IProviderCallDiagn
         _options = options;
     }
 
+    public Task<AnswerEvaluationResult> EvaluateAsync(
+        AnswerEvaluationInput input,
+        CancellationToken cancellationToken) =>
+        EvaluateAsync(input, allowFollowUp: input.FollowUpAnswer is null, cancellationToken);
+
     public async Task<AnswerEvaluationResult> EvaluateAsync(
         AnswerEvaluationInput input,
+        bool allowFollowUp,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -80,7 +86,7 @@ public sealed class OpenAiAnswerEvaluator : IAnswerEvaluator, IProviderCallDiagn
         LastUsage = null;
         LastModelSnapshot = null;
 
-        var projectedContext = AnswerEvaluationWorkflowSpec.ProjectInput(input);
+        var projectedContext = AnswerEvaluationWorkflowSpec.ProjectInput(input, allowFollowUp);
         if (AnswerEvaluationWorkflowSpec.GetProjectedContextByteCount(projectedContext) > _options.MaxInputBytes)
         {
             throw new AnswerEvaluationProviderException("input_limit_exceeded");

@@ -35,6 +35,7 @@ public sealed class OpenAiAnswerEvaluatorTests
         Assert.False(root.GetProperty("store").GetBoolean());
         Assert.Equal(2_048, root.GetProperty("max_output_tokens").GetInt32());
         Assert.True(root.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean());
+        Assert.Equal("answer-evaluation-v4", OpenAiAnswerEvaluator.PromptVersion);
         Assert.Equal(
             OpenAiAnswerEvaluator.PromptVersion,
             root.GetProperty("input")[0].GetProperty("content").GetString()!
@@ -42,20 +43,56 @@ public sealed class OpenAiAnswerEvaluatorTests
         var systemPrompt = root.GetProperty("input")[0].GetProperty("content").GetString()!;
         Assert.Contains("learnerAnswerQuote", systemPrompt, StringComparison.Ordinal);
         Assert.Contains("not evidence that the quoted fact is true", systemPrompt, StringComparison.Ordinal);
+        Assert.Contains("When allow_follow_up is false or follow_up_context is not null, you MUST return followUpEvidence: null and followUpPurposeful: false", systemPrompt, StringComparison.Ordinal);
+        Assert.Contains("Do not infer misunderstanding from a short answer", systemPrompt, StringComparison.Ordinal);
+        Assert.Contains("exact contiguous substring", systemPrompt, StringComparison.Ordinal);
 
         var content = root.GetProperty("input")[1].GetProperty("content").GetString();
         using var projectedContext = JsonDocument.Parse(content!);
         var projection = projectedContext.RootElement.GetProperty("untrusted_evaluation_context");
-        Assert.Equal(6, projection.EnumerateObject().Count());
+        Assert.Equal(7, projection.EnumerateObject().Count());
         Assert.Equal("What is a neural network?", projection.GetProperty("question").GetString());
         Assert.Equal("A neural network is a model that learns patterns.", projection.GetProperty("reference_answer").GetString());
         Assert.Equal("Award credit for explaining patterns.", projection.GetProperty("evaluation_rubric").GetString());
         Assert.Equal(Evidence, projection.GetProperty("approved_source_evidence")[0].GetString());
         Assert.Equal("A model that learns patterns.", projection.GetProperty("answer").GetString());
+        Assert.True(projection.GetProperty("allow_follow_up").GetBoolean());
         Assert.Equal(JsonValueKind.Null, projection.GetProperty("follow_up_context").ValueKind);
         Assert.DoesNotContain("accountId", handler.RequestBody);
         Assert.DoesNotContain("sessionId", handler.RequestBody);
         Assert.DoesNotContain("reviewHistoryId", handler.RequestBody);
+    }
+
+    [Fact]
+    public async Task ProjectsAllowFollowUpFalseForSingleTurnAndFollowUpEvaluation()
+    {
+        var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(ValidResponse())));
+        using var client = new HttpClient(handler);
+        var evaluator = new OpenAiAnswerEvaluator(client, ApiKey, Options());
+
+        await evaluator.EvaluateAsync(Input(), allowFollowUp: false, CancellationToken.None);
+
+        using var singleTurnRequest = JsonDocument.Parse(handler.RequestBody!);
+        var singleTurnContent = singleTurnRequest.RootElement.GetProperty("input")[1].GetProperty("content").GetString();
+        using var singleTurnContext = JsonDocument.Parse(singleTurnContent!);
+        var singleTurnProjection = singleTurnContext.RootElement.GetProperty("untrusted_evaluation_context");
+        Assert.False(singleTurnProjection.GetProperty("allow_follow_up").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, singleTurnProjection.GetProperty("follow_up_context").ValueKind);
+
+        var followUpInput = Input() with
+        {
+            Answer = "Earlier answer",
+            FollowUpQuestion = "Why does that happen?",
+            FollowUpAnswer = "Current follow-up answer"
+        };
+        await evaluator.EvaluateAsync(followUpInput, allowFollowUp: true, CancellationToken.None);
+
+        using var followUpRequest = JsonDocument.Parse(handler.RequestBody!);
+        var followUpContent = followUpRequest.RootElement.GetProperty("input")[1].GetProperty("content").GetString();
+        using var followUpContext = JsonDocument.Parse(followUpContent!);
+        var followUpProjection = followUpContext.RootElement.GetProperty("untrusted_evaluation_context");
+        Assert.False(followUpProjection.GetProperty("allow_follow_up").GetBoolean());
+        Assert.Equal("Current follow-up answer", followUpProjection.GetProperty("answer").GetString());
     }
 
     [Fact]
@@ -78,6 +115,7 @@ public sealed class OpenAiAnswerEvaluatorTests
         using var projectedContext = JsonDocument.Parse(content!);
         var projection = projectedContext.RootElement.GetProperty("untrusted_evaluation_context");
         Assert.Equal("Current follow-up answer", projection.GetProperty("answer").GetString());
+        Assert.False(projection.GetProperty("allow_follow_up").GetBoolean());
         var followUp = projection.GetProperty("follow_up_context");
         Assert.Equal("Why does that happen?", followUp.GetProperty("question").GetString());
         Assert.Equal("Earlier answer", followUp.GetProperty("previous_answer").GetString());

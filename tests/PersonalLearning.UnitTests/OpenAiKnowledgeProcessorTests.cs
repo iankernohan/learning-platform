@@ -43,10 +43,13 @@ public sealed class OpenAiKnowledgeProcessorTests
         Assert.Equal(2048, root.GetProperty("max_output_tokens").GetInt32());
         Assert.Equal("json_schema", root.GetProperty("text").GetProperty("format").GetProperty("type").GetString());
         Assert.True(root.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean());
+        Assert.Equal("knowledge-extraction-v2", OpenAiKnowledgeProcessor.PromptVersion);
+        var systemPrompt = root.GetProperty("input")[0].GetProperty("content").GetString()!;
         Assert.Equal(
             OpenAiKnowledgeProcessor.PromptVersion,
-            root.GetProperty("input")[0].GetProperty("content").GetString()!
-                .Split('.')[0].Split(' ').Last());
+            systemPrompt.Split('.')[0].Split(' ').Last());
+        Assert.Contains("verbatim contiguous substring", systemPrompt, StringComparison.Ordinal);
+        Assert.Contains("no ellipses, edits, combining non-adjacent sentences, or paraphrasing", systemPrompt, StringComparison.Ordinal);
 
         var userContent = root.GetProperty("input")[1].GetProperty("content").GetString();
         using var projectedSource = JsonDocument.Parse(userContent!);

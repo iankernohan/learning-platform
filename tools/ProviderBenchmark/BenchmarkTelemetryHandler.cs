@@ -146,7 +146,8 @@ public sealed class BenchmarkTelemetryCollector
         IReadOnlyList<BenchmarkV2ResultCode> v2ResultCodes,
         IReadOnlyList<BenchmarkDiagnostic> diagnostics,
         string? terminalProviderCode,
-        object? provider)
+        object? provider,
+        IReadOnlyList<BenchmarkValidationSubcode>? validationSubcodes = null)
     {
         if (ReferenceEquals(_activeCase.Value, scope))
         {
@@ -157,6 +158,13 @@ public sealed class BenchmarkTelemetryCollector
         var completedAtUtc = TimeProvider.GetUtcNow();
         var totalLatencyMs = RoundMs(TimeProvider.GetElapsedTime(scope.StartTimestamp, endTimestamp).TotalMilliseconds);
         var attempts = FinalizeAttempts(scope, terminalProviderCode, provider);
+        var safeValidationSubcodes = passed || validationSubcodes is not { Count: > 0 }
+            ? null
+            : validationSubcodes.Where(Enum.IsDefined).Distinct().Order().ToArray();
+        if (safeValidationSubcodes is { Length: 0 })
+        {
+            safeValidationSubcodes = null;
+        }
 
         var record = new RecordedCaseExecution(
             scope.CaseId,
@@ -169,7 +177,8 @@ public sealed class BenchmarkTelemetryCollector
             failureClassifications,
             v2ResultCodes,
             diagnostics,
-            attempts);
+            attempts,
+            safeValidationSubcodes);
 
         lock (_gate)
         {
@@ -404,7 +413,8 @@ public sealed class BenchmarkTelemetryCollector
         IReadOnlyList<BenchmarkFailureClassification> FailureClassifications,
         IReadOnlyList<BenchmarkV2ResultCode> V2ResultCodes,
         IReadOnlyList<BenchmarkDiagnostic> Diagnostics,
-        IReadOnlyList<BenchmarkAttemptTelemetry> Attempts);
+        IReadOnlyList<BenchmarkAttemptTelemetry> Attempts,
+        IReadOnlyList<BenchmarkValidationSubcode>? ValidationSubcodes = null);
 }
 
 public sealed class BenchmarkTelemetryHandler(
@@ -1376,7 +1386,8 @@ public static class BenchmarkRunTelemetryFactory
                     V2ResultCodes: v2Codes,
                     Diagnostics: diagnostics,
                     Usage: caseUsage,
-                    Attempts: attempts));
+                    Attempts: attempts,
+                    ValidationSubcodes: passed ? null : recorded?.ValidationSubcodes));
             }
 
             caseTelemetryList.AddRange(wfCases);
@@ -1546,7 +1557,8 @@ public static class BenchmarkRunTelemetryFactory
                     V2ResultCodes: [],
                     Diagnostics: diagnostics,
                     Usage: AggregateAttempts(attempts, plannedCases: 1, executedCases: 1),
-                    Attempts: attempts));
+                    Attempts: attempts,
+                    ValidationSubcodes: passed ? null : recorded?.ValidationSubcodes));
             }
 
             caseTelemetryList.AddRange(wfCases);
