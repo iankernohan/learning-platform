@@ -1,4 +1,5 @@
 using PersonalLearning.Api.Knowledge;
+using PersonalLearning.Api.Operations;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Domain.Knowledge;
@@ -69,8 +70,11 @@ public static class KnowledgeEndpoints
     private static async Task<IResult> ProcessAsync(
         Guid sourceId,
         KnowledgeProcessingService service,
+        HttpContext httpContext,
+        ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
+        var logger = loggerFactory.CreateLogger(OperationalLogging.CategoryName);
         try
         {
             var graph = await service.ProcessAsync(sourceId, cancellationToken);
@@ -80,36 +84,72 @@ public static class KnowledgeEndpoints
         }
         catch (KnowledgeExtractionValidationException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "KnowledgeProcessing",
+                "ValidationFailed",
+                StatusCodes.Status422UnprocessableEntity,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "The processor returned invalid or unsupported knowledge.",
                 statusCode: StatusCodes.Status422UnprocessableEntity);
         }
         catch (KnowledgeProcessorUnavailableException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "KnowledgeProcessing",
+                "ProviderUnavailable",
+                StatusCodes.Status503ServiceUnavailable,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Knowledge processing is not configured.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
         catch (ProviderConsentRequiredException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "KnowledgeProcessing",
+                "ConsentRequired",
+                StatusCodes.Status428PreconditionRequired,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Review and accept the current AI provider disclosure before processing this source.",
                 statusCode: StatusCodes.Status428PreconditionRequired);
         }
         catch (KnowledgeProcessingInProgressException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "KnowledgeProcessing",
+                "AlreadyInProgress",
+                StatusCodes.Status409Conflict,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Knowledge processing is already in progress.",
                 statusCode: StatusCodes.Status409Conflict);
         }
         catch (KnowledgeProcessingLeaseLostException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "KnowledgeProcessing",
+                "LeaseLost",
+                StatusCodes.Status409Conflict,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "The knowledge processing attempt was superseded; retry the request.",
                 statusCode: StatusCodes.Status409Conflict);
         }
         catch (KnowledgeProcessingFailedException)
         {
+            OperationalLogging.LogWorkflowError(
+                logger,
+                "KnowledgeProcessing",
+                "ProviderFailed",
+                StatusCodes.Status502BadGateway,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Knowledge processing failed.",
                 statusCode: StatusCodes.Status502BadGateway);
