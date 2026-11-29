@@ -7,8 +7,8 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-11-28, `main` (commit `f95066e`, CI run
-[46199032808](https://github.com/iankernohan/learning-platform/actions/runs/46199032808)
+As of 2026-11-28, `main` (commit `6acdc2b`, CI run
+[46207154527](https://github.com/iankernohan/learning-platform/actions/runs/46207154527)
 passed both `backend` and `frontend`) contains the .NET modular monolith, React
 frontend, PostgreSQL migrations, and CI. Authentication, source capture,
 source-linked knowledge review and retrieval generation, retrieval-item
@@ -94,10 +94,14 @@ optional `estimated_cost_v1=` reporting. PR #108 (`f95066e`, CI run
 [46199032808](https://github.com/iankernohan/learning-platform/actions/runs/46199032808)
 passed) added `--repeat-index`, fail-closed offline `--mode compare`,
 deterministic v2 runner clock tests, and the owner's 2026-11-28 pre-registration.
+PR #109 (`6acdc2b`, CI run
+[46207154527](https://github.com/iankernohan/learning-platform/actions/runs/46207154527)
+passed) merged the completed 2026-11-28 matched Luna–Haiku synthetic comparison
+results for #95.
 
 Current Milestone 10 status:
 
-- **Matched Luna–Haiku synthetic comparison (#95 — results PR in review):**
+- **Matched Luna–Haiku synthetic comparison (#95 — completed and merged in PR #109):**
   Executed on 2026-11-28 against frozen `main` commit `f95066e` (`23:06:21Z`–
   `23:23:44Z` UTC): 18/18 runs and 306/306 logical v2 calls completed with
   `0` retries, `0` provider/timeout/refusal/decode failures, `0` parity
@@ -112,6 +116,10 @@ Current Milestone 10 status:
   detections and heavy closed-key penalties (`UnadjudicatedClaim`,
   `ValidButNotKeyedSelection`). See
   `spec/luna-haiku-comparison-v1-results-2026-11-28.md`.
+- **Owner post-comparison direction (2026-11-28):** Move forward with
+  **OpenAI GPT-6 Luna (`gpt-6-luna`)** while **maintaining the ability to
+  switch to a different model (or provider) in the future**. See
+  `spec/ai-provider-data-handling-decision.md`.
 
 The full learning lifecycle is **not yet available with the default
 configuration**: all three model-backed workflows remain unavailable and
@@ -128,10 +136,12 @@ See `spec/ai-provider-data-handling-decision.md`, `spec/provider-benchmark.md`,
 The progress dashboard, full-lifecycle integration coverage, and A2UI
 presentation are implemented and verified in merged PRs #55, #56, and #59.
 GitHub milestones 1–9 are closed after verifying their implementation outcomes
-and passing CI. Milestone 10 remains open: #66 remains open because the
-immutable v1 release gate failed, #67 remains blocked on benchmark and
-operational verification, and #95's completed results are recorded for human
-review and merge. Deployment remains unstarted and requires separate owner
+and passing CI. Milestone 10 remains open: #110 is `factory:ready` for
+configurable provider/model selection, #111 is queued for Luna contract/prompt
+hardening and sanitized diagnostics, #112 tracks owner review of holdout v1 and
+calibrated release-gate approval, #66 remains open because the immutable v1
+release gate failed, and #67 remains blocked on #66 and operational
+verification. Deployment remains unstarted and requires separate owner
 approval.
 
 ## Delivery sequence
@@ -151,36 +161,45 @@ capabilities or planned work outside those milestones.
 | 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged (#31, #36). Gated answer-evaluation adapter merged in #45; live use remains approval-gated. | Implemented; GitHub milestone closed |
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation with allowlisted components/actions and ordinary React fallback merged in #59. | Implemented; GitHub milestone closed |
-| 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1 runner, v2 scorers/runner, v1/v2 scorer portability (#86, #101/#104), Luna three-arm v2 screen (#88–#90), frozen protocol (#91/#96), holdout v1 (#92/#97), Option A (#103), Haiku selection (#93/#106), telemetry/comparison (#94/#107), and #95 prep (#108) merged. Matched 2026-11-28 Luna–Haiku comparison (#95) completed (**inconclusive** across all 3 arms; results PR open). v1 release gate remains failed (#66); activation (#67) remains blocked. | In progress; #95 results in review |
+| 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1 runner, v2 scorers/runner, v1/v2 scorer portability (#86, #101/#104), Luna three-arm v2 screen (#88–#90), frozen protocol (#91/#96), holdout v1 (#92/#97), Option A (#103), Haiku selection (#93/#106), telemetry/comparison (#94/#107), #95 prep (#108), and matched Luna–Haiku results (#109) merged. Owner chose to move forward with `gpt-6-luna` while preserving switchability. Next: configurable provider/model (#110, `factory:ready`), Luna contract/prompt hardening (#111), calibrated release-gate approval (#112), passing release gate (#66), and activation readiness (#67). | In progress; #110 ready |
 | Deployment & Operations | Hosting, secrets, migration release procedure, and operational verification. | Not started; separate owner approval required |
 
 ## Next work and dependencies
 
-1. **Merge #95 comparison results PR:** Records the verified inconclusive
-   matched Luna–Haiku results for #95 in
-   `spec/luna-haiku-comparison-v1-results-2026-11-28.md` (note: #95 was
-   auto-closed when PR #108 merged; stale `factory:ready` was removed from #95).
-2. **Contract/prompt hardening & release-gate direction (owner decision needed):**
-   Because the matched screen found no justified model switch to Haiku (higher
-   estimated API cost, lower retrieval/evaluation pass counts, inconclusive
-   extraction) and identified shared bottlenecks across both models —
-   (a) ~13–15% answer-evaluation `ContractValidationFailure`
-   (`AnswerEvaluationValidator` contract rejections; specific violated
-   sub-rules are not distinguished in sanitized telemetry) and 5/45 Luna
-   extraction `InvalidEvidence` failures, and (b) brittle closed-key scoring
-   (`UnadjudicatedClaim`, `ValidButNotKeyedSelection`) — the owner should
-   choose the next Milestone 10 path before running another paid live
-   benchmark: investigate and harden workflow contracts/prompts (such as
-   `answer-evaluation-v3` validation rules and extraction quoting),
-   review/calibrate the release-gate rubric and holdout v1, and decide whether
-   to continue optimizing `gpt-6-luna` as the primary candidate.
-3. **Unresolved release gate (#66) and controlled activation readiness (#67):**
-   #66 remains open because the immutable v1 release gate failed (0/10, 0/10,
-   8/20) and v2 screens are not release gates. #67 remains blocked until
-   release-gate benchmark evidence and all operational criteria are verified.
-   Do not treat a readiness issue, adapter implementation, or environment flags
-   as permission to transmit real user content.
-4. **Deployment and operations are not started.** Review hosting and
+1. **#110 (`factory:ready`) — Configurable AI provider and model selection (defaulting to `gpt-6-luna`):**
+   Expose fail-closed `Provider` and `Model` configuration through environment
+   variables for `KnowledgeProcessing`, `RetrievalItemGeneration`, and
+   `ReviewEvaluation`, defaulting to OpenAI `gpt-6-luna` with strict model-ID
+   validation, updated `.env.example` (including `RetrievalItemGeneration__OpenAI__*`),
+   and deterministic fake-only tests. Keeps all workflows disabled and
+   fail-closed by default; adds no unapproved live provider.
+2. **#111 (queued after #110) — Answer-evaluation follow-up alignment, Luna prompt hardening, and sanitized validation diagnostics:**
+   Fix the verified contradiction where `AnswerEvaluationWorkflowSpec` invites
+   `followUpEvidence` when `follow_up_context` is `null` while single-turn
+   benchmark evaluation validates with `allowFollowUp: false`; promote and
+   harden versioned Luna production prompts (`knowledge-extraction-v2`,
+   `retrieval-generation-v2`, `answer-evaluation-v4`) to address extraction
+   `InvalidEvidence` (`5/45`) and baseline retrieval `ApplicationContractFailure`
+   (`2/54`); and add closed-enum sanitized validation-failure sub-codes in
+   `tools/ProviderBenchmark` without modifying embedded validators or pinned
+   v1/v2/holdout hashes.
+3. **#112 (owner decision gate, queued after #111) — Calibrated Luna release-gate benchmark and holdout v1 review:**
+   Owner reviews `spec/provider-benchmark-holdout-v1.md` cases/rubric and
+   approves a separately versioned release-gate specification (corpus,
+   per-workflow pass thresholds, zero-tolerance rules, handling of
+   `UnadjudicatedClaim`/`ValidButNotKeyedSelection`, and model-switch
+   re-qualification policy), preserving the immutable historical v1 failure
+   record (`PR #73`). Once approved, wire the fake-testable release-gate runner
+   path before requesting separate live-run authorization.
+4. **Unresolved release gate (#66) and controlled activation readiness (#67):**
+   #66 remains open and blocked on #110–#112 plus separate explicit owner
+   authorization for a live synthetic Luna release-gate run (the immutable v1
+   release gate failed at 0/10, 0/10, 8/20, and v2 screens are not release
+   gates). #67 remains blocked until release-gate benchmark evidence and all
+   operational criteria are verified. Do not treat a readiness issue, adapter
+   implementation, or environment flags as permission to transmit real user
+   content.
+5. **Deployment and operations are not started.** Review hosting and
    migration/release procedures and obtain the required owner approval.
 
 The Orchestrator should re-evaluate the backlog after implementation,

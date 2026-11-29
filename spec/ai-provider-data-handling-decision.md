@@ -287,3 +287,33 @@ hashes, and cost limitations are recorded in `provider-benchmark.md`. No
 activation, deployment, or live user-content processing is authorized by this
 run. The release issue remains open; the failed cases require follow-up under
 the unchanged thresholds.
+
+## Post-comparison owner decision — 2026-11-28
+
+Following the merged 2026-11-28 matched Luna–Haiku synthetic comparison
+(PR #109, `spec/luna-haiku-comparison-v1-results-2026-11-28.md`), which finished
+**inconclusive across all three arms** with no justified model switch to
+`claude-haiku-5-5` and shared contract/prompt validation bottlenecks across both
+models, the owner decided to **move forward with OpenAI GPT-6 Luna
+(`gpt-6-luna`)** as the primary application model while **maintaining the
+ability to switch to a different model (or provider) in the future**.
+
+Implementation and governance conditions:
+
+- Expose fail-closed model and provider configuration through environment
+  variables for all three application workflows (defaulting to OpenAI
+  `gpt-6-luna`, disabled by default), keeping application business logic behind
+  the existing provider-neutral workflow interfaces (#110).
+- Resolve the verified Luna contract/prompt validation bottlenecks and add
+  sanitized validation-failure diagnostics (#111) before executing any further
+  live synthetic benchmark.
+- Any future switch to a different provider, or to a model with different
+  data-handling/retention terms, still requires updating user disclosure and
+  consent versioning (`ProviderConsentService.CurrentDisclosureVersion`),
+  re-verifying provider controls and region/terms, and passing the approved
+  synthetic release-gate benchmark before live user-content activation.
+- This decision does **not** authorize live user-content processing, credential
+  provisioning, production activation, deployment, or a new live benchmark run
+  without separate explicit owner approval. The immutable v1 release gate
+  remains failed (#66), and controlled activation readiness (#67) remains
+  blocked.
