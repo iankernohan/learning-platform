@@ -1,3 +1,5 @@
+import { apiUrl } from './apiBase'
+
 export interface ProviderConsent {
   isGranted: boolean
   disclosureVersion: string
@@ -10,7 +12,7 @@ async function request<T>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch('/api/v1/provider-consent', {
+  const response = await fetch(apiUrl('/api/v1/provider-consent'), {
     method,
     cache: 'no-store',
     headers: {

@@ -12,6 +12,10 @@ internal sealed record ForwardedHeadersSettings(
 
 internal sealed record HealthCheckSettings(TimeSpan ReadinessTimeout);
 
+internal sealed record OpenApiSettings(bool Enabled);
+
+internal sealed record CorsSettings(IReadOnlyList<string> AllowedOrigins);
+
 internal sealed record WorkflowStartupSummary(
     string Workflow,
     bool Enabled,
@@ -20,6 +24,8 @@ internal sealed record WorkflowStartupSummary(
 
 internal static class OperationalConfiguration
 {
+    public const string CorsPolicyName = "ConfiguredOrigins";
+
     public const int DefaultForwardLimit = 1;
     public const int MinimumForwardLimit = 1;
     public const int MaximumForwardLimit = 10;
@@ -27,6 +33,92 @@ internal static class OperationalConfiguration
     public const int DefaultReadinessTimeoutSeconds = 3;
     public const int MinimumReadinessTimeoutSeconds = 1;
     public const int MaximumReadinessTimeoutSeconds = 30;
+
+    public static OpenApiSettings ParseOpenApiSettings(
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        var enabled = ParseBoolean(
+            configuration["OpenApi:Enabled"],
+            defaultValue: environment.IsDevelopment(),
+            "OpenApi:Enabled");
+
+        return new OpenApiSettings(enabled);
+    }
+
+    public static CorsSettings ParseCorsSettings(
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        var section = configuration.GetSection("Cors:AllowedOrigins");
+        var children = section.GetChildren().ToArray();
+
+        if (children.Length > 0 && !string.IsNullOrEmpty(section.Value))
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins cannot combine a scalar value with indexed items.");
+        }
+
+        var rawEntries = new List<string>();
+        if (children.Length > 0)
+        {
+            foreach (var child in children)
+            {
+                if (child.GetChildren().Any())
+                {
+                    throw new InvalidOperationException(
+                        "Cors:AllowedOrigins entries must be string origins.");
+                }
+
+                if (string.IsNullOrWhiteSpace(child.Value))
+                {
+                    throw new InvalidOperationException(
+                        "Cors:AllowedOrigins must not contain empty entries.");
+                }
+
+                rawEntries.Add(child.Value);
+            }
+        }
+        else if (section.Value is not null)
+        {
+            if (section.Value.Length == 0)
+            {
+                return new CorsSettings([]);
+            }
+
+            if (string.IsNullOrWhiteSpace(section.Value))
+            {
+                throw new InvalidOperationException(
+                    "Cors:AllowedOrigins must not contain empty entries.");
+            }
+
+            var parts = section.Value.Split([';', ','], StringSplitOptions.None);
+            foreach (var part in parts)
+            {
+                if (string.IsNullOrWhiteSpace(part))
+                {
+                    throw new InvalidOperationException(
+                        "Cors:AllowedOrigins must not contain empty entries.");
+                }
+
+                rawEntries.Add(part);
+            }
+        }
+
+        var origins = new List<string>(rawEntries.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var rawEntry in rawEntries)
+        {
+            var normalizedOrigin = ValidateAndNormalizeCorsOrigin(rawEntry, environment);
+            if (seen.Add(normalizedOrigin))
+            {
+                origins.Add(normalizedOrigin);
+            }
+        }
+
+        return new CorsSettings(origins);
+    }
 
     public static ForwardedHeadersSettings ParseForwardedHeadersSettings(IConfiguration configuration)
     {
@@ -134,6 +226,63 @@ internal static class OperationalConfiguration
             "HealthChecks:ReadinessTimeoutSeconds");
 
         return new HealthCheckSettings(TimeSpan.FromSeconds(timeoutSeconds));
+    }
+
+    private static string ValidateAndNormalizeCorsOrigin(string rawEntry, IHostEnvironment environment)
+    {
+        var entry = rawEntry.Trim();
+        if (entry.Length == 0)
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins must not contain empty entries.");
+        }
+
+        if (entry.Contains('*', StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins must not contain wildcard '*' origins.");
+        }
+
+        if (entry.Contains('?', StringComparison.Ordinal) ||
+            entry.Contains('#', StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins entries must be origins without queries or fragments.");
+        }
+
+        if (!Uri.TryCreate(entry, UriKind.Absolute, out var uri))
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins contains a malformed origin URI.");
+        }
+
+        var isHttp = uri.Scheme == Uri.UriSchemeHttp;
+        var isHttps = uri.Scheme == Uri.UriSchemeHttps;
+        if (!isHttp && !isHttps)
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins entries must use http or https.");
+        }
+
+        if (environment.IsProduction() && !isHttps)
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins entries must use https in Production.");
+        }
+
+        if (string.IsNullOrWhiteSpace(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins entries must be valid origins without userinfo.");
+        }
+
+        if (uri.AbsolutePath != "/" || entry.EndsWith('/'))
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins entries must not contain a path or trailing slash.");
+        }
+
+        return uri.GetLeftPart(UriPartial.Authority);
     }
 
     private static int ParseBoundedInt(

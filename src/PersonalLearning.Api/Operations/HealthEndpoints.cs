@@ -12,7 +12,9 @@ internal static class HealthEndpoints
             .AllowAnonymous();
 
         endpoints.MapGet("/health/ready", CheckReadinessAsync)
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .Produces<HealthStatusResponse>(StatusCodes.Status200OK)
+            .Produces<HealthStatusResponse>(StatusCodes.Status503ServiceUnavailable);
 
         return endpoints;
     }

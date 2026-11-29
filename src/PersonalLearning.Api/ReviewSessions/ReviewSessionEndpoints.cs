@@ -18,11 +18,27 @@ public static class ReviewSessionEndpoints
     public static RouteGroupBuilder MapReviewSessions(this RouteGroupBuilder api)
     {
         var sessions = api.MapGroup("/review-sessions");
-        sessions.MapPost("/daily", StartOrResumeDailyAsync);
-        sessions.MapPost("/{sessionId:guid}/answers", SubmitAnswerAsync);
-        sessions.MapPost("/{sessionId:guid}/confirm", ConfirmRatingAsync);
-        sessions.MapGet("/history", GetHistoryAsync);
-        sessions.MapGet("/{sessionId:guid}", GetAsync);
+        sessions.MapPost("/daily", StartOrResumeDailyAsync)
+            .Produces<ReviewSessionResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status204NoContent);
+        sessions.MapPost("/{sessionId:guid}/answers", SubmitAnswerAsync)
+            .Produces<ReviewSessionResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status502BadGateway)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+        sessions.MapPost("/{sessionId:guid}/confirm", ConfirmRatingAsync)
+            .Produces<ReviewSessionResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+        sessions.MapGet("/history", GetHistoryAsync)
+            .Produces<ReviewHistoryResponse>(StatusCodes.Status200OK);
+        sessions.MapGet("/{sessionId:guid}", GetAsync)
+            .Produces<ReviewSessionResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound);
         return api;
     }
 

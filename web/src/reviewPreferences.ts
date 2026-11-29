@@ -1,3 +1,5 @@
+import { apiUrl } from './apiBase'
+
 export interface ReviewPreferences {
   targetDurationMinutes: number
   maximumDueItemsPerSession: number
@@ -10,7 +12,7 @@ async function request(
   method: 'GET' | 'PUT',
   body?: ReviewPreferences,
 ): Promise<ReviewPreferences> {
-  const response = await fetch('/api/v1/review-preferences', {
+  const response = await fetch(apiUrl('/api/v1/review-preferences'), {
     method,
     cache: 'no-store',
     headers: {

@@ -113,13 +113,33 @@ credentials, API keys, signing keys, or connection strings in `appsettings*.json
     returning `200` with `{"status":"ready"}` when reachable or `503` with
     `{"status":"unavailable"}` when unreachable or unconfigured—never exposing
     connection strings, SQL, or exception details.
+- **OpenAPI specification:** `AddOpenApi()` and `GET /openapi/v1.json` are
+  enabled by default in `Development` and disabled (`404`) by default in
+  `Production` so internal schema metadata is not exposed unintentionally. Set
+  `OpenApi__Enabled=true` (or `false`) to override explicitly; invalid boolean
+  values fail closed at startup. The document describes `/api/v1` endpoints
+  using explicit request/response DTOs and never exposes EF Core entities.
+- **Fail-closed CORS for split-origin static hosting:** `Cors__AllowedOrigins`
+  is empty by default, disallowing cross-origin browser requests (`OPTIONS`
+  preflight and simple/authenticated requests receive no
+  `Access-Control-Allow-Origin` header). Configure exact origins as a
+  comma/semicolon-separated list (`Cors__AllowedOrigins`) or indexed array
+  (`Cors__AllowedOrigins__0`, `...`) to allow `GET`, `POST`, `PATCH`, `PUT`,
+  and `DELETE` with `Authorization` and `Content-Type` headers (without
+  `AllowAnyOrigin` or `AllowCredentials`). Startup fails closed with
+  `InvalidOperationException` on wildcard `*`, empty entries, malformed URIs,
+  origins with paths/queries/fragments/userinfo/trailing slashes, or non-HTTPS
+  origins in `Production`. For split-origin static frontend hosting, also set
+  `VITE_API_BASE_URL` when building the frontend (see
+  [web/README.md](web/README.md)).
 - **Sanitized structured operational logging:** At startup, the API logs
   environment name, auth mode (`AsymmetricJwks` vs `LocalSigningKey`), whether
-  the database connection is configured, forwarded-header bounds, and each AI
-  workflow's enabled/provider/model state. Handled workflow failures, readiness
-  failures, and unhandled server exceptions log only sanitized metadata (workflow
-  name, error code, HTTP status, route template, exception type, trace ID)—never
-  API keys, signing keys, connection strings, JWTs, raw learning notes, prompts,
+  the database connection is configured, forwarded-header bounds, OpenAPI
+  enabled state, configured CORS origin count, and each AI workflow's
+  enabled/provider/model state. Handled workflow failures, readiness failures,
+  and unhandled server exceptions log only sanitized metadata (workflow name,
+  error code, HTTP status, route template, exception type, trace ID)—never API
+  keys, signing keys, connection strings, JWTs, raw learning notes, prompts,
   provider responses, or user answers.
 
 ### AI provider and model selection

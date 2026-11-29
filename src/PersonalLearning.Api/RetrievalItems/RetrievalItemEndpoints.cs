@@ -10,16 +10,37 @@ public static class RetrievalItemEndpoints
     public static RouteGroupBuilder MapRetrievalItems(this RouteGroupBuilder api)
     {
         var sources = api.MapGroup("/sources");
-        sources.MapPost("/{sourceId:guid}/retrieval-items", GenerateAsync);
-        sources.MapGet("/{sourceId:guid}/retrieval-items", GetBySourceAsync);
+        sources.MapPost("/{sourceId:guid}/retrieval-items", GenerateAsync)
+            .Produces<IReadOnlyList<RetrievalItemResponse>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status502BadGateway)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+        sources.MapGet("/{sourceId:guid}/retrieval-items", GetBySourceAsync)
+            .Produces<IReadOnlyList<RetrievalItemResponse>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound);
 
         var items = api.MapGroup("/retrieval-items");
-        items.MapGet("/{itemId:guid}", GetByIdAsync);
-        items.MapPatch("/{itemId:guid}", UpdateAsync);
+        items.MapGet("/{itemId:guid}", GetByIdAsync)
+            .Produces<RetrievalItemResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound);
+        items.MapPatch("/{itemId:guid}", UpdateAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         items.MapPost("/{itemId:guid}/deactivate", (Guid itemId, RetrievalItemManagementService service, CancellationToken token) =>
-            SetActiveAsync(itemId, false, service, token));
+            SetActiveAsync(itemId, false, service, token))
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         items.MapPost("/{itemId:guid}/reactivate", (Guid itemId, RetrievalItemManagementService service, CancellationToken token) =>
-            SetActiveAsync(itemId, true, service, token));
+            SetActiveAsync(itemId, true, service, token))
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         return api;
     }
 

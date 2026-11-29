@@ -1,3 +1,5 @@
+import { apiUrl } from './apiBase'
+
 export interface SourceInput {
   originalText: string
   subject: string | null
@@ -18,8 +20,8 @@ export interface SourcePage {
   totalCount: number
 }
 
-async function request<T>(token: string, url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
+async function request<T>(token: string, path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(apiUrl(path), {
     ...options,
     cache: 'no-store',
     headers: {

@@ -7,7 +7,7 @@ internal static partial class OperationalLogging
     [LoggerMessage(
         EventId = 1000,
         Level = LogLevel.Information,
-        Message = "API startup configuration: Environment={EnvironmentName}, AuthMode={AuthMode}, DatabaseConfigured={DatabaseConfigured}, ForwardedHeadersForwardLimit={ForwardLimit}, ForwardedHeadersTrustAnyProxy={TrustAnyProxy}, ForwardedHeadersKnownProxies={KnownProxyCount}, ForwardedHeadersKnownNetworks={KnownNetworkCount}")]
+        Message = "API startup configuration: Environment={EnvironmentName}, AuthMode={AuthMode}, DatabaseConfigured={DatabaseConfigured}, ForwardedHeadersForwardLimit={ForwardLimit}, ForwardedHeadersTrustAnyProxy={TrustAnyProxy}, ForwardedHeadersKnownProxies={KnownProxyCount}, ForwardedHeadersKnownNetworks={KnownNetworkCount}, OpenApiEnabled={OpenApiEnabled}, CorsAllowedOrigins={CorsAllowedOriginCount}")]
     public static partial void LogStartupConfiguration(
         ILogger logger,
         string environmentName,
@@ -16,7 +16,9 @@ internal static partial class OperationalLogging
         int forwardLimit,
         bool trustAnyProxy,
         int knownProxyCount,
-        int knownNetworkCount);
+        int knownNetworkCount,
+        bool openApiEnabled,
+        int corsAllowedOriginCount);
 
     [LoggerMessage(
         EventId = 1001,

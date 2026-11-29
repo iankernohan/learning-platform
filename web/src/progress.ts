@@ -1,3 +1,5 @@
+import { apiUrl } from './apiBase'
+
 export interface ProgressDashboard {
   counts: {
     sources: number
@@ -16,7 +18,7 @@ export interface ProgressDashboard {
 }
 
 export async function getProgressDashboard(token: string): Promise<ProgressDashboard> {
-  const response = await fetch('/api/v1/dashboard/progress', {
+  const response = await fetch(apiUrl('/api/v1/dashboard/progress'), {
     cache: 'no-store',
     headers: { Authorization: 'Bearer ' + token },
   })

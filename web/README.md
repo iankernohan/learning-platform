@@ -26,9 +26,17 @@ before a newly registered user can sign in.
 
 Set `API_PROXY_TARGET` to the local API origin for the Vite development server,
 then restart it. The browser sends `/api/v1` requests to the same origin; the
-proxy forwards them to the API. In production, configure the hosting reverse
-proxy to route `/api/v1` to the API over HTTPS. The source text is sent only to
-that API, not to Supabase Auth or browser storage.
+proxy forwards them to the API. For split-origin static hosting (or direct
+cross-origin local development against an API with `Cors__AllowedOrigins`
+configured), optionally set `VITE_API_BASE_URL` to the API origin (for example,
+`https://api.example.com`; trailing slashes are trimmed). Non-empty values must
+be `https://` origins (or `http://localhost` / `http://127.0.0.1` for local
+development) without paths, queries, or credentials; invalid values fail safely
+before issuing requests. `VITE_API_BASE_URL` is a public build-time setting and
+must never contain secrets or tokens. When `VITE_API_BASE_URL` is unset, the
+frontend defaults to relative `/api/v1` requests for same-origin reverse-proxy
+hosting. The source text is sent only to that API, not to Supabase Auth or
+browser storage.
 
 ## Knowledge review
 
