@@ -7,8 +7,8 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-11-28, `main` (commit `6acdc2b`, CI run
-[46207154527](https://github.com/iankernohan/learning-platform/actions/runs/46207154527)
+As of 2026-11-28, `main` (commit `a1d2e0e`, CI run
+[46208195263](https://github.com/iankernohan/learning-platform/actions/runs/46208195263)
 passed both `backend` and `frontend`) contains the .NET modular monolith, React
 frontend, PostgreSQL migrations, and CI. Authentication, source capture,
 source-linked knowledge review and retrieval generation, retrieval-item
@@ -116,33 +116,38 @@ Current Milestone 10 status:
   detections and heavy closed-key penalties (`UnadjudicatedClaim`,
   `ValidButNotKeyedSelection`). See
   `spec/luna-haiku-comparison-v1-results-2026-11-28.md`.
-- **Owner post-comparison direction (2026-11-28):** Move forward with
-  **OpenAI GPT-6 Luna (`gpt-6-luna`)** while **maintaining the ability to
-  switch to a different model (or provider) in the future**. See
-  `spec/ai-provider-data-handling-decision.md`.
+- **Owner post-comparison direction & benchmark waiver (2026-11-28):** Move
+  forward with **OpenAI GPT-6 Luna (`gpt-6-luna`)** while **maintaining the
+  ability to switch to a different model (or provider) in the future**, and
+  **skip further live Luna release-gate benchmark runs** regardless of prior
+  synthetic benchmark scores (`#66` and `#112` closed as `not planned`).
+  Historical failed v1 (`PR #73`) and inconclusive v2 (`PR #109`) records remain
+  preserved intact; strict local application validators remain authoritative and
+  fail closed. See `spec/ai-provider-data-handling-decision.md`.
 
 The full learning lifecycle is **not yet available with the default
 configuration**: all three model-backed workflows remain unavailable and
 fail closed. The owner manages costs, budgets, billing, and spending limits;
 these are not agent prerequisites. Before live user-content processing, verify
 disclosure, fail-closed behavior, current terms and provider controls,
-model/endpoint and region, and a passing release benchmark. No screening result
-or protocol authorizes provider activation, deployment, or real user content.
-See `spec/ai-provider-data-handling-decision.md`, `spec/provider-benchmark.md`,
-`spec/luna-haiku-comparison-v1.md`,
+model/endpoint and region, and operational readiness (#67). Neither historical
+screens nor the benchmark waiver authorizes provider activation, credential
+provisioning, deployment, or real user content without separate explicit
+owner approval. See `spec/ai-provider-data-handling-decision.md`,
+`spec/provider-benchmark.md`, `spec/luna-haiku-comparison-v1.md`,
 `spec/luna-haiku-comparison-v1-results-2026-11-28.md`, and
 `spec/provider-benchmark-holdout-v1.md`.
 
 The progress dashboard, full-lifecycle integration coverage, and A2UI
 presentation are implemented and verified in merged PRs #55, #56, and #59.
 GitHub milestones 1–9 are closed after verifying their implementation outcomes
-and passing CI. Milestone 10 remains open: #110 is `factory:ready` for
-configurable provider/model selection, #111 is queued for Luna contract/prompt
-hardening and sanitized diagnostics, #112 tracks owner review of holdout v1 and
-calibrated release-gate approval, #66 remains open because the immutable v1
-release gate failed, and #67 remains blocked on #66 and operational
-verification. Deployment remains unstarted and requires separate owner
-approval.
+and passing CI. Milestone 10 remains open with a streamlined, zero-live-call
+path: #110 is `factory:ready` for configurable provider/model selection, #111
+is queued for fake-only Luna runtime contract/prompt hardening, and #67 is
+queued next for controlled activation readiness documentation (#66 and #112
+were closed as `not planned` per the owner's 2026-11-28 waiver of additional
+live Luna benchmarking). Deployment remains unstarted and requires separate
+owner approval.
 
 ## Delivery sequence
 
@@ -161,7 +166,7 @@ capabilities or planned work outside those milestones.
 | 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged (#31, #36). Gated answer-evaluation adapter merged in #45; live use remains approval-gated. | Implemented; GitHub milestone closed |
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation with allowlisted components/actions and ordinary React fallback merged in #59. | Implemented; GitHub milestone closed |
-| 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1 runner, v2 scorers/runner, v1/v2 scorer portability (#86, #101/#104), Luna three-arm v2 screen (#88–#90), frozen protocol (#91/#96), holdout v1 (#92/#97), Option A (#103), Haiku selection (#93/#106), telemetry/comparison (#94/#107), #95 prep (#108), and matched Luna–Haiku results (#109) merged. Owner chose to move forward with `gpt-6-luna` while preserving switchability. Next: configurable provider/model (#110, `factory:ready`), Luna contract/prompt hardening (#111), calibrated release-gate approval (#112), passing release gate (#66), and activation readiness (#67). | In progress; #110 ready |
+| 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), and Haiku comparison (#93–#95) merged. Owner chose on 2026-11-28 to proceed with `gpt-6-luna` while preserving switchability and to waive further live Luna release-gate benchmarking (#66 and #112 closed as `not planned`; historical failed v1 / inconclusive v2 records preserved). Remaining zero-live-call work: configurable provider/model (#110, `factory:ready`), fake-only Luna contract/prompt hardening (#111), and controlled activation readiness (#67). | In progress; #110 ready |
 | Deployment & Operations | Hosting, secrets, migration release procedure, and operational verification. | Not started; separate owner approval required |
 
 ## Next work and dependencies
@@ -172,35 +177,30 @@ capabilities or planned work outside those milestones.
    `ReviewEvaluation`, defaulting to OpenAI `gpt-6-luna` with strict model-ID
    validation, updated `.env.example` (including `RetrievalItemGeneration__OpenAI__*`),
    and deterministic fake-only tests. Keeps all workflows disabled and
-   fail-closed by default; adds no unapproved live provider.
-2. **#111 (queued after #110) — Answer-evaluation follow-up alignment, Luna prompt hardening, and sanitized validation diagnostics:**
+   fail-closed by default; adds no unapproved live provider and makes no live
+   calls.
+2. **#111 (queued after #110) — Fake-only Luna runtime contract/prompt hardening and sanitized diagnostics:**
    Fix the verified contradiction where `AnswerEvaluationWorkflowSpec` invites
    `followUpEvidence` when `follow_up_context` is `null` while single-turn
-   benchmark evaluation validates with `allowFollowUp: false`; promote and
-   harden versioned Luna production prompts (`knowledge-extraction-v2`,
-   `retrieval-generation-v2`, `answer-evaluation-v4`) to address extraction
-   `InvalidEvidence` (`5/45`) and baseline retrieval `ApplicationContractFailure`
-   (`2/54`); and add closed-enum sanitized validation-failure sub-codes in
-   `tools/ProviderBenchmark` without modifying embedded validators or pinned
-   v1/v2/holdout hashes.
-3. **#112 (owner decision gate, queued after #111) — Calibrated Luna release-gate benchmark and holdout v1 review:**
-   Owner reviews `spec/provider-benchmark-holdout-v1.md` cases/rubric and
-   approves a separately versioned release-gate specification (corpus,
-   per-workflow pass thresholds, zero-tolerance rules, handling of
-   `UnadjudicatedClaim`/`ValidButNotKeyedSelection`, and model-switch
-   re-qualification policy), preserving the immutable historical v1 failure
-   record (`PR #73`). Once approved, wire the fake-testable release-gate runner
-   path before requesting separate live-run authorization.
-4. **Unresolved release gate (#66) and controlled activation readiness (#67):**
-   #66 remains open and blocked on #110–#112 plus separate explicit owner
-   authorization for a live synthetic Luna release-gate run (the immutable v1
-   release gate failed at 0/10, 0/10, 8/20, and v2 screens are not release
-   gates). #67 remains blocked until release-gate benchmark evidence and all
-   operational criteria are verified. Do not treat a readiness issue, adapter
-   implementation, or environment flags as permission to transmit real user
-   content.
-5. **Deployment and operations are not started.** Review hosting and
-   migration/release procedures and obtain the required owner approval.
+   validation uses `allowFollowUp: false`; promote and harden versioned Luna
+   production prompts (`knowledge-extraction-v2`, `retrieval-generation-v2`,
+   `answer-evaluation-v4`) to reduce runtime extraction `InvalidEvidence` and
+   baseline retrieval contract failures; and add closed-enum sanitized
+   validation-failure sub-codes without modifying embedded validators or pinned
+   hashes. Zero live API calls.
+3. **#67 (queued after #111) — Controlled provider activation readiness checklist:**
+   With further live Luna release-gate benchmarking waived by the owner (#66
+   and #112 closed as `not planned`), produce the evidence-backed go/no-go
+   checklist inventorying consent/disclosure, fail-closed defaults, configurable
+   provider/model wiring (#110), hardened Luna prompts (#111), strict local
+   validators, provider terms/controls/region, secure server-side credential
+   handling, rollback steps, and explicitly documented residual risk from
+   waiving the release-gate benchmark. Do not treat a readiness checklist,
+   adapter implementation, or environment flags as permission to transmit real
+   user content.
+4. **Deployment and operations are not started.** Review hosting, secrets,
+   migration/release procedures, and production activation separately and
+   obtain explicit owner approval.
 
 The Orchestrator should re-evaluate the backlog after implementation,
 verification, or other approved work changes these blockers; do not mark a
