@@ -137,13 +137,16 @@ abuse-monitoring retention and that saved answers/evaluations remain in the
 application's append-only review history after withdrawal. Increment
 `ProviderConsentService.CurrentDisclosureVersion` when these terms change to
 require affected users to consent again.
-OpenAI GPT-6 Luna has
-been selected as the initial model. The owner has approved the minimized
-payload boundaries, required user disclosure, and synthetic benchmark gates;
-live user-content processing remains blocked on verification of current
-provider terms and controls/region and the benchmark results. The owner
-manages costs, budgets, billing, and spending limits. See
-`spec/ai-provider-data-handling-decision.md`. Processing claims
+OpenAI GPT-6 Luna (`gpt-6-luna`) has
+been selected as the default configurable model. The owner has approved the
+minimized payload boundaries and required user disclosure, and on 2026-11-28
+waived further live Luna release-gate benchmarking (`#66` and `#112` closed as
+`not planned`). Live user-content processing remains disabled by default and
+blocked until the remaining owner checks and explicit approvals in
+`spec/provider-activation-readiness.md` are completed. The owner manages costs,
+budgets, billing, and spending limits. See
+`spec/ai-provider-data-handling-decision.md` and
+`spec/provider-activation-readiness.md`. Processing claims
 expire after five minutes and can be reclaimed on a later request; attempt IDs
 prevent expired workers from persisting results after a newer claim. Concepts
 are automatically accepted
@@ -414,16 +417,16 @@ owner-approved active-answer/minimum-context payload and server-side consent
 enforcement are in place; current model, Responses endpoint terms, retention
 and region/data controls are verified; and bounded operational limits are in
 place.
-The owner approved a synthetic benchmark with at least 20 answer-evaluation
-cases and a target of 18/20 passing, as well as gates for extraction and
-retrieval generation. The benchmark must pass all thresholds and zero-tolerance
-checks before live provider calls with user content. Provider selection or
-configuration flags alone are not authorization to
-transmit user content. Before live use, confirm current account and endpoint
-settings; `ProviderControlsVerified` is an operator assertion, not an automatic
-check. See `spec/provider-benchmark.md` for the fixed synthetic corpus, blind
-scoring rules, fake-only tests, the authorized screening, and guarded run
-instructions.
+The owner approved a synthetic benchmark and later waived further live Luna
+release-gate benchmarking on 2026-11-28 (`#66` and `#112` closed as
+`not planned`). Provider selection, the benchmark waiver, or configuration flags
+alone are not authorization to transmit user content. Before live use, complete
+the owner verification and explicit approval gates in
+`spec/provider-activation-readiness.md`, including confirming current account
+and endpoint settings; `ProviderControlsVerified` is an operator assertion, not
+an automatic check. See `spec/provider-activation-readiness.md` and
+`spec/provider-benchmark.md` for the readiness checklist, immutable benchmark
+history, fake-only tests, and guarded run instructions.
 
 When and only when those approvals and checks are complete, configure the API
 server as follows. Keep the API key in the server's secret manager or protected
