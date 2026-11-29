@@ -1,3 +1,5 @@
+import { apiUrl } from './apiBase'
+
 export interface KnowledgeConcept {
   id: string
   sourceId: string
@@ -57,11 +59,11 @@ export type KnowledgeReviewAction = 'accept' | 'reject' | 'clarify'
 
 async function request<T>(
   token: string,
-  url: string,
+  path: string,
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(path), {
     method,
     cache: 'no-store',
     headers: {

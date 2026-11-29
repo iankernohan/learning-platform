@@ -1,3 +1,5 @@
+import { apiUrl } from './apiBase'
+
 export interface RetrievalItemConcept {
   conceptId: string
   evidence: string
@@ -31,11 +33,11 @@ export interface RetrievalItemUpdate {
 
 async function request<T>(
   token: string,
-  url: string,
+  path: string,
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(path), {
     method,
     cache: 'no-store',
     headers: {

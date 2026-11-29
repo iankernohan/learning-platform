@@ -1,3 +1,5 @@
+import { apiUrl } from './apiBase'
+
 export type ReviewRating = 'Again' | 'Hard' | 'Good' | 'Easy'
 export type AnswerCorrectness = 'Incorrect' | 'PartiallyCorrect' | 'Correct'
 export type AnswerCompleteness = 'Complete' | 'Partial' | 'Incomplete'
@@ -65,11 +67,11 @@ export interface ReviewHistoryItem {
 
 async function request<T>(
   token: string,
-  url: string,
+  path: string,
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(path), {
     method,
     cache: 'no-store',
     headers: {

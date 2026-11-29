@@ -6,7 +6,8 @@ public static class DashboardEndpoints
 {
     public static RouteGroupBuilder MapDashboard(this RouteGroupBuilder api)
     {
-        api.MapGet("/dashboard/progress", GetProgressAsync);
+        api.MapGet("/dashboard/progress", GetProgressAsync)
+            .Produces<ProgressDashboardResponse>(StatusCodes.Status200OK);
         return api;
     }
 

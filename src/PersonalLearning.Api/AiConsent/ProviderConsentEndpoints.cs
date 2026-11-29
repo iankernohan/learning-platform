@@ -7,9 +7,13 @@ public static class ProviderConsentEndpoints
     public static RouteGroupBuilder MapProviderConsent(this RouteGroupBuilder api)
     {
         var consent = api.MapGroup("/provider-consent");
-        consent.MapGet("", GetAsync);
-        consent.MapPost("", GrantAsync);
-        consent.MapDelete("", WithdrawAsync);
+        consent.MapGet("", GetAsync)
+            .Produces<ProviderConsentResponse>(StatusCodes.Status200OK);
+        consent.MapPost("", GrantAsync)
+            .Produces<ProviderConsentResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest);
+        consent.MapDelete("", WithdrawAsync)
+            .Produces(StatusCodes.Status204NoContent);
         return api;
     }
 

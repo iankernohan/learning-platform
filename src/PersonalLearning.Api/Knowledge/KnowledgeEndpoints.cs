@@ -11,15 +11,31 @@ public static class KnowledgeEndpoints
     public static RouteGroupBuilder MapKnowledge(this RouteGroupBuilder api)
     {
         var sources = api.MapGroup("/sources");
-        sources.MapPost("/{sourceId:guid}/process", ProcessAsync);
-        sources.MapGet("/{sourceId:guid}/knowledge", GetSourceKnowledgeAsync);
+        sources.MapPost("/{sourceId:guid}/process", ProcessAsync)
+            .Produces<KnowledgeGraphResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status502BadGateway)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+        sources.MapGet("/{sourceId:guid}/knowledge", GetSourceKnowledgeAsync)
+            .Produces<KnowledgeGraphResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound);
 
         var concepts = api.MapGroup("/knowledge/concepts");
-        concepts.MapPatch("/{conceptId:guid}", CorrectConceptAsync);
+        concepts.MapPatch("/{conceptId:guid}", CorrectConceptAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status404NotFound);
         concepts.MapPost("/{conceptId:guid}/accept", (Guid conceptId, KnowledgeReviewService service, CancellationToken token) =>
-            ReviewConceptAsync(conceptId, KnowledgeReviewAction.Accept, null, service, token));
+            ReviewConceptAsync(conceptId, KnowledgeReviewAction.Accept, null, service, token))
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status404NotFound);
         concepts.MapPost("/{conceptId:guid}/reject", (Guid conceptId, KnowledgeReviewService service, CancellationToken token) =>
-            ReviewConceptAsync(conceptId, KnowledgeReviewAction.Reject, null, service, token));
+            ReviewConceptAsync(conceptId, KnowledgeReviewAction.Reject, null, service, token))
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status404NotFound);
         concepts.MapPost("/{conceptId:guid}/clarify", async (
             Guid conceptId,
             ClarifyKnowledgeRequest? request,
@@ -37,14 +53,24 @@ public static class KnowledgeEndpoints
                 request.Note,
                 service,
                 token);
-        });
+        })
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status404NotFound);
 
         var relationships = api.MapGroup("/knowledge/relationships");
-        relationships.MapPatch("/{relationshipId:guid}", CorrectRelationshipAsync);
+        relationships.MapPatch("/{relationshipId:guid}", CorrectRelationshipAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status404NotFound);
         relationships.MapPost("/{relationshipId:guid}/accept", (Guid relationshipId, KnowledgeReviewService service, CancellationToken token) =>
-            ReviewRelationshipAsync(relationshipId, KnowledgeReviewAction.Accept, null, service, token));
+            ReviewRelationshipAsync(relationshipId, KnowledgeReviewAction.Accept, null, service, token))
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status404NotFound);
         relationships.MapPost("/{relationshipId:guid}/reject", (Guid relationshipId, KnowledgeReviewService service, CancellationToken token) =>
-            ReviewRelationshipAsync(relationshipId, KnowledgeReviewAction.Reject, null, service, token));
+            ReviewRelationshipAsync(relationshipId, KnowledgeReviewAction.Reject, null, service, token))
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status404NotFound);
         relationships.MapPost("/{relationshipId:guid}/clarify", async (
             Guid relationshipId,
             ClarifyKnowledgeRequest? request,
@@ -62,7 +88,10 @@ public static class KnowledgeEndpoints
                 request.Note,
                 service,
                 token);
-        });
+        })
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem()
+            .Produces(StatusCodes.Status404NotFound);
 
         return api;
     }

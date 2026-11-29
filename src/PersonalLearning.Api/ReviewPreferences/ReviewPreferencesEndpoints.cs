@@ -8,8 +8,11 @@ public static class ReviewPreferencesEndpoints
     public static RouteGroupBuilder MapReviewPreferences(this RouteGroupBuilder api)
     {
         var preferences = api.MapGroup("/review-preferences");
-        preferences.MapGet("", GetAsync);
-        preferences.MapPut("", UpdateAsync);
+        preferences.MapGet("", GetAsync)
+            .Produces<ReviewPreferencesResponse>(StatusCodes.Status200OK);
+        preferences.MapPut("", UpdateAsync)
+            .Produces<ReviewPreferencesResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest);
         return api;
     }
 

@@ -9,8 +9,12 @@ public static class LearningSourcesEndpoints
     {
         var sources = api.MapGroup("/sources");
 
-        sources.MapPost("", CreateAsync);
-        sources.MapGet("", ListAsync);
+        sources.MapPost("", CreateAsync)
+            .Produces<LearningSourceResponse>(StatusCodes.Status201Created)
+            .ProducesValidationProblem();
+        sources.MapGet("", ListAsync)
+            .Produces<LearningSourceCollectionResponse>(StatusCodes.Status200OK)
+            .ProducesValidationProblem();
 
         return api;
     }

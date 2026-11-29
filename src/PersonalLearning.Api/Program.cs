@@ -50,6 +50,8 @@ if (builder.Environment.IsProduction() && !string.IsNullOrWhiteSpace(signingKey)
 
 var forwardedHeadersSettings = OperationalConfiguration.ParseForwardedHeadersSettings(builder.Configuration);
 var healthCheckSettings = OperationalConfiguration.ParseHealthCheckSettings(builder.Configuration);
+var openApiSettings = OperationalConfiguration.ParseOpenApiSettings(builder.Configuration, builder.Environment);
+var corsSettings = OperationalConfiguration.ParseCorsSettings(builder.Configuration, builder.Environment);
 var connectionString = builder.Configuration.GetConnectionString("PersonalLearning");
 var workflowSummaries = new List<WorkflowStartupSummary>(capacity: 3);
 
@@ -122,6 +124,25 @@ builder.Services.AddAuthorization(options =>
 });
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<SanitizedExceptionHandler>();
+if (openApiSettings.Enabled)
+{
+    builder.Services.AddOpenApi();
+}
+
+if (corsSettings.AllowedOrigins.Count > 0)
+{
+    builder.Services.AddCors(options =>
+    {
+        options.AddPolicy(OperationalConfiguration.CorsPolicyName, policy =>
+        {
+            policy
+                .WithOrigins(corsSettings.AllowedOrigins.ToArray())
+                .WithMethods("GET", "POST", "PATCH", "PUT", "DELETE")
+                .WithHeaders("Authorization", "Content-Type");
+        });
+    });
+}
+
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
     OperationalConfiguration.ApplyForwardedHeadersOptions(options, forwardedHeadersSettings));
 builder.Services.AddSingleton(healthCheckSettings);
@@ -277,7 +298,9 @@ OperationalLogging.LogStartupConfiguration(
     forwardedHeadersSettings.ForwardLimit,
     forwardedHeadersSettings.TrustAnyProxy,
     forwardedHeadersSettings.KnownProxies.Count,
-    forwardedHeadersSettings.KnownNetworks.Count);
+    forwardedHeadersSettings.KnownNetworks.Count,
+    openApiSettings.Enabled,
+    corsSettings.AllowedOrigins.Count);
 foreach (var workflow in workflowSummaries)
 {
     OperationalLogging.LogStartupWorkflowConfiguration(
@@ -299,14 +322,31 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
+if (corsSettings.AllowedOrigins.Count > 0)
+{
+    app.UseCors(OperationalConfiguration.CorsPolicyName);
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
+
+if (openApiSettings.Enabled)
+{
+    app.MapOpenApi()
+        .AllowAnonymous();
+}
+else
+{
+    app.MapGet("/openapi/{documentName}.json", () => TypedResults.NotFound())
+        .AllowAnonymous();
+}
 
 app.MapHealthEndpoints();
 
 var api = app.MapGroup("/api/v1");
 api.MapGet("/me", (ICurrentUser currentUser) =>
-    TypedResults.Ok(new CurrentUserResponse(currentUser.Subject)));
+    TypedResults.Ok(new CurrentUserResponse(currentUser.Subject)))
+    .Produces<CurrentUserResponse>(StatusCodes.Status200OK);
 api.MapLearningSources();
 api.MapKnowledge();
 api.MapRetrievalItems();
