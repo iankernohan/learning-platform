@@ -1,3 +1,4 @@
+using PersonalLearning.Api.Operations;
 using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Domain.RetrievalItems;
@@ -87,8 +88,11 @@ public static class RetrievalItemEndpoints
     private static async Task<IResult> GenerateAsync(
         Guid sourceId,
         RetrievalItemGenerationService service,
+        HttpContext httpContext,
+        ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
+        var logger = loggerFactory.CreateLogger(OperationalLogging.CategoryName);
         try
         {
             var generated = await service.GenerateAsync(sourceId, cancellationToken);
@@ -98,36 +102,72 @@ public static class RetrievalItemEndpoints
         }
         catch (NoApprovedRetrievalConceptsException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "RetrievalItemGeneration",
+                "NoApprovedConcepts",
+                StatusCodes.Status422UnprocessableEntity,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "The source has no approved concepts available for retrieval generation.",
                 statusCode: StatusCodes.Status422UnprocessableEntity);
         }
         catch (RetrievalItemGenerationValidationException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "RetrievalItemGeneration",
+                "ValidationFailed",
+                StatusCodes.Status422UnprocessableEntity,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "The generator returned invalid or unsupported retrieval items.",
                 statusCode: StatusCodes.Status422UnprocessableEntity);
         }
         catch (RetrievalItemGeneratorUnavailableException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "RetrievalItemGeneration",
+                "ProviderUnavailable",
+                StatusCodes.Status503ServiceUnavailable,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Retrieval item generation is not configured.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
         catch (ProviderConsentRequiredException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "RetrievalItemGeneration",
+                "ConsentRequired",
+                StatusCodes.Status428PreconditionRequired,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Review and accept the current AI provider disclosure before generating retrieval items.",
                 statusCode: StatusCodes.Status428PreconditionRequired);
         }
         catch (RetrievalItemKnowledgeChangedException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "RetrievalItemGeneration",
+                "KnowledgeChanged",
+                StatusCodes.Status409Conflict,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Approved concepts changed during generation; retry the request.",
                 statusCode: StatusCodes.Status409Conflict);
         }
         catch (RetrievalItemProviderException)
         {
+            OperationalLogging.LogWorkflowError(
+                logger,
+                "RetrievalItemGeneration",
+                "ProviderFailed",
+                StatusCodes.Status502BadGateway,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Retrieval generation could not be completed. Please try again.",
                 statusCode: StatusCodes.Status502BadGateway);

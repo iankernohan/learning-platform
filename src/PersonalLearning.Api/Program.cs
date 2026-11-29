@@ -5,6 +5,7 @@ using PersonalLearning.Api.Identity;
 using PersonalLearning.Api.AiConsent;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Api.LearningSources;
+using PersonalLearning.Api.Operations;
 using PersonalLearning.Api.RetrievalItems;
 using PersonalLearning.Api.Dashboard;
 using PersonalLearning.Api.ReviewPreferences;
@@ -41,6 +42,17 @@ if (string.IsNullOrWhiteSpace(audience))
 }
 
 var signingKey = builder.Configuration["Authentication:SigningKey"];
+if (builder.Environment.IsProduction() && !string.IsNullOrWhiteSpace(signingKey))
+{
+    throw new InvalidOperationException(
+        "Authentication:SigningKey cannot be configured in Production. Use asymmetric JWKS discovery from Authentication:Issuer.");
+}
+
+var forwardedHeadersSettings = OperationalConfiguration.ParseForwardedHeadersSettings(builder.Configuration);
+var healthCheckSettings = OperationalConfiguration.ParseHealthCheckSettings(builder.Configuration);
+var connectionString = builder.Configuration.GetConnectionString("PersonalLearning");
+var workflowSummaries = new List<WorkflowStartupSummary>(capacity: 3);
+
 var tokenValidationParameters = new TokenValidationParameters
 {
     ValidateIssuer = true,
@@ -108,6 +120,11 @@ builder.Services.AddAuthorization(options =>
         .RequireAuthenticatedUser()
         .Build();
 });
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<SanitizedExceptionHandler>();
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    OperationalConfiguration.ApplyForwardedHeadersOptions(options, forwardedHeadersSettings));
+builder.Services.AddSingleton(healthCheckSettings);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
@@ -119,7 +136,7 @@ builder.Services.AddHttpClient("OpenAI", client =>
 {
     client.Timeout = Timeout.InfiniteTimeSpan;
 });
-builder.Services.AddLearningPersistence(builder.Configuration.GetConnectionString("PersonalLearning"));
+builder.Services.AddLearningPersistence(connectionString);
 builder.Services.AddSingleton<ISchedulingEngine>(_ => new FsrsSchedulingEngine(
     builder.Configuration.GetValue<double?>("Scheduling:DesiredRetention")
         ?? FsrsSchedulingEngine.DefaultDesiredRetention));
@@ -155,10 +172,12 @@ if (ResolveEnabledOpenAiConfiguration(
                 .CreateClient("OpenAI"),
             openAiApiKey,
             openAiOptions));
+    workflowSummaries.Add(new WorkflowStartupSummary("KnowledgeProcessing", true, "OpenAI", knowledgeModel));
 }
 else
 {
     builder.Services.AddSingleton<IKnowledgeProcessor, UnavailableKnowledgeProcessor>();
+    workflowSummaries.Add(new WorkflowStartupSummary("KnowledgeProcessing", false, "Unavailable", "none"));
 }
 builder.Services.AddScoped<IRetrievalItemRepository, RetrievalItemRepository>();
 builder.Services.AddScoped<IReviewPreferencesRepository, ReviewPreferencesRepository>();
@@ -204,10 +223,12 @@ if (ResolveEnabledOpenAiConfiguration(
                 .CreateClient("OpenAIAnswerEvaluation"),
             openAiApiKey,
             openAiOptions));
+    workflowSummaries.Add(new WorkflowStartupSummary("ReviewEvaluation", true, "OpenAI", reviewEvaluationModel));
 }
 else
 {
     builder.Services.AddSingleton<IAnswerEvaluator, UnavailableAnswerEvaluator>();
+    workflowSummaries.Add(new WorkflowStartupSummary("ReviewEvaluation", false, "Unavailable", "none"));
 }
 builder.Services.AddScoped<RetrievalItemGenerationValidator>();
 builder.Services.AddScoped<RetrievalItemGenerationService>();
@@ -236,19 +257,52 @@ if (ResolveEnabledOpenAiConfiguration(
             serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient("OpenAI"),
             openAiApiKey,
             openAiOptions));
+    workflowSummaries.Add(new WorkflowStartupSummary("RetrievalItemGeneration", true, "OpenAI", retrievalModel));
 }
 else
 {
     builder.Services.AddSingleton<IRetrievalItemGenerator, UnavailableRetrievalItemGenerator>();
+    workflowSummaries.Add(new WorkflowStartupSummary("RetrievalItemGeneration", false, "Unavailable", "none"));
 }
 
 var app = builder.Build();
 
+var operationalLogger = app.Services.GetRequiredService<ILoggerFactory>()
+    .CreateLogger(OperationalLogging.CategoryName);
+OperationalLogging.LogStartupConfiguration(
+    operationalLogger,
+    app.Environment.EnvironmentName,
+    string.IsNullOrWhiteSpace(signingKey) ? "AsymmetricJwks" : "LocalSigningKey",
+    !string.IsNullOrWhiteSpace(connectionString),
+    forwardedHeadersSettings.ForwardLimit,
+    forwardedHeadersSettings.TrustAnyProxy,
+    forwardedHeadersSettings.KnownProxies.Count,
+    forwardedHeadersSettings.KnownNetworks.Count);
+foreach (var workflow in workflowSummaries)
+{
+    OperationalLogging.LogStartupWorkflowConfiguration(
+        operationalLogger,
+        workflow.Workflow,
+        workflow.Enabled,
+        workflow.Provider,
+        workflow.Model);
+}
+
+app.UseForwardedHeaders();
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler(new ExceptionHandlerOptions
+    {
+        SuppressDiagnosticsCallback = static _ => true
+    });
+    app.UseHsts();
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" }))
-    .AllowAnonymous();
+app.MapHealthEndpoints();
 
 var api = app.MapGroup("/api/v1");
 api.MapGet("/me", (ICurrentUser currentUser) =>

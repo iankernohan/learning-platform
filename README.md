@@ -68,15 +68,59 @@ configuration and will be rejected. Do not copy a Supabase shared secret into
 `Authentication__SigningKey`: that optional setting is only for a controlled,
 offline local authority. Changing a project's signing algorithm can affect
 other clients, so coordinate and obtain owner approval before changing it.
-`/api/v1` endpoints require an authenticated bearer token. `GET /health` is
-intentionally public, and `GET /api/v1/me` returns only the validated token
-subject.
+`/api/v1` endpoints require an authenticated bearer token. `GET /health` and
+`GET /health/ready` are intentionally public, and `GET /api/v1/me` returns only
+the validated token subject.
 
-For an offline local authority using HMAC tokens, optionally set
-`Authentication__SigningKey` to a base64-encoded key of at least 32 bytes. Keep
-that value outside source control. Integration tests generate their own signing
-key and configure an isolated test issuer in memory, so they do not contact
-Supabase or require production credentials.
+For an offline local authority using HMAC tokens in non-Production environments,
+optionally set `Authentication__SigningKey` to a base64-encoded key of at least
+32 bytes. Keep that value outside source control. Startup fails closed with
+`InvalidOperationException` if `Authentication__SigningKey` is configured when
+running in `Production` (`ASPNETCORE_ENVIRONMENT=Production`), ensuring
+production always uses asymmetric JWKS discovery from `Authentication__Issuer`.
+Integration tests generate their own signing key and configure an isolated test
+issuer in memory, so they do not contact Supabase or require production
+credentials.
+
+### Operational configuration, health checks, and logging
+
+The API includes non-secret `appsettings.json`, `appsettings.Development.json`,
+and `appsettings.Production.json` files under `src/PersonalLearning.Api` with
+fail-closed AI workflow defaults (`Enabled: false`) and clean framework log
+levels (`Warning` for `Microsoft.AspNetCore`, `Microsoft.EntityFrameworkCore`,
+and `System.Net.Http.HttpClient` in base/production config). Never store
+credentials, API keys, signing keys, or connection strings in `appsettings*.json`.
+
+- **Production exception handling:** `AddProblemDetails()` and
+  `UseExceptionHandler()` return sanitized RFC 7807 `ProblemDetails` (`HTTP 500`,
+  `application/problem+json`) for unhandled exceptions in non-Development
+  environments without stack traces, connection strings, or raw request content.
+- **Reverse-proxy HTTPS and HSTS:** `ForwardedHeaders` (`X-Forwarded-For`,
+  `X-Forwarded-Proto`) is enabled with a bounded `ForwardedHeaders__ForwardLimit`
+  (default `1`, valid range `1`–`10`). By default only loopback proxies are
+  trusted so direct callers cannot spoof forwarded headers. Add explicit proxy
+  IPs/CIDRs with `ForwardedHeaders__KnownProxies__<n>` or
+  `ForwardedHeaders__KnownNetworks__<n>`, or set
+  `ForwardedHeaders__TrustAnyProxy=true` only when the API is unreachable except
+  through a trusted platform-managed reverse proxy (such as Render) whose proxy
+  IPs are not fixed. `UseHsts()` is enabled in non-Development environments.
+- **Health endpoints:**
+  - `GET /health` (anonymous liveness): returns `200` with `{"status":"ok"}`
+    without touching PostgreSQL.
+  - `GET /health/ready` (anonymous database readiness): checks PostgreSQL
+    reachability via `CanConnectAsync` with a bounded timeout
+    (`HealthChecks__ReadinessTimeoutSeconds`, default `3`, valid range `1`–`30`),
+    returning `200` with `{"status":"ready"}` when reachable or `503` with
+    `{"status":"unavailable"}` when unreachable or unconfigured—never exposing
+    connection strings, SQL, or exception details.
+- **Sanitized structured operational logging:** At startup, the API logs
+  environment name, auth mode (`AsymmetricJwks` vs `LocalSigningKey`), whether
+  the database connection is configured, forwarded-header bounds, and each AI
+  workflow's enabled/provider/model state. Handled workflow failures, readiness
+  failures, and unhandled server exceptions log only sanitized metadata (workflow
+  name, error code, HTTP status, route template, exception type, trace ID)—never
+  API keys, signing keys, connection strings, JWTs, raw learning notes, prompts,
+  provider responses, or user answers.
 
 ### AI provider and model selection
 

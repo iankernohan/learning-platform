@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PersonalLearning.Api.Operations;
 using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Application.ReviewSessions;
@@ -51,6 +52,8 @@ public static class ReviewSessionEndpoints
         Guid sessionId,
         SubmitReviewAnswerRequest request,
         ReviewSessionService service,
+        HttpContext httpContext,
+        ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
         if (request.SessionItemId == Guid.Empty ||
@@ -60,6 +63,7 @@ public static class ReviewSessionEndpoints
             return TypedResults.BadRequest(new { message = "A non-empty answer of at most 10,000 characters is required." });
         }
 
+        var logger = loggerFactory.CreateLogger(OperationalLogging.CategoryName);
         try
         {
             var session = await service.SubmitAnswerAsync(
@@ -74,30 +78,60 @@ public static class ReviewSessionEndpoints
         }
         catch (AnswerEvaluationUnavailableException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "ReviewEvaluation",
+                "ProviderUnavailable",
+                StatusCodes.Status503ServiceUnavailable,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Answer evaluation is currently unavailable. Your answer was not submitted and your schedule is unchanged.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
         catch (ProviderConsentRequiredException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "ReviewEvaluation",
+                "ConsentRequired",
+                StatusCodes.Status428PreconditionRequired,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Review and accept the current AI provider disclosure before submitting an answer for evaluation.",
                 statusCode: StatusCodes.Status428PreconditionRequired);
         }
         catch (InvalidAnswerEvaluationException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "ReviewEvaluation",
+                "ValidationFailed",
+                StatusCodes.Status502BadGateway,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "The evaluation could not be validated. No review was recorded; please try again.",
                 statusCode: StatusCodes.Status502BadGateway);
         }
         catch (AnswerEvaluationProviderException)
         {
+            OperationalLogging.LogWorkflowError(
+                logger,
+                "ReviewEvaluation",
+                "ProviderFailed",
+                StatusCodes.Status502BadGateway,
+                httpContext.TraceIdentifier);
             return TypedResults.Problem(
                 "Answer evaluation failed. No review was recorded; please try again.",
                 statusCode: StatusCodes.Status502BadGateway);
         }
         catch (ReviewSessionConflictException)
         {
+            OperationalLogging.LogWorkflowWarning(
+                logger,
+                "ReviewEvaluation",
+                "SessionConflict",
+                StatusCodes.Status409Conflict,
+                httpContext.TraceIdentifier);
             return TypedResults.Conflict(new { message = "This review item is no longer current. Resume the session to continue." });
         }
     }
