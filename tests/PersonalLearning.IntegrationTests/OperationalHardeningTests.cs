@@ -17,10 +17,14 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using PersonalLearning.Application.AiConsent;
+using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
+using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
+using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Domain.LearningSources;
+using PersonalLearning.Domain.RetrievalItems;
 using PersonalLearning.Domain.ReviewSessions;
 
 namespace PersonalLearning.IntegrationTests;
@@ -165,7 +169,9 @@ public sealed class OperationalHardeningTests
     [InlineData("ForwardedHeaders:ForwardLimit", "11")]
     [InlineData("ForwardedHeaders:ForwardLimit", "not-a-number")]
     [InlineData("ForwardedHeaders:TrustAnyProxy", "not-a-bool")]
+    [InlineData("ForwardedHeaders:KnownProxies", "10.0.0.5")]
     [InlineData("ForwardedHeaders:KnownProxies:0", "not-an-ip")]
+    [InlineData("ForwardedHeaders:KnownNetworks", "10.0.0.0/8")]
     [InlineData("ForwardedHeaders:KnownNetworks:0", "not-a-cidr")]
     [InlineData("HealthChecks:ReadinessTimeoutSeconds", "0")]
     [InlineData("HealthChecks:ReadinessTimeoutSeconds", "31")]
@@ -230,6 +236,7 @@ public sealed class OperationalHardeningTests
                 entry.LogLevel == LogLevel.Error &&
                 entry.Message.Contains("ErrorCode=UnhandledException", StringComparison.Ordinal) &&
                 entry.Message.Contains("StatusCode=500", StringComparison.Ordinal) &&
+                entry.Message.Contains("Route=/api/v1/sources", StringComparison.Ordinal) &&
                 entry.Message.Contains("ExceptionType=InvalidOperationException", StringComparison.Ordinal));
 
         AssertNoSensitiveValuesInLogs(
@@ -237,6 +244,36 @@ public sealed class OperationalHardeningTests
             sentinelNote,
             sentinelSecret,
             jwt);
+    }
+
+    [Fact]
+    public async Task ProductionClientAbortedRequestReturns499AndDoesNotLogError()
+    {
+        var loggerProvider = new InMemoryLoggerProvider();
+        using var abortedCts = new CancellationTokenSource();
+        using var factory = new OperationalApiFactory(
+            environmentName: Environments.Production,
+            settings: new Dictionary<string, string?>(),
+            loggerProvider: loggerProvider,
+            configureTestServices: services =>
+            {
+                services.RemoveAll<ILearningSourceRepository>();
+                services.AddScoped<ILearningSourceRepository>(_ =>
+                    new CancelingLearningSourceRepository(abortedCts));
+            });
+        var jwt = factory.CreateAsymmetricToken("prod-user-cancel");
+        var context = await factory.Server.SendAsync(httpContext =>
+        {
+            httpContext.RequestAborted = abortedCts.Token;
+            httpContext.Request.Method = Microsoft.AspNetCore.Http.HttpMethods.Get;
+            httpContext.Request.Path = "/api/v1/sources";
+            httpContext.Request.Headers.Authorization = $"Bearer {jwt}";
+        });
+
+        Assert.Equal(Microsoft.AspNetCore.Http.StatusCodes.Status499ClientClosedRequest, context.Response.StatusCode);
+        Assert.DoesNotContain(
+            loggerProvider.Entries,
+            entry => entry.LogLevel >= LogLevel.Error);
     }
 
     [Fact]
@@ -420,10 +457,21 @@ public sealed class OperationalHardeningTests
 
         // 3. Verify workflow failure logs record sanitized metadata and exclude notes, answers, and JWTs.
         var workflowLogs = new InMemoryLoggerProvider();
-        var sourceId = Guid.NewGuid();
         var sessionId = Guid.NewGuid();
         var sessionItemId = Guid.NewGuid();
         var source = new LearningSource("workflow-user-1", sentinelNote);
+        var sourceId = source.Id;
+        var acceptedConcept = new KnowledgeConcept(
+            "workflow-user-1",
+            sourceId,
+            "Spaced Repetition",
+            sentinelNote,
+            null,
+            sentinelNote,
+            0.95,
+            [],
+            DateTimeOffset.UtcNow);
+        acceptedConcept.SetReviewStatus(KnowledgeReviewStatus.Accepted, DateTimeOffset.UtcNow);
 
         using var workflowFactory = new OperationalApiFactory(
             environmentName: Environments.Production,
@@ -439,6 +487,11 @@ public sealed class OperationalHardeningTests
                 services.AddScoped<IProviderConsentGate, PermissiveProviderConsentGate>();
                 services.RemoveAll<ILearningSourceRepository>();
                 services.AddScoped<ILearningSourceRepository>(_ => new StubLearningSourceRepository(source));
+                services.RemoveAll<IKnowledgeRepository>();
+                services.AddScoped<IKnowledgeRepository>(_ => new StubKnowledgeRepository(
+                    new KnowledgeGraph([acceptedConcept], [], [])));
+                services.RemoveAll<IRetrievalItemRepository>();
+                services.AddScoped<IRetrievalItemRepository>(_ => new StubRetrievalItemRepository());
                 services.RemoveAll<IReviewSessionRepository>();
                 services.AddScoped<IReviewSessionRepository>(_ => new StubReviewSessionRepository(
                     new ReviewAnswerContext(
@@ -463,6 +516,11 @@ public sealed class OperationalHardeningTests
         var processResponse = await workflowClient.PostAsync($"/api/v1/sources/{sourceId}/process", content: null);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, processResponse.StatusCode);
 
+        var generateResponse = await workflowClient.PostAsync(
+            $"/api/v1/sources/{sourceId}/retrieval-items",
+            content: null);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, generateResponse.StatusCode);
+
         using var answerPayload = new StringContent(
             JsonSerializer.Serialize(new
             {
@@ -481,6 +539,12 @@ public sealed class OperationalHardeningTests
             workflowLogs.Entries,
             entry => entry.Category == OperationalCategory &&
                 entry.Message.Contains("Workflow=KnowledgeProcessing", StringComparison.Ordinal) &&
+                entry.Message.Contains("ErrorCode=ProviderUnavailable", StringComparison.Ordinal) &&
+                entry.Message.Contains("StatusCode=503", StringComparison.Ordinal));
+        Assert.Contains(
+            workflowLogs.Entries,
+            entry => entry.Category == OperationalCategory &&
+                entry.Message.Contains("Workflow=RetrievalItemGeneration", StringComparison.Ordinal) &&
                 entry.Message.Contains("ErrorCode=ProviderUnavailable", StringComparison.Ordinal) &&
                 entry.Message.Contains("StatusCode=503", StringComparison.Ordinal));
         Assert.Contains(
@@ -769,5 +833,80 @@ public sealed class OperationalHardeningTests
 
         public Task<IReadOnlyList<ReviewLog>> GetHistoryAsync(string userId, int limit, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<ReviewLog>>([]);
+    }
+
+    private sealed class CancelingLearningSourceRepository(CancellationTokenSource abortedCts)
+        : ILearningSourceRepository
+    {
+        public Task AddAsync(LearningSource learningSource, CancellationToken cancellationToken) =>
+            CancelAndThrow(cancellationToken);
+
+        public Task<LearningSource?> FindByIdAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
+            CancelAndThrow<LearningSource?>(cancellationToken);
+
+        public Task<LearningSource?> TryStartProcessingAsync(Guid sourceId, string userId, Guid attemptId, DateTimeOffset now, TimeSpan leaseDuration, CancellationToken cancellationToken) =>
+            CancelAndThrow<LearningSource?>(cancellationToken);
+
+        public Task FailProcessingAsync(Guid sourceId, string userId, Guid attemptId, string errorCode, DateTimeOffset now, CancellationToken cancellationToken) =>
+            CancelAndThrow(cancellationToken);
+
+        public Task<LearningSourcePage> ListByUserAsync(string userId, int offset, int limit, CancellationToken cancellationToken) =>
+            CancelAndThrow<LearningSourcePage>(cancellationToken);
+
+        private Task CancelAndThrow(CancellationToken cancellationToken)
+        {
+            abortedCts.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new OperationCanceledException(cancellationToken);
+        }
+
+        private Task<T> CancelAndThrow<T>(CancellationToken cancellationToken)
+        {
+            abortedCts.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new OperationCanceledException(cancellationToken);
+        }
+    }
+
+    private sealed class StubKnowledgeRepository(KnowledgeGraph graph) : IKnowledgeRepository
+    {
+        public Task<KnowledgeGraph> GetBySourceAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult(graph);
+
+        public Task<KnowledgeConcept?> FindConceptByIdAndUserAsync(Guid conceptId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult<KnowledgeConcept?>(null);
+
+        public Task<KnowledgeRelationship?> FindRelationshipByIdAndUserAsync(Guid relationshipId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult<KnowledgeRelationship?>(null);
+
+        public Task SaveExtractionAsync(Guid sourceId, string userId, Guid attemptId, IReadOnlyList<KnowledgeConcept> concepts, IReadOnlyList<KnowledgeRelationship> relationships, IReadOnlyList<KnowledgeReviewEvent> reviewHistory, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task SaveConceptReviewAsync(KnowledgeConcept concept, KnowledgeReviewEvent reviewEvent, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task SaveRelationshipReviewAsync(KnowledgeRelationship relationship, KnowledgeReviewEvent reviewEvent, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class StubRetrievalItemRepository : IRetrievalItemRepository
+    {
+        public Task<RetrievalItemMutationResult> UpdateIfNotInUnfinishedSessionAsync(Guid itemId, string userId, string prompt, RetrievalExerciseType exerciseType, string referenceAnswer, string evaluationRubric, DateTimeOffset now, CancellationToken cancellationToken) =>
+            Task.FromResult(RetrievalItemMutationResult.NotFound);
+
+        public Task<RetrievalItemMutationResult> SetActiveIfNotInUnfinishedSessionAsync(Guid itemId, string userId, bool isActive, DateTimeOffset now, CancellationToken cancellationToken) =>
+            Task.FromResult(RetrievalItemMutationResult.NotFound);
+
+        public Task<IReadOnlyList<RetrievalItem>> GetBySourceAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<RetrievalItem>>([]);
+
+        public Task<RetrievalItem?> FindByIdAndUserAsync(Guid itemId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult<RetrievalItem?>(null);
+
+        public Task<IReadOnlyList<RetrievalItem>?> FindGenerationAsync(Guid sourceId, string userId, string knowledgeFingerprint, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<RetrievalItem>?>(null);
+
+        public Task<IReadOnlyList<RetrievalItem>?> SaveGenerationAsync(Guid sourceId, string userId, string knowledgeFingerprint, IReadOnlyList<RetrievalItem> items, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<RetrievalItem>?>(items);
     }
 }

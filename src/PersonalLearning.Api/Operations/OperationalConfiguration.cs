@@ -44,8 +44,15 @@ internal static class OperationalConfiguration
             defaultValue: false,
             "ForwardedHeaders:TrustAnyProxy");
 
+        var knownProxiesSection = section.GetSection("KnownProxies");
+        if (!string.IsNullOrWhiteSpace(knownProxiesSection.Value))
+        {
+            throw new InvalidOperationException(
+                "ForwardedHeaders:KnownProxies must be configured as an indexed list (for example, ForwardedHeaders:KnownProxies:0).");
+        }
+
         var knownProxies = new List<IPAddress>();
-        foreach (var child in section.GetSection("KnownProxies").GetChildren())
+        foreach (var child in knownProxiesSection.GetChildren())
         {
             if (string.IsNullOrWhiteSpace(child.Value))
             {
@@ -61,8 +68,15 @@ internal static class OperationalConfiguration
             knownProxies.Add(ipAddress);
         }
 
+        var knownNetworksSection = section.GetSection("KnownNetworks");
+        if (!string.IsNullOrWhiteSpace(knownNetworksSection.Value))
+        {
+            throw new InvalidOperationException(
+                "ForwardedHeaders:KnownNetworks must be configured as an indexed list (for example, ForwardedHeaders:KnownNetworks:0).");
+        }
+
         var knownNetworks = new List<System.Net.IPNetwork>();
-        foreach (var child in section.GetSection("KnownNetworks").GetChildren())
+        foreach (var child in knownNetworksSection.GetChildren())
         {
             if (string.IsNullOrWhiteSpace(child.Value))
             {

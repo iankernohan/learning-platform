@@ -15,9 +15,23 @@ internal sealed class SanitizedExceptionHandler(
         Exception exception,
         CancellationToken cancellationToken)
     {
-        var route = httpContext.GetEndpoint() is RouteEndpoint routeEndpoint
+        var endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint
+            ?? httpContext.GetEndpoint();
+        var route = endpoint is RouteEndpoint routeEndpoint
             ? routeEndpoint.RoutePattern.RawText ?? "unknown"
             : "unmatched";
+
+        if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
+        {
+            OperationalLogging.LogRequestCanceled(
+                _logger,
+                StatusCodes.Status499ClientClosedRequest,
+                httpContext.Request.Method,
+                route,
+                httpContext.TraceIdentifier);
+            httpContext.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            return true;
+        }
 
         OperationalLogging.LogUnhandledException(
             _logger,

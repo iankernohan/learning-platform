@@ -74,4 +74,15 @@ internal static partial class OperationalLogging
         string errorCode,
         int statusCode,
         string traceId);
+
+    [LoggerMessage(
+        EventId = 1006,
+        Level = LogLevel.Information,
+        Message = "Request canceled by client: StatusCode={StatusCode}, HttpMethod={HttpMethod}, Route={Route}, TraceId={TraceId}")]
+    public static partial void LogRequestCanceled(
+        ILogger logger,
+        int statusCode,
+        string httpMethod,
+        string route,
+        string traceId);
 }
