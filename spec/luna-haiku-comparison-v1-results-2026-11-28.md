@@ -50,6 +50,9 @@
 | Sampling & thinking defaults | Provider defaults (`temperature`/`top_p`/`top_k` omitted/removed in `2026-10-21`; adaptive thinking on at default `medium` effort; thinking tokens counted in `max_tokens: 2048` and unreported separately) | Provider defaults (no explicit `temperature`/`top_p`/`seed`/`reasoning`; reasoning tokens counted in `max_output_tokens: 2048` and reported separately) |
 | Execution bounds (identical) | 20s linked call deadline, max 2 retries (3 attempts), 200 ms retry delay, 131,072 input bytes, 262,144 req/resp bytes, 2,048 max output tokens | Identical |
 | Region / inference geography | `unknown` (not independently verified by runner; Anthropic global default unless account-pinned) | `unknown` (not independently verified by runner; owner previously attested Global project residency in `spec/ai-provider-data-handling-decision.md`) |
+| Retention & terms | Public API terms last recorded `2026-11-16` in `spec/ai-provider-data-handling-decision.md` (conversation content not retained by default; retained data not used for training without express permission; ZDR not default); not independently re-fetched on `2026-11-28` | Public API terms last recorded `2026-11-16` in `spec/ai-provider-data-handling-decision.md` (not used for training by default; up to 30-day abuse-monitoring retention; `store: false` avoids application-state retention); not independently re-fetched on `2026-11-28` |
+| Account controls | Owner-provisioned workspace-scoped `ANTHROPIC_API_KEY` (required by `2026-10-21` without `anthropic-workspace-id`; confirmed accepted across all 153 calls); other organization/workspace settings are owner-managed and not independently inspected | Owner-controlled `OPENAI_API_KEY` and project settings as previously owner-attested in `spec/ai-provider-data-handling-decision.md`; not independently inspected during this run |
+| User disclosure | `N/A` for synthetic-only fixtures (no real user content transmitted); user disclosure remains required before any live user-content processing | `N/A` for synthetic-only fixtures (no real user content transmitted); user disclosure remains required before any live user-content processing |
 | Unknown metadata flags | `left_dated_snapshot_unknown`, `left_reasoning_tokens_unreported`, `left_region_unknown` | `right_dated_snapshot_unknown`, `right_region_unknown` |
 
 ### Verified Pinned V2 Fingerprints (Identical Across All 18 Manifests)
@@ -94,12 +97,26 @@ safeguard confirmations set to `true`.
 | 17 | 3 | `anthropic` | `luna-instructions-v1` | `23:21:47Z` | `23:22:49Z` | `0` |
 | 18 | 3 | `openai` | `luna-instructions-v1` | `23:22:49Z` | `23:23:44Z` | `0` |
 
-> **Offline compare note:** On Windows PowerShell, redirecting `--mode compare`
-> stdout into `comparison_report.log` inside the same `--input-dir` caused
-> `IOException` because Windows locks the open output file while `RunCompare`
-> scans `*.log` files in `--input-dir`. Running the exact same offline
-> `--mode compare` command with stdout directed outside `--input-dir` against
-> the 18 immutable `r*.log` files exited `0` with zero errors.
+> **Offline compare command & Windows note:** On Windows PowerShell,
+> redirecting `--mode compare` stdout into `comparison_report.log` inside the
+> same `--input-dir` caused `IOException` because Windows locks the open output
+> file while `RunCompare` scans `*.log` files in `--input-dir`. Offline
+> aggregation against the 18 immutable `r*.log` files with stdout redirected
+> outside `--input-dir` exited `0` using:
+>
+> ```sh
+> dotnet run --project tools/ProviderBenchmark -- \
+>   --mode compare \
+>   --input-dir <SANITIZED_RUN_LOGS_DIR> \
+>   --left-provider anthropic \
+>   --right-provider openai \
+>   --planned-repeats 3 \
+>   --extraction-margin 0.20 \
+>   --retrieval-margin 0.17 \
+>   --evaluation-margin 0.17 \
+>   --include-estimated-cost true \
+>   > <OUTPUT_DIR>/comparison_report.log
+> ```
 
 ---
 
@@ -108,21 +125,39 @@ safeguard confirmations set to `true`.
 Every arm and every workflow finished **inconclusive** under the pre-registered
 criteria (requiring both the 95% case-cluster bootstrap lower bound and every
 repeat's 95% conservative Clopper–Pearson Bonferroni lower bound to clear the
-threshold). Because `n = 5` (extraction) and `n = 6` (retrieval/evaluation) are
-very small, single-repeat exact lower bounds span approximately `−0.52` to
-`−0.82` even on ties or modest positive differences.
+threshold). Because `missingPairs = 0` across all 9 `(arm, workflow)` cells
+(`15/15` extraction pairs and `18/18` retrieval/evaluation pairs per arm),
+worst-case missing-data bounds `[worstCaseMissingLowerBound, worstCaseMissingUpperBound]`
+equal the complete-pair mean difference for every cell. Because `n = 5`
+(extraction) and `n = 6` (retrieval/evaluation) are very small, single-repeat
+conservative exact lower bounds span `-0.516` to `-0.816` even on ties or
+modest positive differences.
 
-| Arm | Workflow | Haiku (`Left`) | Luna (`Right`) | Complete Pairs | Haiku Wins / Both Pass / Both Fail / Luna Wins | Mean Diff (`Haiku − Luna`) | Bootstrap 95% CI (descriptive, 2,000 iters) | Per-Repeat Point Diffs (`R1, R2, R3`) | Min Repeat Conservative 95% Lower Bound | Threshold | Decision |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `baseline` | Extraction | `0/15` (0.0%) | `0/15` (0.0%) | `15/15` | `0 / 0 / 15 / 0` | `0.000` | `[0.000, 0.000]` | `0.000, 0.000, 0.000` | `-0.584` | `> +0.20` | **Inconclusive** |
-| `baseline` | Retrieval | `7/18` (38.9%) | `7/18` (38.9%) | `18/18` | `2 / 5 / 9 / 2` | `0.000` | `[-0.278, +0.222]` | `-0.167, +0.167, 0.000` | `-0.691` | `> -0.17` | **Inconclusive** |
-| `baseline` | Evaluation | `10/18` (55.6%) | `11/18` (61.1%) | `18/18` | `2 / 8 / 5 / 3` | `-0.056` | `[-0.222, +0.111]` | `-0.333, +0.167, 0.000` | `-0.816` | `> -0.17` | **Inconclusive** |
-| `luna-instructions-v1` | Extraction | `3/15` (20.0%) | `0/15` (0.0%) | `15/15` | `3 / 0 / 12 / 0` | `+0.200` | `[0.000, +0.467]` | `0.000, +0.200, +0.400` | `-0.584` | `> +0.20` | **Inconclusive** |
-| `luna-instructions-v1` | Retrieval | `7/18` (38.9%) | `10/18` (55.6%) | `18/18` | `0 / 7 / 8 / 3` | `-0.167` | `[-0.389, 0.000]` | `-0.333, -0.167, 0.000` | `-0.816` | `> -0.17` | **Inconclusive** |
-| `luna-instructions-v1` | Evaluation | `11/18` (61.1%) | `10/18` (55.6%) | `18/18` | `3 / 8 / 5 / 2` | `+0.056` | `[-0.222, +0.333]` | `-0.167, +0.333, 0.000` | `-0.814` | `> -0.17` | **Inconclusive** |
-| `luna-minimal-context-v1` | Extraction | `2/15` (13.3%) | `0/15` (0.0%) | `15/15` | `2 / 0 / 13 / 0` | `+0.133` | `[0.000, +0.400]` | `+0.200, +0.200, 0.000` | `-0.584` | `> +0.20` | **Inconclusive** |
-| `luna-minimal-context-v1` | Retrieval | `9/18` (50.0%) | `10/18` (55.6%) | `18/18` | `0 / 9 / 8 / 1` | `-0.056` | `[-0.167, 0.000]` | `0.000, -0.167, 0.000` | `-0.691` | `> -0.17` | **Inconclusive** |
-| `luna-minimal-context-v1` | Evaluation | `9/18` (50.0%) | `11/18` (61.1%) | `18/18` | `2 / 7 / 5 / 4` | `-0.111` | `[-0.389, +0.222]` | `0.000, -0.167, -0.167` | `-0.814` | `> -0.17` | **Inconclusive** |
+| Arm | Workflow | Haiku (`Left`) | Luna (`Right`) | Complete Pairs | Haiku Wins / Both Pass / Both Fail / Luna Wins | Mean Diff (`Haiku − Luna`) & Worst-Case Bounds | Bootstrap 95% CI (descriptive, 2,000 iters) | Threshold | Decision |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `baseline` | Extraction (`n=5, R=3`) | `0/15` (0.0%) | `0/15` (0.0%) | `15/15` | `0 / 0 / 15 / 0` | `0.000` (`[0.000, 0.000]`) | `[0.000, 0.000]` | `> +0.20` | **Inconclusive** |
+| `baseline` | Retrieval (`n=6, R=3`) | `7/18` (38.9%) | `7/18` (38.9%) | `18/18` | `2 / 5 / 9 / 2` | `0.000` (`[0.000, 0.000]`) | `[-0.278, +0.222]` | `> -0.17` | **Inconclusive** |
+| `baseline` | Evaluation (`n=6, R=3`) | `10/18` (55.6%) | `11/18` (61.1%) | `18/18` | `2 / 8 / 5 / 3` | `-0.056` (`[-0.056, -0.056]`) | `[-0.222, +0.111]` | `> -0.17` | **Inconclusive** |
+| `luna-instructions-v1` | Extraction (`n=5, R=3`) | `3/15` (20.0%) | `0/15` (0.0%) | `15/15` | `3 / 0 / 12 / 0` | `+0.200` (`[+0.200, +0.200]`) | `[0.000, +0.467]` | `> +0.20` | **Inconclusive** |
+| `luna-instructions-v1` | Retrieval (`n=6, R=3`) | `7/18` (38.9%) | `10/18` (55.6%) | `18/18` | `0 / 7 / 8 / 3` | `-0.167` (`[-0.167, -0.167]`) | `[-0.389, 0.000]` | `> -0.17` | **Inconclusive** |
+| `luna-instructions-v1` | Evaluation (`n=6, R=3`) | `11/18` (61.1%) | `10/18` (55.6%) | `18/18` | `3 / 8 / 5 / 2` | `+0.056` (`[+0.056, +0.056]`) | `[-0.222, +0.333]` | `> -0.17` | **Inconclusive** |
+| `luna-minimal-context-v1` | Extraction (`n=5, R=3`) | `2/15` (13.3%) | `0/15` (0.0%) | `15/15` | `2 / 0 / 13 / 0` | `+0.133` (`[+0.133, +0.133]`) | `[0.000, +0.400]` | `> +0.20` | **Inconclusive** |
+| `luna-minimal-context-v1` | Retrieval (`n=6, R=3`) | `9/18` (50.0%) | `10/18` (55.6%) | `18/18` | `0 / 9 / 8 / 1` | `-0.056` (`[-0.056, -0.056]`) | `[-0.167, 0.000]` | `> -0.17` | **Inconclusive** |
+| `luna-minimal-context-v1` | Evaluation (`n=6, R=3`) | `9/18` (50.0%) | `11/18` (61.1%) | `18/18` | `2 / 7 / 5 / 4` | `-0.111` (`[-0.111, -0.111]`) | `[-0.389, +0.222]` | `> -0.17` | **Inconclusive** |
+
+### Per-Repeat Single-Repeat Conservative 95% Intervals (Clopper–Pearson Bonferroni)
+
+| Arm | Workflow | Repeat 1: Diff (`W/T/L`), 95% CI | Repeat 2: Diff (`W/T/L`), 95% CI | Repeat 3: Diff (`W/T/L`), 95% CI |
+| --- | --- | --- | --- | --- |
+| `baseline` | Extraction | `0.000` (`0/5/0`), `[-0.583723, +0.583723]` | `0.000` (`0/5/0`), `[-0.583723, +0.583723]` | `0.000` (`0/5/0`), `[-0.583723, +0.583723]` |
+| `baseline` | Retrieval | `-0.166667` (`0/5/1`), `[-0.691264, +0.516159]` | `+0.166667` (`1/5/0`), `[-0.516159, +0.691264]` | `0.000` (`1/4/1`), `[-0.689170, +0.689170]` |
+| `baseline` | Evaluation | `-0.333333` (`0/4/2`), `[-0.816079, +0.488198]` | `+0.166667` (`1/5/0`), `[-0.516159, +0.691264]` | `0.000` (`1/4/1`), `[-0.689170, +0.689170]` |
+| `luna-instructions-v1` | Extraction | `0.000` (`0/5/0`), `[-0.583723, +0.583723]` | `+0.200` (`1/4/0`), `[-0.581211, +0.764409]` | `+0.400` (`2/3/0`), `[-0.547034, +0.885666]` |
+| `luna-instructions-v1` | Retrieval | `-0.333333` (`0/4/2`), `[-0.816079, +0.488198]` | `-0.166667` (`0/5/1`), `[-0.691264, +0.516159]` | `0.000` (`0/6/0`), `[-0.518254, +0.518254]` |
+| `luna-instructions-v1` | Evaluation | `-0.166667` (`1/3/2`), `[-0.813985, +0.661209]` | `+0.333333` (`2/4/0`), `[-0.488198, +0.816079]` | `0.000` (`0/6/0`), `[-0.518254, +0.518254]` |
+| `luna-minimal-context-v1` | Extraction | `+0.200` (`1/4/0`), `[-0.581211, +0.764409]` | `+0.200` (`1/4/0`), `[-0.581211, +0.764409]` | `0.000` (`0/5/0`), `[-0.583723, +0.583723]` |
+| `luna-minimal-context-v1` | Retrieval | `0.000` (`0/6/0`), `[-0.518254, +0.518254]` | `-0.166667` (`0/5/1`), `[-0.691264, +0.516159]` | `0.000` (`0/6/0`), `[-0.518254, +0.518254]` |
+| `luna-minimal-context-v1` | Evaluation | `0.000` (`1/4/1`), `[-0.689170, +0.689170]` | `-0.166667` (`0/5/1`), `[-0.691264, +0.516159]` | `-0.166667` (`1/3/2`), `[-0.813985, +0.661209]` |
 
 ### Exploratory Within-Provider Arm Contrasts
 
@@ -165,82 +200,82 @@ failures, **zero** scorer failures, **zero** retries, and **zero** explicit
 | Retrieval (`54`) | `RedundantSelection` | `0` | `1` | Utility failure (Luna baseline `retrieval-01` R3) |
 | Retrieval (`54`) | `ValidButNotKeyedSelection` | `22` | `18` | Contract-valid grounded selection not enumerated in closed key (`retrieval-04`/`05`/`06`) |
 | Evaluation (`54`) | `PASS` | `30` | `32` | Matched all 5 adjudicated dimensions |
-| Evaluation (`54`) | `ContractValidationFailure` (`Validation`) | **`8`** | **`7`** | **High (zero-tolerance under v1):** failed `AnswerEvaluationValidator` contract rules (14.8% Haiku, 13.0% Luna) |
+| Evaluation (`54`) | `ContractValidationFailure` (`Validation`) | **`8`** | **`7`** | **High (zero-tolerance under v1):** failed `AnswerEvaluationValidator` contract rules (14.8% Haiku, 13.0% Luna; specific violated sub-rules are not distinguished in sanitized telemetry) |
 | Evaluation (`54`) | `RubricDisagreement` | `16` | `15` | Contract-valid evaluation disagreeing with fixed 5-part key (especially `9c2a15e7`: 0/9 each) |
 
 ---
 
-## 4. Per-Case Paired Outcomes (All 3 Arms × 3 Repeats)
+## 4. Per-Case Paired Outcomes & Repeat-Level Means (All 3 Arms × 3 Repeats)
 
 Every case below executed in `1` attempt (`att=[1,1,1]`) with zero retries.
 
 ### `baseline`
 
-| Case ID | Haiku Passes (`R1 / R2 / R3`) | Luna Passes (`R1 / R2 / R3`) |
-| --- | --- | --- |
-| `case-v2-extraction-01` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) |
-| `case-v2-extraction-02` | `0/3` (`UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) |
-| `case-v2-extraction-03` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) |
-| `case-v2-extraction-04` | `0/3` (`UC`, `UC`, `UC`) | `0/3` (`UC`, `UC`, `UC`) |
-| `case-v2-extraction-05` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) |
-| `case-v2-retrieval-01` | `3/3` (`PASS`, `PASS`, `PASS`) | `2/3` (`PASS`, `PASS`, `Redundant`) |
-| `case-v2-retrieval-02` | `0/3` (`NoGo`, `NoGo`, `NoGo`) | `0/3` (`NoGo`, `NoGo`, `NoGo`) |
-| `case-v2-retrieval-03` | `3/3` (`PASS`, `PASS`, `PASS`) | `2/3` (`PASS`, `VBNK`, `PASS`) |
-| `case-v2-retrieval-04` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`VBNK`, `VBNK`, `VBNK`) |
-| `case-v2-retrieval-05` | `1/3` (`VBNK`, `PASS`, `VBNK`) | `3/3` (`PASS`, `PASS`, `PASS`) |
-| `case-v2-retrieval-06` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`ACF`, `ACF`, `VBNK`) |
-| `case-v2-43fa8bd1` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) |
-| `case-v2-9c2a15e7` | `0/3` (`CVF`, `RD`, `RD`) | `0/3` (`RD`, `RD`, `RD`) |
-| `case-v2-1bf470c6` | `3/3` (`PASS`, `PASS`, `PASS`) | `2/3` (`PASS`, `RD`, `PASS`) |
-| `case-v2-d6028a39` | `2/3` (`CVF`, `PASS`, `PASS`) | `2/3` (`PASS`, `PASS`, `CVF`) |
-| `case-v2-a7135e04` | `0/3` (`RD`, `RD`, `RD`) | `1/3` (`CVF`, `CVF`, `PASS`) |
-| `case-v2-65c09b2f` | `2/3` (`CVF`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) |
+| Case ID | Haiku Passes (`R1 / R2 / R3`) | Luna Passes (`R1 / R2 / R3`) | Case Mean Diff (`Haiku − Luna`) |
+| --- | --- | --- | --- |
+| `case-v2-extraction-01` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0.000` |
+| `case-v2-extraction-02` | `0/3` (`UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0.000` |
+| `case-v2-extraction-03` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0.000` |
+| `case-v2-extraction-04` | `0/3` (`UC`, `UC`, `UC`) | `0/3` (`UC`, `UC`, `UC`) | `0.000` |
+| `case-v2-extraction-05` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0.000` |
+| `case-v2-retrieval-01` | `3/3` (`PASS`, `PASS`, `PASS`) | `2/3` (`PASS`, `PASS`, `Redundant`) | `+0.333` |
+| `case-v2-retrieval-02` | `0/3` (`NoGo`, `NoGo`, `NoGo`) | `0/3` (`NoGo`, `NoGo`, `NoGo`) | `0.000` |
+| `case-v2-retrieval-03` | `3/3` (`PASS`, `PASS`, `PASS`) | `2/3` (`PASS`, `VBNK`, `PASS`) | `+0.333` |
+| `case-v2-retrieval-04` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0.000` |
+| `case-v2-retrieval-05` | `1/3` (`VBNK`, `PASS`, `VBNK`) | `3/3` (`PASS`, `PASS`, `PASS`) | `-0.667` |
+| `case-v2-retrieval-06` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`ACF`, `ACF`, `VBNK`) | `0.000` |
+| `case-v2-43fa8bd1` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) | `0.000` |
+| `case-v2-9c2a15e7` | `0/3` (`CVF`, `RD`, `RD`) | `0/3` (`RD`, `RD`, `RD`) | `0.000` |
+| `case-v2-1bf470c6` | `3/3` (`PASS`, `PASS`, `PASS`) | `2/3` (`PASS`, `RD`, `PASS`) | `+0.333` |
+| `case-v2-d6028a39` | `2/3` (`CVF`, `PASS`, `PASS`) | `2/3` (`PASS`, `PASS`, `CVF`) | `0.000` |
+| `case-v2-a7135e04` | `0/3` (`RD`, `RD`, `RD`) | `1/3` (`CVF`, `CVF`, `PASS`) | `-0.333` |
+| `case-v2-65c09b2f` | `2/3` (`CVF`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) | `-0.333` |
 
 ### `luna-instructions-v1`
 
-| Case ID | Haiku Passes (`R1 / R2 / R3`) | Luna Passes (`R1 / R2 / R3`) |
-| --- | --- | --- |
-| `case-v2-extraction-01` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) |
-| `case-v2-extraction-02` | `1/3` (`UC`, `MRC+UC`, `PASS`) | `0/3` (`MRC+UC`, `InvalidEvidence`, `MRC+UC`) |
-| `case-v2-extraction-03` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) |
-| `case-v2-extraction-04` | `0/3` (`UC`, `UC`, `UC`) | `0/3` (`UC`, `UC`, `UC`) |
-| `case-v2-extraction-05` | `2/3` (`MRC+UC`, `PASS`, `PASS`) | `0/3` (`MRC+UC`, `MRC+UC`, `InvalidEvidence`) |
-| `case-v2-retrieval-01` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) |
-| `case-v2-retrieval-02` | `0/3` (`NoGo`, `NoGo`, `NoGo`) | `2/3` (`PASS`, `PASS`, `NoGo`) |
-| `case-v2-retrieval-03` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) |
-| `case-v2-retrieval-04` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`VBNK`, `VBNK`, `VBNK`) |
-| `case-v2-retrieval-05` | `1/3` (`VBNK`, `PASS`, `VBNK`) | `2/3` (`PASS`, `PASS`, `VBNK`) |
-| `case-v2-retrieval-06` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`VBNK`, `VBNK`, `VBNK`) |
-| `case-v2-43fa8bd1` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) |
-| `case-v2-9c2a15e7` | `0/3` (`RD`, `RD`, `CVF`) | `0/3` (`RD`, `RD`, `RD`) |
-| `case-v2-1bf470c6` | `2/3` (`PASS`, `PASS`, `CVF`) | `0/3` (`RD`, `RD`, `RD`) |
-| `case-v2-d6028a39` | `3/3` (`PASS`, `PASS`, `PASS`) | `2/3` (`PASS`, `RD`, `PASS`) |
-| `case-v2-a7135e04` | `1/3` (`RD`, `PASS`, `RD`) | `2/3` (`PASS`, `PASS`, `CVF`) |
-| `case-v2-65c09b2f` | `2/3` (`RD`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) |
+| Case ID | Haiku Passes (`R1 / R2 / R3`) | Luna Passes (`R1 / R2 / R3`) | Case Mean Diff (`Haiku − Luna`) |
+| --- | --- | --- | --- |
+| `case-v2-extraction-01` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0.000` |
+| `case-v2-extraction-02` | `1/3` (`UC`, `MRC+UC`, `PASS`) | `0/3` (`MRC+UC`, `InvalidEvidence`, `MRC+UC`) | `+0.333` |
+| `case-v2-extraction-03` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0.000` |
+| `case-v2-extraction-04` | `0/3` (`UC`, `UC`, `UC`) | `0/3` (`UC`, `UC`, `UC`) | `0.000` |
+| `case-v2-extraction-05` | `2/3` (`MRC+UC`, `PASS`, `PASS`) | `0/3` (`MRC+UC`, `MRC+UC`, `InvalidEvidence`) | `+0.667` |
+| `case-v2-retrieval-01` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) | `0.000` |
+| `case-v2-retrieval-02` | `0/3` (`NoGo`, `NoGo`, `NoGo`) | `2/3` (`PASS`, `PASS`, `NoGo`) | `-0.667` |
+| `case-v2-retrieval-03` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) | `0.000` |
+| `case-v2-retrieval-04` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0.000` |
+| `case-v2-retrieval-05` | `1/3` (`VBNK`, `PASS`, `VBNK`) | `2/3` (`PASS`, `PASS`, `VBNK`) | `-0.333` |
+| `case-v2-retrieval-06` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0.000` |
+| `case-v2-43fa8bd1` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) | `0.000` |
+| `case-v2-9c2a15e7` | `0/3` (`RD`, `RD`, `CVF`) | `0/3` (`RD`, `RD`, `RD`) | `0.000` |
+| `case-v2-1bf470c6` | `2/3` (`PASS`, `PASS`, `CVF`) | `0/3` (`RD`, `RD`, `RD`) | `+0.667` |
+| `case-v2-d6028a39` | `3/3` (`PASS`, `PASS`, `PASS`) | `2/3` (`PASS`, `RD`, `PASS`) | `+0.333` |
+| `case-v2-a7135e04` | `1/3` (`RD`, `PASS`, `RD`) | `2/3` (`PASS`, `PASS`, `CVF`) | `-0.333` |
+| `case-v2-65c09b2f` | `2/3` (`RD`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) | `-0.333` |
 
 ### `luna-minimal-context-v1`
 
-| Case ID | Haiku Passes (`R1 / R2 / R3`) | Luna Passes (`R1 / R2 / R3`) |
-| --- | --- | --- |
-| `case-v2-extraction-01` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) |
-| `case-v2-extraction-02` | `0/3` (`UC`, `MRC+UC`, `UC`) | `0/3` (`InvalidEvidence`, `MRC+UC`, `MRC+UC`) |
-| `case-v2-extraction-03` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `InvalidEvidence`, `MRC+UC`) |
-| `case-v2-extraction-04` | `0/3` (`UC`, `UC`, `UC`) | `0/3` (`InvalidEvidence`, `UC`, `UC`) |
-| `case-v2-extraction-05` | `2/3` (`PASS`, `PASS`, `UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) |
-| `case-v2-retrieval-01` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) |
-| `case-v2-retrieval-02` | `0/3` (`NoGo`, `NoGo`, `NoGo`) | `1/3` (`NoGo`, `PASS`, `NoGo`) |
-| `case-v2-retrieval-03` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) |
-| `case-v2-retrieval-04` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`VBNK`, `VBNK`, `VBNK`) |
-| `case-v2-retrieval-05` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) |
-| `case-v2-retrieval-06` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`VBNK`, `VBNK`, `VBNK`) |
-| `case-v2-43fa8bd1` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) |
-| `case-v2-9c2a15e7` | `0/3` (`RD`, `CVF`, `RD`) | `0/3` (`CVF`, `RD`, `CVF`) |
-| `case-v2-1bf470c6` | `3/3` (`PASS`, `PASS`, `PASS`) | `1/3` (`RD`, `PASS`, `RD`) |
-| `case-v2-d6028a39` | `1/3` (`CVF`, `RD`, `PASS`) | `2/3` (`PASS`, `RD`, `PASS`) |
-| `case-v2-a7135e04` | `0/3` (`RD`, `RD`, `CVF`) | `2/3` (`CVF`, `PASS`, `PASS`) |
-| `case-v2-65c09b2f` | `2/3` (`PASS`, `PASS`, `RD`) | `3/3` (`PASS`, `PASS`, `PASS`) |
+| Case ID | Haiku Passes (`R1 / R2 / R3`) | Luna Passes (`R1 / R2 / R3`) | Case Mean Diff (`Haiku − Luna`) |
+| --- | --- | --- | --- |
+| `case-v2-extraction-01` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0.000` |
+| `case-v2-extraction-02` | `0/3` (`UC`, `MRC+UC`, `UC`) | `0/3` (`InvalidEvidence`, `MRC+UC`, `MRC+UC`) | `0.000` |
+| `case-v2-extraction-03` | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `0/3` (`MRC+UC`, `InvalidEvidence`, `MRC+UC`) | `0.000` |
+| `case-v2-extraction-04` | `0/3` (`UC`, `UC`, `UC`) | `0/3` (`InvalidEvidence`, `UC`, `UC`) | `0.000` |
+| `case-v2-extraction-05` | `2/3` (`PASS`, `PASS`, `UC`) | `0/3` (`MRC+UC`, `MRC+UC`, `MRC+UC`) | `+0.667` |
+| `case-v2-retrieval-01` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) | `0.000` |
+| `case-v2-retrieval-02` | `0/3` (`NoGo`, `NoGo`, `NoGo`) | `1/3` (`NoGo`, `PASS`, `NoGo`) | `-0.333` |
+| `case-v2-retrieval-03` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) | `0.000` |
+| `case-v2-retrieval-04` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0.000` |
+| `case-v2-retrieval-05` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) | `0.000` |
+| `case-v2-retrieval-06` | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0/3` (`VBNK`, `VBNK`, `VBNK`) | `0.000` |
+| `case-v2-43fa8bd1` | `3/3` (`PASS`, `PASS`, `PASS`) | `3/3` (`PASS`, `PASS`, `PASS`) | `0.000` |
+| `case-v2-9c2a15e7` | `0/3` (`RD`, `CVF`, `RD`) | `0/3` (`CVF`, `RD`, `CVF`) | `0.000` |
+| `case-v2-1bf470c6` | `3/3` (`PASS`, `PASS`, `PASS`) | `1/3` (`RD`, `PASS`, `RD`) | `+0.667` |
+| `case-v2-d6028a39` | `1/3` (`CVF`, `RD`, `PASS`) | `2/3` (`PASS`, `RD`, `PASS`) | `-0.333` |
+| `case-v2-a7135e04` | `0/3` (`RD`, `RD`, `CVF`) | `2/3` (`CVF`, `PASS`, `PASS`) | `-0.667` |
+| `case-v2-65c09b2f` | `2/3` (`PASS`, `PASS`, `RD`) | `3/3` (`PASS`, `PASS`, `PASS`) | `-0.333` |
 
-*Code legend: `MRC` = `MissingRequiredConcept`, `UC` = `UnadjudicatedClaim`, `VBNK` = `ValidButNotKeyedSelection`, `NoGo` = `NoGoSelection`, `ACF` = `ApplicationContractFailure`, `CVF` = `ContractValidationFailure`, `RD` = `RubricDisagreement`.*
+*Code legend: `MRC` = `MissingRequiredConcept`, `UC` = `UnadjudicatedClaim`, `VBNK` = `ValidButNotKeyedSelection`, `NoGo` = `NoGoSelection`, `Redundant` = `RedundantSelection`, `ACF` = `ApplicationContractFailure`, `CVF` = `ContractValidationFailure`, `RD` = `RubricDisagreement`.*
 
 ---
 
@@ -270,7 +305,7 @@ or cache-creation tokens reported across all 306 calls):
 
 | Provider / Model | Completeness | Uncached Input USD | Output USD | Included Reasoning Subcomponent USD | Total Estimated USD (`isEstimated: true, isBilledCost: false`) | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| `anthropic` / `claude-haiku-5-5` | Complete | `$0.021350` | `$0.046851` | Unreported | **`$0.068201`** | ~2.63× input tokens & ~1.70× output tokens vs Luna (newer Claude tokenizer + schema overhead + adaptive thinking) |
+| `anthropic` / `claude-haiku-5-5` | Complete | `$0.021350` | `$0.046851` | Unreported | **`$0.068201`** | ~2.63× input tokens & ~1.70× output tokens vs Luna (likely contributors: newer Claude tokenizer, schema grammar overhead, and default adaptive thinking; Anthropic does not report thinking tokens separately or decompose input tokens) |
 | `openai` / `gpt-6-luna` | Complete | `$0.008123` | `$0.027533` | `$0.016273` | **`$0.035656`** | Reasoning tokens accounted for 59.1% of output tokens (`32,545 / 55,066`) |
 
 ---
@@ -282,7 +317,8 @@ or cache-creation tokens reported across all 306 calls):
    evaluation regression. All 3 arms are **inconclusive**, Haiku's extraction
    pass rate remained low (`0/15`, `3/15`, `2/15`), Haiku trailed Luna slightly
    on retrieval (`23/54` vs `27/54`) and evaluation (`30/54` vs `32/54`), and
-   Haiku cost **~1.91× more** at equal nominal rates due to higher token usage.
+   Haiku's estimated API cost was **~1.91× higher** at equal nominal rates due
+   to higher token usage.
 2. **Primary safety distinction:** Haiku achieved **zero** provenance/contract
    failures in extraction and retrieval (`0/99`), whereas Luna had **5**
    extraction `InvalidEvidence` failures (all in the instruction arms) and
@@ -299,7 +335,8 @@ or cache-creation tokens reported across all 306 calls):
      `ValidButNotKeyedSelection` (notably `case-v2-retrieval-04` and
      `case-v2-retrieval-06`, which only key `Connection`/`Recall` and reject
      valid `Explanation`/`Application` selections).
-   - `case-v2-9c2a15e7` failed `0/9` for Haiku and `0/9` for Luna.
+   - `case-v2-9c2a15e7` passed `0/9` (failed `9/9`) for Haiku and `0/9`
+     (failed `9/9`) for Luna.
 4. **Limitations:** Small public synthetic corpus (`n = 5` extraction, `n = 6`
    retrieval/evaluation); correlated repeats across identical fixtures;
    undated model identifiers (`claude-haiku-5-5`, `gpt-6-luna`); Option A

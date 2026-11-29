@@ -156,21 +156,24 @@ capabilities or planned work outside those milestones.
 
 ## Next work and dependencies
 
-1. **Merge #95 comparison results PR:** Closes #95 with the verified
-   inconclusive matched Luna–Haiku results recorded in
-   `spec/luna-haiku-comparison-v1-results-2026-11-28.md`.
+1. **Merge #95 comparison results PR:** Records the verified inconclusive
+   matched Luna–Haiku results for #95 in
+   `spec/luna-haiku-comparison-v1-results-2026-11-28.md` (note: #95 was
+   auto-closed when PR #108 merged; stale `factory:ready` was removed from #95).
 2. **Contract/prompt hardening & release-gate direction (owner decision needed):**
    Because the matched screen found no justified model switch to Haiku (higher
-   cost, lower retrieval/evaluation scores, inconclusive extraction) and
-   identified shared bottlenecks across both models — (a) ~13–15%
-   answer-evaluation `ContractValidationFailure` on verbatim feedback/finding
-   copying and 5/45 Luna extraction `InvalidEvidence` failures, and (b) brittle
-   closed-key scoring (`UnadjudicatedClaim`, `ValidButNotKeyedSelection`) — the
-   owner should choose the next Milestone 10 path before running another paid
-   live benchmark: harden workflow contracts/prompts (especially
-   `answer-evaluation-v3` and extraction quoting), review/calibrate the
-   release-gate rubric and holdout v1, and decide whether to continue optimizing
-   `gpt-6-luna` as the primary candidate.
+   estimated API cost, lower retrieval/evaluation pass counts, inconclusive
+   extraction) and identified shared bottlenecks across both models —
+   (a) ~13–15% answer-evaluation `ContractValidationFailure`
+   (`AnswerEvaluationValidator` contract rejections; specific violated
+   sub-rules are not distinguished in sanitized telemetry) and 5/45 Luna
+   extraction `InvalidEvidence` failures, and (b) brittle closed-key scoring
+   (`UnadjudicatedClaim`, `ValidButNotKeyedSelection`) — the owner should
+   choose the next Milestone 10 path before running another paid live
+   benchmark: investigate and harden workflow contracts/prompts (such as
+   `answer-evaluation-v3` validation rules and extraction quoting),
+   review/calibrate the release-gate rubric and holdout v1, and decide whether
+   to continue optimizing `gpt-6-luna` as the primary candidate.
 3. **Unresolved release gate (#66) and controlled activation readiness (#67):**
    #66 remains open because the immutable v1 release gate failed (0/10, 0/10,
    8/20) and v2 screens are not release gates. #67 remains blocked until
