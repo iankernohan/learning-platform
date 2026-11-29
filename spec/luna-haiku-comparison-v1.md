@@ -1,18 +1,21 @@
 # Luna–Haiku matched synthetic screening protocol v1
 
-**Status: owner-authorized synthetic-only comparison plan (2026-11-28).** This
-document specifies the matched synthetic-only comparison of Claude Haiku 5.5
-(`claude-haiku-5-5`) and GPT-6 Luna (`gpt-6-luna`). On 2026-11-28, the owner
-explicitly authorized executing the pre-registered two-provider synthetic
-comparison recorded below using protected local environment credentials
-(`OPENAI_API_KEY` and workspace-scoped `ANTHROPIC_API_KEY`). This
-authorization covers **synthetic benchmark fixtures only**; it does **not**
-authorize real-user transmission, provider activation, deployment, default
-model changes, or a release-gate change. The 2026-11-18 and 2026-11-22 v2
-screens are screening only; Luna's original v1 release gate remains **failed**.
-Do not close [#66](https://github.com/iankernohan/learning-platform/issues/66)
-or [#67](https://github.com/iankernohan/learning-platform/issues/67) on this
-basis.
+**Status: matched synthetic comparison executed 2026-11-28 — INCONCLUSIVE
+across all three arms.** The owner-authorized two-provider synthetic-only
+comparison (`claude-haiku-5-5` vs `gpt-6-luna`) ran against frozen `main`
+commit `f95066e08c0bc3b7bf8a4575d91731fe9ade6c42` (PR #108, CI run
+[46199032808](https://github.com/iankernohan/learning-platform/actions/runs/46199032808)):
+18/18 runs and 306/306 logical v2 calls completed with zero retries, zero
+provider failures, and zero parity mismatches. Full sanitized manifests,
+per-case paired outcomes, uncertainty intervals, failure severities, latency,
+token usage, and informational estimated costs are recorded in
+`spec/luna-haiku-comparison-v1-results-2026-11-28.md`. Neither provider cleared
+the pre-registered margins; this remains a **provider-plus-envelope workflow
+comparison** on synthetic fixtures only. It does **not** authorize real-user
+transmission, provider activation, deployment, default-model changes, or a
+release-gate change. Luna's original v1 release gate remains **failed**. Do not
+close [#66](https://github.com/iankernohan/learning-platform/issues/66) or
+[#67](https://github.com/iankernohan/learning-platform/issues/67) on this basis.
 
 v2 scorer fingerprint portability is resolved for
 [#101](https://github.com/iankernohan/learning-platform/issues/101):
