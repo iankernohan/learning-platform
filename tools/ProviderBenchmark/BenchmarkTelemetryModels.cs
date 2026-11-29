@@ -218,7 +218,8 @@ public sealed record BenchmarkCaseTelemetry(
     IReadOnlyList<BenchmarkV2ResultCode> V2ResultCodes,
     IReadOnlyList<BenchmarkDiagnostic> Diagnostics,
     BenchmarkAggregatedTokenUsage Usage,
-    IReadOnlyList<BenchmarkAttemptTelemetry> Attempts);
+    IReadOnlyList<BenchmarkAttemptTelemetry> Attempts,
+    IReadOnlyList<BenchmarkValidationSubcode>? ValidationSubcodes = null);
 
 public sealed record BenchmarkWorkflowTelemetrySummary(
     string Workflow,

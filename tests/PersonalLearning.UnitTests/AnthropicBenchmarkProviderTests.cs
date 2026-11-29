@@ -360,6 +360,19 @@ public sealed class AnthropicBenchmarkProviderTests
         Assert.Equal(
             evalOpenAiDoc.RootElement.GetProperty("input")[1].GetProperty("content").GetString(),
             evalAnthropicDoc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
+
+        await evalAnthropic.EvaluateAsync(evalInput, allowFollowUp: false, CancellationToken.None);
+        await evalOpenAi.EvaluateAsync(evalInput, allowFollowUp: false, CancellationToken.None);
+        using var singleTurnAnthropicDoc = JsonDocument.Parse(evalAnthropicHandler.RequestBody!);
+        using var singleTurnOpenAiDoc = JsonDocument.Parse(evalOpenAiHandler.RequestBody!);
+        var anthropicUserContent = singleTurnAnthropicDoc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+        var openAiUserContent = singleTurnOpenAiDoc.RootElement.GetProperty("input")[1].GetProperty("content").GetString()!;
+        Assert.Equal(openAiUserContent, anthropicUserContent);
+        using var singleTurnContext = JsonDocument.Parse(anthropicUserContent);
+        Assert.False(singleTurnContext.RootElement
+            .GetProperty("untrusted_evaluation_context")
+            .GetProperty("allow_follow_up")
+            .GetBoolean());
     }
 
     [Theory]

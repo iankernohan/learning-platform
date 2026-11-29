@@ -19,11 +19,18 @@ public static class BenchmarkTelemetrySerializer
     {
         "knowledge-extraction-v1",
         "knowledge-extraction-v1+luna-instructions-v1",
+        "knowledge-extraction-v2",
+        "knowledge-extraction-v2+luna-instructions-v1",
         "retrieval-generation-v1",
         "retrieval-generation-v1+luna-instructions-v1",
         "retrieval-generation-v1+luna-minimal-context-v1",
+        "retrieval-generation-v2",
+        "retrieval-generation-v2+luna-instructions-v1",
+        "retrieval-generation-v2+luna-minimal-context-v1",
         "answer-evaluation-v3",
-        "answer-evaluation-v3+luna-instructions-v1"
+        "answer-evaluation-v3+luna-instructions-v1",
+        "answer-evaluation-v4",
+        "answer-evaluation-v4+luna-instructions-v1"
     };
 
     private static readonly HashSet<string> AllowedDatasetVersions = new(StringComparer.Ordinal)
@@ -464,6 +471,18 @@ public static class BenchmarkTelemetrySerializer
         var safeDiagnostics = (c.Diagnostics ?? [])
             .Where(IsSafeDiagnostic)
             .ToArray();
+        var safeValidationSubcodes = safeStatus == BenchmarkCaseExecutionStatus.Failed &&
+            c.ValidationSubcodes is { Count: > 0 }
+                ? c.ValidationSubcodes
+                    .Where(Enum.IsDefined)
+                    .Distinct()
+                    .Order()
+                    .ToArray()
+                : null;
+        if (safeValidationSubcodes is { Length: 0 })
+        {
+            safeValidationSubcodes = null;
+        }
 
         return new BenchmarkCaseTelemetry(
             CaseId: safeCaseId,
@@ -504,7 +523,8 @@ public static class BenchmarkTelemetrySerializer
                 c.Usage,
                 fallbackPlannedCases: 1,
                 fallbackExecutedCases: safeStatus == BenchmarkCaseExecutionStatus.Missing ? 0 : 1),
-            Attempts: safeAttempts);
+            Attempts: safeAttempts,
+            ValidationSubcodes: safeValidationSubcodes);
     }
 
     private static BenchmarkAttemptTelemetry SanitizeAttempt(

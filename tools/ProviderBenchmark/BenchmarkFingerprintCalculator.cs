@@ -230,7 +230,7 @@ public static class BenchmarkFingerprintCalculator
                         ComputeNormalizedContextHash(
                             "evaluation",
                             AnswerEvaluationWorkflowSpec.CreateUserContent(
-                                AnswerEvaluationWorkflowSpec.ProjectInput(evalCase.Input))),
+                                AnswerEvaluationWorkflowSpec.ProjectInput(evalCase.Input, allowFollowUp: false))),
                     _ => BenchmarkTelemetryVersions.UnknownValue
                 };
             }
@@ -252,7 +252,7 @@ public static class BenchmarkFingerprintCalculator
                         ComputeNormalizedContextHash(
                             "evaluation",
                             AnswerEvaluationWorkflowSpec.CreateUserContent(
-                                AnswerEvaluationWorkflowSpec.ProjectInput(evalCase.Input))),
+                                AnswerEvaluationWorkflowSpec.ProjectInput(evalCase.Input, allowFollowUp: false))),
                     _ => BenchmarkTelemetryVersions.UnknownValue
                 };
             }

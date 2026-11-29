@@ -131,7 +131,8 @@ public static class BenchmarkV2ReportWriter
                 V2ResultCodes = outcome.ResultCodes,
                 FailureClassifications = classifications,
                 Usage = caseUsage,
-                Attempts = attempts
+                Attempts = attempts,
+                ValidationSubcodes = outcome.Passed ? null : c.ValidationSubcodes
             };
         }).ToArray();
 

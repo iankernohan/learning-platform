@@ -6,6 +6,12 @@ public sealed class UnavailableAnswerEvaluator : IAnswerEvaluator
         AnswerEvaluationInput input,
         CancellationToken cancellationToken) =>
         throw new AnswerEvaluationUnavailableException();
+
+    public Task<AnswerEvaluationResult> EvaluateAsync(
+        AnswerEvaluationInput input,
+        bool allowFollowUp,
+        CancellationToken cancellationToken) =>
+        throw new AnswerEvaluationUnavailableException();
 }
 
 public sealed class AnswerEvaluationUnavailableException() :

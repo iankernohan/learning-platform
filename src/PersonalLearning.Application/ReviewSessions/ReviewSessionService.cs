@@ -103,7 +103,10 @@ public sealed class ReviewSessionService(
             isFollowUp ? followUpQuestion : null,
             isFollowUp ? answer : null);
         await providerConsent.EnsureGrantedAsync(cancellationToken);
-        var evaluated = await answerEvaluator.EvaluateAsync(input, cancellationToken);
+        var evaluated = await answerEvaluator.EvaluateAsync(
+            input,
+            allowFollowUp: !isFollowUp,
+            cancellationToken);
         var result = evaluationValidator.Validate(evaluated, input, allowFollowUp: !isFollowUp);
         var saved = await repository.SaveEvaluationAsync(
             sessionId,
