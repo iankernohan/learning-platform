@@ -43,7 +43,7 @@ and for Antigravity in `.agents/agents/` (with `.agents/skills.json` exposing
 - `src/PersonalLearning.Infrastructure`: external and persistence adapters.
 - `tests/`: backend unit and integration test projects.
 - `web/`: React frontend; see [web/README.md](web/README.md).
-- `spec/`: product and architecture specifications.
+- `spec/`: product and architecture specifications (including [spec/deployment-and-operations.md](spec/deployment-and-operations.md) for the pre-deployment runbook and owner approval gates).
 
 ## Environment setup
 
@@ -799,7 +799,7 @@ ownership checks, append-only history invariants, and AI consent gates.
    Standard `postgres:16` instances used in local Docker and CI do not define
    Supabase's `anon` or `authenticated` roles, so an unguarded
    `REVOKE ... FROM anon, authenticated` in an EF Core migration would fail CI.
-   If the owner chooses in M11-4 (`spec/deployment-and-operations.md`) to track
+   If the owner chooses in M11-4 ([spec/deployment-and-operations.md](spec/deployment-and-operations.md)) to track
    RLS inside an additive EF Core migration rather than a Supabase post-migration
    script, emit `ALTER TABLE public.<table> ENABLE ROW LEVEL SECURITY;` directly
    (valid in standard PostgreSQL) and guard role revocations with
