@@ -7,10 +7,13 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-11-29, `main` (commit `88987c9`, CI run
-[46284077628](https://github.com/iankernohan/learning-platform/actions/runs/46284077628)
-passed both `backend` and `frontend`) contains the .NET modular monolith, React
-frontend, PostgreSQL migrations, and CI. Authentication, source capture,
+As of 2026-11-30, `main` (commit `2085cc7`, CI run
+[46536214119](https://github.com/iankernohan/learning-platform/actions/runs/46536214119)
+passed `backend`, `frontend`, and `container`; `Deploy Pages` run
+[46537216741](https://github.com/iankernohan/learning-platform/actions/runs/46537216741)
+succeeded) contains the .NET modular monolith, React frontend, PostgreSQL
+migrations, API container build, deployment/operations runbooks, and CI.
+Authentication, source capture,
 source-linked knowledge review and retrieval generation, retrieval-item
 editing/activation, review sessions, review settings, and a read-only progress
 dashboard are available in the browser. The backend preserves sources, validates
@@ -143,16 +146,27 @@ Current Milestone 10 status:
   passed), keeping all providers **not activated** pending separate owner checks
   and approvals.
 
-The full learning lifecycle is **not yet available with the default
-configuration**: all three model-backed workflows remain unavailable and
-fail closed. The owner manages costs, budgets, billing, and spending limits;
-these are not agent prerequisites. Before live user-content processing, complete
-the owner verification and explicit approval gates in
-`spec/provider-activation-readiness.md` (including current terms and provider
-controls, model/endpoint and region, secure credential provisioning, and
-deployment). Neither historical screens, the benchmark waiver, nor the
-readiness checklist authorizes provider activation, credential provisioning,
-deployment, or real user content without separate explicit owner approval. See
+Current Milestone 11 and Stage 1 deployment status (as of 2026-11-30):
+
+- **Pre-deployment hardening & Pages hosting (PRs #122–#128 — completed and merged):**
+  - PR #122 (`d611ba6`, CI run [46286040119](https://github.com/iankernohan/learning-platform/actions/runs/46286040119) passed) reconciled `ROADMAP.md` after PR #117 and planned Milestone 11.
+  - PR #123 (`43a12d2`, CI run [46314257261](https://github.com/iankernohan/learning-platform/actions/runs/46314257261) passed, closed `#118`) hardened API production configuration, `ProblemDetails`, `ForwardedHeaders`/HSTS, the `Production` `Authentication__SigningKey` guardrail, `/health/ready`, and sanitized logging.
+  - PR #124 (`3ad0fc8`, CI run [46316817166](https://github.com/iankernohan/learning-platform/actions/runs/46316817166) passed, closed `#119`) added OpenAPI v1 (disabled by default in `Production`), fail-closed `Cors__AllowedOrigins`, and optional `VITE_API_BASE_URL`.
+  - PR #125 (`f65fad9`, CI run [46525997733](https://github.com/iankernohan/learning-platform/actions/runs/46525997733) passed) recorded the owner's `2026-11-29` OpenAI pre-activation sign-offs (`O1`–`O3`, `O4` baseline bounds policy, `O6` residual-risk acceptance) and baseline hosting topology (**Render** + **GitHub Pages** + **Supabase**) in `spec/provider-activation-readiness.md`.
+  - PR #126 (`5bc9c40`, CI run [46522990990](https://github.com/iankernohan/learning-platform/actions/runs/46522990990) passed, closed `#120`) added the non-root API `Dockerfile`, `.dockerignore`, CI `container` smoke test, CI double-run idempotent EF Core migration verification on PostgreSQL 16, and Supabase RLS defense-in-depth guidance.
+  - PR #127 (`fce22eb`, CI run [46527646722](https://github.com/iankernohan/learning-platform/actions/runs/46527646722) passed, closed `#121`) documented the deployment architecture, hosting verification checklist, migration/RLS/rollback runbook, and owner approval gates (`D1`–`D5`) in `spec/deployment-and-operations.md`.
+  - PR #128 (`2085cc7`, CI run [46536214119](https://github.com/iankernohan/learning-platform/actions/runs/46536214119) passed; `Deploy Pages` run [46537216741](https://github.com/iankernohan/learning-platform/actions/runs/46537216741) succeeded) added configurable Vite `VITE_BASE_PATH` support and the manual GitHub Pages deploy workflow (`.github/workflows/deploy-pages.yml`).
+- **Stage 1 fail-closed deployment (owner-verified live on 2026-11-30):**
+  - The static React frontend is live on **GitHub Pages**, the containerized API is live and healthy on **Render**, and PostgreSQL + Supabase Auth are active on **Supabase**.
+  - The owner verified sign-in via Supabase Auth, saving sources to PostgreSQL via the live frontend, Supabase RLS applied across all tables, and all Stage 1 production surface checks (`spec/deployment-and-operations.md` §5).
+- **Stage 2 controlled AI activation (pending):**
+  - OpenAI environment variables have not yet been provisioned on **Render** (not Supabase). The full learning lifecycle is **not yet active in production**: all three model-backed workflows remain disabled and fail closed (`Enabled=false`, HTTP `503`) pending owner credential provisioning on Render, explicit Stage 2 authorization, and live end-to-end smoke testing.
+
+The owner manages costs, budgets, billing, and spending limits; these are not
+agent prerequisites. Neither historical benchmark screens, the benchmark waiver,
+nor the readiness checklist authorizes server-side credential provisioning,
+Stage 2 activation (`Enabled=true`), or real user-content processing without
+explicit owner approval. See `spec/deployment-and-operations.md`,
 `spec/provider-activation-readiness.md`,
 `spec/ai-provider-data-handling-decision.md`,
 `spec/provider-benchmark.md`, `spec/luna-haiku-comparison-v1.md`,
@@ -164,10 +178,12 @@ presentation are implemented and verified in merged PRs #55, #56, and #59.
 GitHub milestones 1–10 are closed after verifying their implementation and
 documentation deliverables and passing CI (Milestone 10 completed `#110` in
 PR #115, `#111` in PR #116, and `#67` in PR #117; `#66` and `#112` were closed
-as `not planned` per the owner's 2026-11-28 waiver). Live provider activation
-and production deployment remain blocked pending separate owner approvals.
-GitHub Milestone 11 (`Deployment & Operations Hardening`) is open with sequenced
-pre-deployment hardening issues `#118`–`#121`; `#118` is marked `factory:ready`.
+as `not planned` per the owner's 2026-11-28 waiver). All four Milestone 11
+issues (`#118`–`#121`) are closed with merged, CI-verified PRs (`#123`, `#124`,
+`#126`, `#127`) alongside PRs `#125` and `#128`; **0 open issues** and **0 open
+PRs** remain (GitHub Milestone 11 itself remains open pending owner closure,
+and closed issue `#118` still carries a stale `factory:ready` label). No open
+engineering issue is currently marked `factory:ready`.
 
 ## Delivery sequence
 
@@ -180,29 +196,33 @@ capabilities or planned work outside those milestones.
 | 2. Identity & Protected API | Supabase JWT boundary and ownership checks merged. | Implemented |
 | 3. Source Capture & Persistence | Owner-scoped original source persistence merged. | Implemented |
 | 4. Authenticated Capture Experience | Sign-in, capture, and source listing UI merged. | Implemented |
-| 5. Knowledge Extraction & Approval | Validated extraction and review APIs, source-linked browser review, and gated extraction adapter merged (#34, #38, #42, #43). Live provider use remains approval-gated. | Implemented with activation gate |
-| 6. Retrieval Item Generation | Validated source-linked generation API/UI, gated adapter, and user editing/activation controls merged (#39, #44, #46/#47). Live provider use remains approval-gated. | Implemented; GitHub milestone closed |
+| 5. Knowledge Extraction & Approval | Validated extraction and review APIs, source-linked browser review, and gated extraction adapter merged (#34, #38, #42, #43). Live provider use remains Stage 2 owner-gated. | Implemented with activation gate |
+| 6. Retrieval Item Generation | Validated source-linked generation API/UI, gated adapter, and user editing/activation controls merged (#39, #44, #46/#47). Live provider use remains Stage 2 owner-gated. | Implemented; GitHub milestone closed |
 | 7. FSRS Scheduling & Review Selection | FSRS adapter, persisted state, deterministic owner-scoped selection, and per-user workload/desired-retention preferences merged (#29, #32, #49/#51). | Implemented; GitHub milestone closed |
-| 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged (#31, #36). Gated answer-evaluation adapter merged in #45; live use remains approval-gated. | Implemented; GitHub milestone closed |
+| 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged (#31, #36). Gated answer-evaluation adapter merged in #45; live use remains Stage 2 owner-gated. | Implemented; GitHub milestone closed |
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation with allowlisted components/actions and ordinary React fallback merged in #59. | Implemented; GitHub milestone closed |
-| 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), and controlled activation readiness checklist (#67 / PR #117, `spec/provider-activation-readiness.md`) completed and verified. Owner chose on 2026-11-28 to proceed with `gpt-6-luna` while preserving switchability and to waive further live Luna release-gate benchmarking (#66 and #112 closed as `not planned`; historical failed v1 / inconclusive v2 records preserved). Remaining: owner external verification and explicit go/no-go sign-off. | Deliverables verified; GitHub milestone closed; provider not activated |
-| 11. Deployment & Operations Hardening | Pre-deployment engineering and operational runbooks without deploying or provisioning secrets: `#118` (API dev/prod config, `ProblemDetails`, `ForwardedHeaders`/HSTS, production `SigningKey` guardrail, `/health/ready`, sanitized logging), `#119` (OpenAPI, fail-closed CORS, optional `VITE_API_BASE_URL`), `#120` (non-root API `Dockerfile`, CI idempotent migration-script verification, Supabase RLS compatibility), and `#121` ([spec/deployment-and-operations.md](spec/deployment-and-operations.md) blueprint, rollback runbook, and owner approval gates). Actual hosting commitment, secret provisioning, production migration execution, and deployment remain separately owner-gated. | `#118`–`#120` merged; `#121` prepared; production deployment remains owner-gated |
+| 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), controlled activation readiness checklist (#67 / PR #117, `spec/provider-activation-readiness.md`), and owner `2026-11-29` OpenAI sign-offs (`O1`–`O3`, `O4` baseline bounds policy, `O6` residual-risk acceptance; PR #125) completed and verified. Owner waived further live Luna release-gate benchmarking on 2026-11-28 (#66 and #112 closed as `not planned`). Remaining: Render credential provisioning (`O4` secret entry) and explicit Stage 2 activation. | Deliverables verified; GitHub milestone closed; Stage 2 activation pending |
+| 11. Deployment & Operations Hardening | `#118` (PR #123: API prod config, `ProblemDetails`, `ForwardedHeaders`/HSTS, production `SigningKey` guardrail, `/health/ready`, sanitized logging), `#119` (PR #124: OpenAPI, fail-closed CORS, optional `VITE_API_BASE_URL`), `#120` (PR #126: non-root API `Dockerfile`, CI idempotent migration check, Supabase RLS guidance), `#121` (PR #127: `spec/deployment-and-operations.md`), and PR #128 (configurable Vite base path and manual GitHub Pages deploy workflow) all merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30. Remaining: Stage 2 OpenAI activation on Render and Milestone 11 closure. | Deliverables merged and Stage 1 verified live; GitHub milestone pending closure; Stage 2 AI activation remains owner-gated |
 
 ## Next work and dependencies
 
-1. **Milestone 11 — Deployment & Operations Hardening (unblocked engineering/docs preparation; no production deployment or secrets):**
-   - **#118 (`factory:ready`, P1):** Harden API production configuration, error handling, readiness health check, and sanitized operational logging. (Merged)
-   - **#119 (P1, depends on #118):** Add OpenAPI documentation and configurable CORS / API base URL for static frontend hosting. (Merged)
-   - **#120 (P1, depends on #118, #119):** Add reproducible API container build and CI verification of idempotent migration scripts (plus Supabase RLS defense-in-depth guidance). (Merged)
-   - **#121 (P1, depends on #118–#120):** Document deployment architecture, hosting verification, and production release/rollback runbook ([spec/deployment-and-operations.md](spec/deployment-and-operations.md)).
-2. **Owner approval gates (parallel external verification & separate authorizations required before deployment or live AI use):**
-   - **Provider go/no-go verification (`spec/provider-activation-readiness.md`, O1–O6):** Complete the owner-only external checks (current OpenAI terms/controls/region, project Model Usage and spend-limit/alert verification, disclosure currency, and explicit residual-risk acceptance) before separate decisions on credential provisioning, controlled activation, and real user content.
-   - **Production deployment & migrations:** Separately review and approve hosting selection, production secret provisioning, production database migration execution, and initial fail-closed deployment after Milestone 11 hardening is complete.
+No open engineering issues are currently blocked or queued for `factory:ready`;
+all approved MVP capabilities are merged on `main`. The next steps are
+owner-gated operational activation and live validation:
 
-The Orchestrator should re-evaluate the backlog after implementation,
-verification, or other approved work changes these blockers; do not mark a
-blocked item ready.
+1. **Stage 2 — Controlled OpenAI Activation on Render (`spec/deployment-and-operations.md` `D5`, `spec/provider-activation-readiness.md` `O4`):**
+   - Provision OpenAI environment variables (`<Workflow>__OpenAI__ApiKey`, `Enabled=true`, `DataTransmissionApproved=true`, `ProviderControlsVerified=true`, and the owner-confirmed baseline bounds) in **Render** secret environment variables (not Supabase) for `KnowledgeProcessing`, `RetrievalItemGeneration`, and `ReviewEvaluation` (individually or together).
+   - Confirm Render startup logs show `Enabled=True, Provider=OpenAI, Model=gpt-6-luna` for each enabled workflow.
+2. **Live End-to-End MVP Smoke Test (synthetic/non-sensitive notes first):**
+   - Grant AI provider consent in the UI (`ProviderConsentSettings`, avoiding HTTP `428`) and exercise the full path in `spec/product-specification.md` §13: source capture → extraction → concept approval → retrieval item generation → daily review session (with A2UI rendering) → grounded answer evaluation → FSRS rating confirmation → review history and progress dashboard.
+   - Monitor for Residual Risk **R1** (`422`/`502` strict-validator rejections on live `gpt-6-luna` with unbenchmarked `#111` prompts); open focused follow-up issues only if live usage reveals concrete defects or prompt/model tuning needs.
+3. **Decision Record & Milestone Housekeeping (owner-gated):**
+   - Update formal decision records in `spec/deployment-and-operations.md` (§7 `D1`–`D5`) and `spec/provider-activation-readiness.md` (§6 `O4`–`O5`) once Stage 1/Stage 2 sign-offs are recorded, close GitHub Milestone 11, and remove the stale `factory:ready` label from closed `#118`.
+
+The Orchestrator should re-evaluate the backlog after Stage 2 live verification
+or new owner-approved priorities surface follow-up work; do not mark a blocked
+item ready.
 
 ## Technical and safety boundaries
 
