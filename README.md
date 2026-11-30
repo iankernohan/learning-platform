@@ -598,6 +598,42 @@ do not use that configuration for a shared or production database.
 To run the applications locally, use `dotnet run --project src/PersonalLearning.Api`
 from the repository root and `npm run dev` from `web/`.
 
+## API container build
+
+The repository root [Dockerfile](Dockerfile) and [.dockerignore](.dockerignore)
+define a reproducible, multi-stage container build for `PersonalLearning.Api`:
+
+- **Pinned .NET 10 base images:** Restores and publishes
+  `src/PersonalLearning.Api/PersonalLearning.Api.csproj` on
+  `mcr.microsoft.com/dotnet/sdk:10.0`, and copies only the published output into
+  `mcr.microsoft.com/dotnet/aspnet:10.0`.
+- **Hardened runtime defaults:** Runs as the built-in non-root container user
+  (`$APP_UID`), binds `ASPNETCORE_URLS=http://+:8080`, and exposes port `8080`.
+  All three AI workflows (`KnowledgeProcessing`, `RetrievalItemGeneration`,
+  `ReviewEvaluation`) remain disabled and fail closed by default.
+- **Minimal build context:** `.dockerignore` excludes `.env`, `.env.*`, local
+  settings overrides, `.git`, `.github`, `.agents`, `factory`, `spec`, `web`,
+  `tools`, `tests`, `bin`/`obj`/`TestResults`, and documentation files so no
+  secrets or unrelated workspace files enter the image.
+
+Build and smoke-test the container locally with a non-secret test configuration:
+
+```sh
+docker build -t personal-learning-api:local .
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -e ASPNETCORE_ENVIRONMENT=Production \
+  -e Authentication__Issuer=https://supabase.example.test/auth/v1 \
+  -e Authentication__Audience=authenticated \
+  personal-learning-api:local
+```
+
+With that configuration, `GET http://127.0.0.1:8080/health` returns `200`
+(`{"status":"ok"}`), `GET http://127.0.0.1:8080/health/ready` returns `503`
+(`{"status":"unavailable"}`) until `ConnectionStrings__PersonalLearning`
+points to a reachable PostgreSQL database, and startup logs confirm all three
+AI workflows are `Enabled=False, Provider=Unavailable`. CI runs this container
+build and smoke check on every pull request and push to `main`.
+
 ## Migration safety
 
 EF Core uses the PostgreSQL provider and an Infrastructure-owned
@@ -617,6 +653,9 @@ backfills existing retrieval items as `New`; it does not alter source or
 provenance data. The additive `AddReviewSessions` migration creates owner-scoped
 session and session-item tables for persisted selection and presentation state;
 it does not alter retrieval items, source provenance, or scheduling state. The
+additive `AddReviewHistory` migration adds in-progress evaluation storage and
+append-only `review_logs`. The additive `AddReviewPreferences` migration adds
+per-owner workload and desired-retention settings. The
 migration `AddProviderConsent` adds a per-owner current disclosure version,
 grant time, and nullable withdrawal time. It does not update or delete sources,
 knowledge, retrieval items, schedules, or review history. Its down migration
@@ -642,21 +681,25 @@ dotnet ef dbcontext list --project src/PersonalLearning.Infrastructure --startup
 dotnet ef dbcontext info --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure
 ```
 
-To inspect the migration and its SQL, generate a script for a
-local/disposable database target and review all generated files before applying
-it:
+To inspect the full idempotent release SQL script (used for reviewing all
+migrations up to the current model snapshot) and verify it before applying:
 
 ```sh
 dotnet ef migrations list --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure
-dotnet ef migrations script 0 InitialLearningSources --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure --output /tmp/learning-migrations.sql
+dotnet ef migrations script --idempotent --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure --output /tmp/learning-migrations.sql
 ```
 
-The script contains only the initial migration. For an existing development
-database, specify the appropriate `FROM` and `TO` migration names (see
-`dotnet ef migrations script --help`) and review the exact pending SQL. Verify
-the database target, backup and rollback plan, and any potential data loss
-before applying. Ask for approval before destructive data changes. Only after
-review, apply it to the explicitly configured local/development database:
+On every pull request and push to `main`, CI generates the `--idempotent` SQL
+script and executes it **twice** (`psql -v ON_ERROR_STOP=1`) against a fresh
+disposable PostgreSQL 16 database to verify release-script validity and
+idempotency without touching production.
+
+For an existing development database, you can also inspect a range with `FROM`
+and `TO` migration names (see `dotnet ef migrations script --help`) and review
+the exact pending SQL. Verify the database target, backup and rollback plan, and
+any potential data loss before applying. Ask for approval before destructive
+data changes. Only after review, apply it to the explicitly configured
+local/development database:
 
 ```sh
 dotnet ef database update --project src/PersonalLearning.Infrastructure --startup-project src/PersonalLearning.Infrastructure
@@ -666,3 +709,101 @@ Do not edit applied migrations or assume that a down migration safely restores
 data. Plan and review a corrective migration or restoration from backup when
 rollback is necessary. Production migration application requires explicit
 human approval; this foundation does not apply or deploy migrations.
+
+## Supabase PostgreSQL RLS defense-in-depth
+
+### Schema inventory and PostgREST exposure
+
+All EF Core migrations create tables in PostgreSQL's default `public` schema:
+
+- **Owner-scoped domain tables (with `UserId text`):** `learning_sources`,
+  `knowledge_concepts`, `knowledge_relationships`, `knowledge_review_events`,
+  `retrieval_items`, `review_sessions`, `review_session_items`, `review_logs`,
+  `review_preferences`, and `provider_consents`.
+- **Child/join tables (without a direct `UserId` column; scoped via foreign keys):**
+  `retrieval_item_concepts` and `retrieval_item_scheduling_states`.
+- **EF Core metadata table:** `__EFMigrationsHistory`.
+
+In Supabase, PostgREST (`/rest/v1/*`) exposes tables in the `public` schema by
+default to the `anon` and `authenticated` database roles. Because the browser
+frontend intentionally embeds `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
+for Supabase Auth sign-in (`web/src/auth.ts`)—and **never** calls PostgREST for
+domain data—leaving `public` tables without Row Level Security (RLS) would allow
+any caller holding the public anon key or a signed-in JWT to read or mutate
+tables directly through PostgREST, bypassing `PersonalLearning.Api`'s `UserId`
+ownership checks, append-only history invariants, and AI consent gates.
+
+### Compatibility analysis and recommended non-destructive lockdown
+
+1. **Deny-all default for PostgREST (`anon` / `authenticated`), API-enforced ownership:**
+   `PersonalLearning.Api` connects directly to PostgreSQL via
+   `ConnectionStrings__PersonalLearning` and enforces `UserId == ICurrentUser.Subject`
+   server-side on every endpoint. Furthermore, `UserId` is stored as `text`
+   (matching the validated JWT `sub` string) rather than `uuid`, and
+   `retrieval_item_concepts`, `retrieval_item_scheduling_states`, and
+   `__EFMigrationsHistory` do not carry a `UserId` column. Therefore, enabling
+   RLS with **no permissive `anon` or `authenticated` policies** (default-deny)
+   is cleaner and safer than maintaining `auth.uid()` PostgREST policies that
+   the frontend never uses.
+2. **Recommended non-destructive SQL lockdown (to apply under owner-gated
+   production hardening / Gate O5):**
+   Enable RLS on all 13 `public` tables (without `FORCE ROW LEVEL SECURITY` if
+   the backend connects as table owner) and revoke direct `anon` and
+   `authenticated` table privileges:
+
+   ```sql
+   ALTER TABLE public."__EFMigrationsHistory" ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.learning_sources ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.knowledge_concepts ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.knowledge_relationships ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.knowledge_review_events ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.retrieval_items ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.retrieval_item_concepts ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.retrieval_item_scheduling_states ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.review_sessions ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.review_session_items ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.review_logs ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.review_preferences ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.provider_consents ENABLE ROW LEVEL SECURITY;
+
+   REVOKE ALL ON TABLE
+     public."__EFMigrationsHistory",
+     public.learning_sources,
+     public.knowledge_concepts,
+     public.knowledge_relationships,
+     public.knowledge_review_events,
+     public.retrieval_items,
+     public.retrieval_item_concepts,
+     public.retrieval_item_scheduling_states,
+     public.review_sessions,
+     public.review_session_items,
+     public.review_logs,
+     public.review_preferences,
+     public.provider_consents
+   FROM anon, authenticated;
+   ```
+
+   As additional defense in depth when PostgREST is unused, also remove `public`
+   from PostgREST's **Exposed schemas** in Supabase Project Settings → API and
+   review `ALTER DEFAULT PRIVILEGES` for future tables.
+3. **Backend Postgres role verification:**
+   - Connecting as Supabase's `postgres` role (which has `BYPASSRLS` and owns
+     EF Core-created tables) continues to work without policy overhead as long
+     as `FORCE ROW LEVEL SECURITY` is not set.
+   - If a separate least-privilege backend role is provisioned without
+     `BYPASSRLS` or table ownership, grant it explicit schema/table privileges
+     and either `BYPASSRLS` (if supported) or explicit backend-role RLS policies,
+     and verify it against a disposable/staging Supabase database before
+     production cutover so default-deny RLS does not block the API.
+4. **Migration trade-off (standard PostgreSQL CI vs. Supabase roles):**
+   Standard `postgres:16` instances used in local Docker and CI do not define
+   Supabase's `anon` or `authenticated` roles, so an unguarded
+   `REVOKE ... FROM anon, authenticated` in an EF Core migration would fail CI.
+   If the owner chooses in M11-4 (`spec/deployment-and-operations.md`) to track
+   RLS inside an additive EF Core migration rather than a Supabase post-migration
+   script, emit `ALTER TABLE public.<table> ENABLE ROW LEVEL SECURITY;` directly
+   (valid in standard PostgreSQL) and guard role revocations with
+   `IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('anon', 'authenticated'))`,
+   and include the same step for every future migration that adds a `public`
+   table. No production database or schema changes are applied by this baseline.
+

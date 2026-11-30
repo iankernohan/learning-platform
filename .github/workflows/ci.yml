@@ -36,6 +36,67 @@ jobs:
       - run: dotnet format --verify-no-changes --no-restore
       - run: dotnet build --no-restore
       - run: dotnet test --no-build --no-restore
+      - name: Restore EF Core CLI tool
+        run: dotnet tool restore
+      - name: Verify idempotent migration script against fresh PostgreSQL 16
+        run: |
+          set -euo pipefail
+          script_path="${RUNNER_TEMP}/learning-migrations.sql"
+          dotnet ef migrations script --idempotent --no-build \
+            --project src/PersonalLearning.Infrastructure \
+            --startup-project src/PersonalLearning.Infrastructure \
+            --output "$script_path"
+          test -s "$script_path"
+          psql_exec() {
+            docker run --rm -i --network host postgres:16 \
+              psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U postgres "$@"
+          }
+          psql_exec -d postgres -c "DROP DATABASE IF EXISTS learning_platform_migrations_verify;"
+          psql_exec -d postgres -c "CREATE DATABASE learning_platform_migrations_verify;"
+          psql_exec -d learning_platform_migrations_verify < "$script_path"
+          psql_exec -d learning_platform_migrations_verify < "$script_path"
+          psql_exec -d learning_platform_migrations_verify -c "\dt"
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: Build API container image
+        run: docker build -t personal-learning-api:ci .
+      - name: Verify non-root user and excluded build context files
+        run: |
+          set -euo pipefail
+          uid=$(docker run --rm --entrypoint id personal-learning-api:ci -u)
+          test "$uid" != "0"
+          ! docker run --rm --entrypoint sh personal-learning-api:ci -c 'ls -la /app | grep -E "(\.env|PersonalLearning\.UnitTests|PersonalLearning\.IntegrationTests)"'
+      - name: Smoke-test API container /health and fail-closed defaults
+        run: |
+          set -euo pipefail
+          container_id=$(docker run -d -p 127.0.0.1:18080:8080 \
+            -e ASPNETCORE_ENVIRONMENT=Production \
+            -e Authentication__Issuer=https://supabase.example.test/auth/v1 \
+            -e Authentication__Audience=authenticated \
+            personal-learning-api:ci)
+          trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/health >"${RUNNER_TEMP}/health.json" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          cat "${RUNNER_TEMP}/health.json"
+          grep -q '"status":"ok"' "${RUNNER_TEMP}/health.json"
+
+          ready_status=$(curl -s -o "${RUNNER_TEMP}/ready.json" -w '%{http_code}' http://127.0.0.1:18080/health/ready)
+          test "$ready_status" = "503"
+          grep -q '"status":"unavailable"' "${RUNNER_TEMP}/ready.json"
+
+          logs=$(docker logs "$container_id" 2>&1)
+          echo "$logs" | grep -q "Workflow=KnowledgeProcessing, Enabled=False, Provider=Unavailable"
+          echo "$logs" | grep -q "Workflow=RetrievalItemGeneration, Enabled=False, Provider=Unavailable"
+          echo "$logs" | grep -q "Workflow=ReviewEvaluation, Enabled=False, Provider=Unavailable"
 
   frontend:
     runs-on: ubuntu-latest
