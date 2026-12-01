@@ -18,7 +18,6 @@ import {
   reviewRelationship,
 } from './knowledge'
 import { RetrievalItems } from './RetrievalItems'
-import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
 import type {
   ConceptCorrection,
   KnowledgeConcept,
@@ -344,7 +343,6 @@ export function KnowledgeReview({
       {error && <Alert severity="error">{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
       {loading && <Typography role="status">Loading knowledge…</Typography>}
-      <ProviderTransmissionNotice workflow="extraction" />
       {!loading && !graph && <Button onClick={() => { setLoading(true); void loadKnowledge() }}>Retry loading knowledge</Button>}
       {!loading && graph && <>
         <Button variant="contained" disabled={busy} onClick={() => void process()}>

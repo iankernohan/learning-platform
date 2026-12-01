@@ -4,6 +4,10 @@ import {
   Box,
   Button,
   Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControlLabel,
   Stack,
   Typography,
@@ -19,7 +23,124 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
 }
 
-export function ProviderConsentSettings({ token }: { token: string }) {
+function DisclosureContent() {
+  return (
+    <Stack spacing={1.25}>
+      <Typography variant="body2" color="text.secondary">
+        These optional workflows use the OpenAI API with GPT-6 Luna (gpt-6-luna) when a provider is configured.
+        OpenAI says API content is not used to train models by default. Its standard abuse-monitoring process may
+        retain prompts and responses for up to 30 days; this is not a zero-retention guarantee.
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        Extraction sends only the original source text, not its metadata or internal identifiers. Retrieval
+        generation sends accepted concept and connection text and supporting evidence using temporary aliases;
+        it does not resend the full original source or database IDs. Answer evaluation sends the active answer
+        with the current question, reference answer, rubric, and approved evidence. A follow-up also includes the
+        earlier answer and follow-up question. Account, source, session, and review-history IDs are not sent.
+        Provider instructions and output schemas are also included.
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        Do not submit sensitive, confidential, or third-party information to these workflows. Source material
+        remains in this application, and raw provider requests, answers, and responses are not written to
+        application telemetry.
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        Answers and evaluation results may be kept in this application's append-only review history. Withdrawing
+        consent blocks future external AI calls but does not delete sources, saved answers, evaluations, or
+        review history already stored here.
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        Providers remain disabled by default. Consent does not enable a provider or guarantee availability;
+        without both current consent and server-side provider configuration, requests are blocked.
+      </Typography>
+    </Stack>
+  )
+}
+
+export function ProviderConsentModal({
+  token,
+  consent,
+  open,
+  onGranted,
+  onDismiss,
+}: {
+  token: string
+  consent: ProviderConsent
+  open: boolean
+  onGranted: (next: ProviderConsent) => void
+  onDismiss: () => void
+}) {
+  const [accepted, setAccepted] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function grant() {
+    setBusy(true)
+    setError('')
+    try {
+      const updated = await grantProviderConsent(token, consent.disclosureVersion)
+      setAccepted(false)
+      onGranted(updated)
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={busy ? undefined : onDismiss}
+      maxWidth="sm"
+      fullWidth
+      aria-labelledby="provider-consent-modal-title"
+    >
+      <DialogTitle id="provider-consent-modal-title">
+        External AI processing disclosure
+      </DialogTitle>
+      <DialogContent dividers>
+        <Stack spacing={2}>
+          <DisclosureContent />
+          {error && <Alert severity="error">{error}</Alert>}
+          <FormControlLabel
+            control={(
+              <Checkbox
+                checked={accepted}
+                disabled={busy}
+                onChange={(event) => setAccepted(event.target.checked)}
+              />
+            )}
+            label="I have read this disclosure and consent to the described external AI processing."
+          />
+          <Typography variant="caption" color="text.secondary">
+            You can review this disclosure or change your consent at any time in Settings.
+          </Typography>
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, py: 2 }}>
+        <Button onClick={onDismiss} disabled={busy} color="inherit">
+          Not now
+        </Button>
+        <Button
+          variant="contained"
+          disabled={busy || !accepted}
+          onClick={() => void grant()}
+        >
+          {busy ? 'Saving consent…' : 'Consent to external AI processing'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+export function ProviderConsentSettings({
+  token,
+  onConsentChange,
+}: {
+  token: string
+  onConsentChange?: (consent: ProviderConsent) => void
+}) {
   const [consent, setConsent] = useState<ProviderConsent | null>(null)
   const [accepted, setAccepted] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -31,13 +152,15 @@ export function ProviderConsentSettings({ token }: { token: string }) {
     setLoading(true)
     setError('')
     try {
-      setConsent(await getProviderConsent(token))
+      const status = await getProviderConsent(token)
+      setConsent(status)
+      onConsentChange?.(status)
     } catch (reason) {
       setError(message(reason))
     } finally {
       setLoading(false)
     }
-  }, [token])
+  }, [token, onConsentChange])
 
   useEffect(() => {
     let active = true
@@ -45,6 +168,7 @@ export function ProviderConsentSettings({ token }: { token: string }) {
       .then((status) => {
         if (active) {
           setConsent(status)
+          onConsentChange?.(status)
           setError('')
         }
       })
@@ -55,7 +179,7 @@ export function ProviderConsentSettings({ token }: { token: string }) {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [token])
+  }, [token, onConsentChange])
 
   async function grant() {
     if (!consent) return
@@ -63,7 +187,9 @@ export function ProviderConsentSettings({ token }: { token: string }) {
     setError('')
     setNotice('')
     try {
-      setConsent(await grantProviderConsent(token, consent.disclosureVersion))
+      const updated = await grantProviderConsent(token, consent.disclosureVersion)
+      setConsent(updated)
+      onConsentChange?.(updated)
       setAccepted(false)
       setNotice('AI provider consent saved.')
     } catch (reason) {
@@ -79,9 +205,12 @@ export function ProviderConsentSettings({ token }: { token: string }) {
     setNotice('')
     try {
       await withdrawProviderConsent(token)
-      setConsent((current) => current
-        ? { ...current, isGranted: false, withdrawnAt: new Date().toISOString() }
-        : current)
+      setConsent((current) => {
+        if (!current) return current
+        const next = { ...current, isGranted: false, withdrawnAt: new Date().toISOString() }
+        onConsentChange?.(next)
+        return next
+      })
       setAccepted(false)
       setNotice('AI provider consent withdrawn. External AI workflows are now blocked.')
     } catch (reason) {
@@ -92,50 +221,26 @@ export function ProviderConsentSettings({ token }: { token: string }) {
   }
 
   return (
-    <Box component="section" aria-labelledby="provider-consent-heading" sx={{ mt: 3 }}>
-      <Stack spacing={1.5}>
+    <Box component="section" aria-labelledby="provider-consent-heading">
+      <Stack spacing={2}>
         <Typography id="provider-consent-heading" component="h2" variant="h5">
           External AI processing and consent
         </Typography>
-        <Alert severity="info">
-          <Typography component="p">
-            These optional workflows use the OpenAI API with GPT-6 Luna (gpt-6-luna) when a provider is configured.
-            OpenAI says API content is not used to train models by default. Its standard abuse-monitoring process may
-            retain prompts and responses for up to 30 days; this is not a zero-retention guarantee.
-          </Typography>
-          <Typography component="p">
-            Extraction sends only the original source text, not its metadata or internal identifiers. Retrieval
-            generation sends accepted concept and connection text and supporting evidence using temporary aliases;
-            it does not resend the full original source or database IDs. Answer evaluation sends the active answer
-            with the current question, reference answer, rubric, and approved evidence. A follow-up also includes the
-            earlier answer and follow-up question. Account, source, session, and review-history IDs are not sent.
-            Provider instructions and output schemas are also included.
-          </Typography>
-          <Typography component="p">
-            Do not submit sensitive, confidential, or third-party information to these workflows. Source material
-            remains in this application, and raw provider requests, answers, and responses are not written to
-            application telemetry.
-          </Typography>
-          <Typography component="p">
-            Answers and evaluation results may be kept in this application's append-only review history. Withdrawing
-            consent blocks future external AI calls but does not delete sources, saved answers, evaluations, or
-            review history already stored here.
-          </Typography>
-          <Typography component="p">
-            Providers remain disabled by default. Consent does not enable a provider or guarantee availability;
-            without both current consent and server-side provider configuration, requests are blocked.
-          </Typography>
-        </Alert>
+        <Box sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.default' }}>
+          <DisclosureContent />
+        </Box>
         {error && <Alert severity="error">{error}</Alert>}
         {notice && <Alert severity="success">{notice}</Alert>}
         {loading && <Typography role="status">Loading AI provider consent…</Typography>}
         {!loading && !consent && error && (
-          <Button onClick={() => void loadConsent()} disabled={busy}>Retry loading consent</Button>
+          <Box>
+            <Button onClick={() => void loadConsent()} disabled={busy}>Retry loading consent</Button>
+          </Box>
         )}
         {!loading && consent?.isGranted && (
-          <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-            <Typography role="status">You have consented to the current disclosure.</Typography>
-            <Button onClick={() => void withdraw()} disabled={busy}>
+          <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <Typography role="status" variant="body2">You have consented to the current disclosure.</Typography>
+            <Button variant="outlined" color="inherit" size="small" onClick={() => void withdraw()} disabled={busy}>
               {busy ? 'Withdrawing…' : 'Withdraw AI consent'}
             </Button>
           </Stack>
