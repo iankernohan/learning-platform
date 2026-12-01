@@ -1,15 +1,40 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { Alert, Box, Button, Container, Stack, TextField, Typography } from '@mui/material'
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Collapse,
+  Container,
+  Divider,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material'
 import { auth } from './auth'
 import { createSource, listSources } from './sources'
 import { ReviewFlow } from './ReviewFlow'
 import { ProgressDashboard } from './ProgressDashboard'
 import { ReviewPreferencesSettings } from './ReviewPreferencesSettings'
 import { KnowledgeReview } from './KnowledgeReview'
-import { ProviderConsentSettings } from './ProviderConsentSettings'
+import { ProviderConsentModal, ProviderConsentSettings } from './ProviderConsentSettings'
+import { getProviderConsent } from './providerConsent'
+import { getProgressDashboard } from './progress'
+import type { ProviderConsent } from './providerConsent'
 import type { LearningSource } from './sources'
+
+type WorkspaceView = 'workspace' | 'review' | 'progress' | 'settings'
+
+interface DueSummary {
+  due: number
+  overdue: number
+  activeRetrievalItems: number
+}
+
+const baseTitle = 'Personal Learning & Retention Platform'
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
@@ -41,23 +66,86 @@ function AuthForm() {
   }
 
   return (
-    <Box component="form" onSubmit={(event: FormEvent) => { event.preventDefault(); void submit(false) }}>
-      <Stack spacing={2} sx={{ mt: 3, maxWidth: 480 }}>
-        <Typography component="h2" variant="h5">Sign in or sign up</Typography>
-        {error && <Alert severity="error">{error}</Alert>}
-        {notice && <Alert severity="info">{notice}</Alert>}
-        <TextField label="Email" type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-        <TextField label="Password" type="password" required autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-        <Stack direction="row" spacing={2}>
-          <Button type="submit" variant="contained" disabled={busy}>Sign in</Button>
-          <Button type="button" disabled={busy} onClick={() => {
-            if (!email || !password) { setError('Enter your email and password.'); return }
-            void submit(true)
-          }}>Sign up</Button>
+    <Paper variant="outlined" sx={{ mt: 4, p: 4, maxWidth: 440, mx: 'auto', borderRadius: 3 }}>
+      <Box component="form" onSubmit={(event: FormEvent) => { event.preventDefault(); void submit(false) }}>
+        <Stack spacing={2.5}>
+          <Box>
+            <Typography component="h2" variant="h5">Sign in or sign up</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              Capture learning notes and retain them through spaced retrieval practice.
+            </Typography>
+          </Box>
+          {error && <Alert severity="error">{error}</Alert>}
+          {notice && <Alert severity="info">{notice}</Alert>}
+          <TextField label="Email" type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+          <TextField label="Password" type="password" required autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+          <Stack direction="row" spacing={1.5}>
+            <Button type="submit" variant="contained" disabled={busy}>Sign in</Button>
+            <Button type="button" variant="outlined" disabled={busy} onClick={() => {
+              if (!email || !password) { setError('Enter your email and password.'); return }
+              void submit(true)
+            }}>Sign up</Button>
+          </Stack>
         </Stack>
-      </Stack>
-    </Box>
+      </Box>
+    </Paper>
   )
+}
+
+function DueReviewStrip({
+  summary,
+  onStartReview,
+}: {
+  summary: DueSummary | null
+  onStartReview: () => void
+}) {
+  if (!summary) return null
+
+  if (summary.due > 0) {
+    return (
+      <Paper
+        variant="outlined"
+        sx={{
+          px: 2.5,
+          py: 1.5,
+          borderRadius: 2.5,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          flexWrap: 'wrap',
+          bgcolor: 'background.paper',
+        }}
+      >
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <Typography variant="body1" sx={{ fontWeight: 600 }}>
+            {summary.due} {summary.due === 1 ? 'review' : 'reviews'} due
+          </Typography>
+          {summary.overdue > 0 && (
+            <Chip size="small" color="warning" variant="outlined" label={`${summary.overdue} overdue`} />
+          )}
+        </Stack>
+        <Button variant="contained" size="small" onClick={onStartReview}>
+          Start review
+        </Button>
+      </Paper>
+    )
+  }
+
+  if (summary.activeRetrievalItems > 0) {
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 0.5 }}>
+        <Typography variant="body2" color="text.secondary">
+          All caught up · no reviews due right now.
+        </Typography>
+        <Button size="small" onClick={onStartReview}>
+          Open review
+        </Button>
+      </Box>
+    )
+  }
+
+  return null
 }
 
 function Sources({ token }: { token: string }) {
@@ -70,6 +158,7 @@ function Sources({ token }: { token: string }) {
   const [formError, setFormError] = useState('')
   const [success, setSuccess] = useState('')
   const [selectedSource, setSelectedSource] = useState<LearningSource | null>(null)
+  const [showOptionalDetails, setShowOptionalDetails] = useState(false)
   const [originalText, setOriginalText] = useState('')
   const [subject, setSubject] = useState('')
   const [topic, setTopic] = useState('')
@@ -131,45 +220,141 @@ function Sources({ token }: { token: string }) {
     }
   }
 
+  if (selectedSource) {
+    return (
+      <Paper variant="outlined" sx={{ p: 3, borderRadius: 3 }}>
+        <KnowledgeReview
+          key={selectedSource.id}
+          token={token}
+          source={selectedSource}
+          onClose={() => setSelectedSource(null)}
+        />
+      </Paper>
+    )
+  }
+
   return (
-    <Stack spacing={3} sx={{ mt: 3 }}>
-      <Box component="form" autoComplete="off" onSubmit={(event: FormEvent) => void submit(event)}>
-        <Stack spacing={2}>
-          <Typography component="h2" variant="h5">Capture a source</Typography>
-          {formError && <Alert severity="error">{formError}</Alert>}
-          {success && <Alert severity="success">{success}</Alert>}
-          <TextField label="Original text" multiline minRows={4} disabled={saving} value={originalText} onChange={(event) => setOriginalText(event.target.value)} />
-          <TextField label="Subject" disabled={saving} value={subject} onChange={(event) => setSubject(event.target.value)} />
-          <TextField label="Topic" disabled={saving} value={topic} onChange={(event) => setTopic(event.target.value)} />
-          <TextField label="Source" disabled={saving} value={source} onChange={(event) => setSource(event.target.value)} />
-          <TextField label="Tags (comma-separated)" disabled={saving} value={tags} onChange={(event) => setTags(event.target.value)} />
-          <Box><Button type="submit" variant="contained" disabled={saving || loading}>{saving ? 'Saving…' : 'Save source'}</Button></Box>
-        </Stack>
-      </Box>
-      <Box>
-        <Typography component="h2" variant="h5">Your sources</Typography>
-        {listError && <Alert severity="error">{listError}</Alert>}
-        {loading && <Typography>Loading sources…</Typography>}
-        {!loading && !listError && items.length === 0 && <Typography>No sources yet.</Typography>}
-        <Stack component="ul" spacing={2} sx={{ pl: 2 }}>
-          {items.map((item) => (
-            <Box component="li" key={item.id}>
-              <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.originalText}</Typography>
-              {[item.subject, item.topic, item.source, ...(item.tags ?? [])].filter(Boolean).join(' · ')}
-              <Box>
-                <Button onClick={() => setSelectedSource(item)}>Review knowledge</Button>
-              </Box>
+    <Stack spacing={4}>
+      <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+        <Box component="form" autoComplete="off" onSubmit={(event: FormEvent) => void submit(event)}>
+          <Stack spacing={2}>
+            <Box>
+              <Typography component="h2" variant="h5">Capture learning notes</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                Paste or write notes from what you are studying — including multi-page material.
+              </Typography>
             </Box>
-          ))}
-        </Stack>
-        {!loading && (listError || items.length < total) && <Button onClick={() => void loadMore()}>{listError ? 'Retry loading' : 'Load more'}</Button>}
+            {formError && <Alert severity="error">{formError}</Alert>}
+            {success && <Alert severity="success">{success}</Alert>}
+            <TextField
+              label="Original text"
+              placeholder="Paste or write your learning notes here…"
+              multiline
+              minRows={6}
+              maxRows={18}
+              fullWidth
+              disabled={saving}
+              value={originalText}
+              onChange={(event) => setOriginalText(event.target.value)}
+            />
+            <Collapse in={showOptionalDetails} unmountOnExit={false}>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                  gap: 2,
+                  pt: 0.5,
+                }}
+              >
+                <TextField label="Subject" disabled={saving} value={subject} onChange={(event) => setSubject(event.target.value)} />
+                <TextField label="Topic" disabled={saving} value={topic} onChange={(event) => setTopic(event.target.value)} />
+                <TextField label="Source" disabled={saving} value={source} onChange={(event) => setSource(event.target.value)} />
+                <TextField label="Tags (comma-separated)" disabled={saving} value={tags} onChange={(event) => setTags(event.target.value)} />
+              </Box>
+            </Collapse>
+            <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+              <Button
+                type="button"
+                size="small"
+                color="secondary"
+                onClick={() => setShowOptionalDetails((show) => !show)}
+              >
+                {showOptionalDetails ? 'Hide optional details' : 'Add optional details'}
+              </Button>
+              <Button type="submit" variant="contained" disabled={saving || loading}>
+                {saving ? 'Saving…' : 'Save source'}
+              </Button>
+            </Stack>
+          </Stack>
+        </Box>
+      </Paper>
+
+      <Box>
+        <Typography component="h2" variant="h5" sx={{ mb: 1.5 }}>Your sources</Typography>
+        {listError && <Alert severity="error" sx={{ mb: 2 }}>{listError}</Alert>}
+        {loading && <Typography color="text.secondary">Loading sources…</Typography>}
+        {!loading && !listError && items.length === 0 && (
+          <Typography color="text.secondary">No sources yet.</Typography>
+        )}
+        {items.length > 0 && (
+          <Paper variant="outlined" sx={{ borderRadius: 3, overflow: 'hidden' }}>
+            <Stack component="ul" divider={<Divider />} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+              {items.map((item) => {
+                const meta = [item.subject, item.topic, item.source, ...(item.tags ?? [])].filter(Boolean).join(' · ')
+                return (
+                  <Box
+                    component="li"
+                    key={item.id}
+                    sx={{
+                      p: 2.5,
+                      display: 'flex',
+                      flexDirection: { xs: 'column', sm: 'row' },
+                      justifyContent: 'space-between',
+                      alignItems: { xs: 'flex-start', sm: 'flex-start' },
+                      gap: 2,
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      {meta && (
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 500 }}>
+                          {meta}
+                        </Typography>
+                      )}
+                      <Typography
+                        sx={{
+                          whiteSpace: 'pre-wrap',
+                          overflowWrap: 'anywhere',
+                          display: '-webkit-box',
+                          WebkitLineClamp: 3,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        {item.originalText}
+                      </Typography>
+                    </Box>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      sx={{ flexShrink: 0 }}
+                      onClick={() => setSelectedSource(item)}
+                    >
+                      Review knowledge
+                    </Button>
+                  </Box>
+                )
+              })}
+            </Stack>
+          </Paper>
+        )}
+        {!loading && (listError || items.length < total) && (
+          <Box sx={{ mt: 2 }}>
+            <Button variant="outlined" size="small" onClick={() => void loadMore()}>
+              {listError ? 'Retry loading' : 'Load more'}
+            </Button>
+          </Box>
+        )}
       </Box>
-      {selectedSource && <KnowledgeReview
-        key={selectedSource.id}
-        token={token}
-        source={selectedSource}
-        onClose={() => setSelectedSource(null)}
-      />}
     </Stack>
   )
 }
@@ -178,8 +363,29 @@ function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(Boolean(auth))
   const [error, setError] = useState('')
-  const [showPreferences, setShowPreferences] = useState(false)
-  const [showProgress, setShowProgress] = useState(false)
+  const [view, setView] = useState<WorkspaceView>('workspace')
+  const [autoStartReview, setAutoStartReview] = useState(false)
+  const [consent, setConsent] = useState<ProviderConsent | null>(null)
+  const [consentDismissed, setConsentDismissed] = useState(false)
+  const [dueSummary, setDueSummary] = useState<DueSummary | null>(null)
+
+  const refreshDueSummary = useCallback((token: string) => {
+    let active = true
+    getProgressDashboard(token)
+      .then((dashboard) => {
+        if (active) {
+          setDueSummary({
+            due: dashboard.counts.due.due,
+            overdue: dashboard.counts.due.overdue,
+            activeRetrievalItems: dashboard.counts.activeRetrievalItems,
+          })
+        }
+      })
+      .catch(() => {
+        if (active) setDueSummary(null)
+      })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     if (!auth) return
@@ -187,9 +393,42 @@ function App() {
       setSession(nextSession)
       setLoading(false)
       setError('')
+      setConsentDismissed(false)
+      if (!nextSession) {
+        setConsent(null)
+        setDueSummary(null)
+        setView('workspace')
+        setAutoStartReview(false)
+      }
     })
     return () => subscription.unsubscribe()
   }, [])
+
+  useEffect(() => {
+    if (!session) return
+    let active = true
+    getProviderConsent(session.access_token)
+      .then((status) => {
+        if (active) setConsent(status)
+      })
+      .catch(() => {
+        if (active) setConsent(null)
+      })
+    const cancelDue = refreshDueSummary(session.access_token)
+    return () => {
+      active = false
+      cancelDue()
+    }
+  }, [session, refreshDueSummary])
+
+  useEffect(() => {
+    if (dueSummary && dueSummary.due > 0) {
+      document.title = `(${dueSummary.due}) ${baseTitle}`
+    } else {
+      document.title = baseTitle
+    }
+    return () => { document.title = baseTitle }
+  }, [dueSummary])
 
   async function signOut() {
     if (!auth) return
@@ -201,27 +440,145 @@ function App() {
     }
   }
 
+  function openReview(autoStart: boolean) {
+    setAutoStartReview(autoStart)
+    setView('review')
+  }
+
+  const showConsentModal = Boolean(session && view !== 'settings' && consent && !consent.isGranted && !consentDismissed)
+
   return (
-    <Container component="main" sx={{ py: 4 }}>
-      <Typography component="h1" variant="h4">Personal Learning &amp; Retention Platform</Typography>
-      {!auth ? <Alert severity="error" sx={{ mt: 3 }}>Configure the public Supabase URL and anon key to sign in.</Alert>
-        : loading ? <Typography sx={{ mt: 3 }}>Loading session…</Typography>
-          : session ? <>
-            <Button sx={{ mt: 2 }} onClick={() => void signOut()}>Sign out</Button>
-            <Button sx={{ mt: 2 }} onClick={() => setShowPreferences((show) => !show)}>
-              {showPreferences ? 'Hide review settings' : 'Review settings'}
-            </Button>
-            <Button sx={{ mt: 2 }} onClick={() => setShowProgress((show) => !show)}>
-              {showProgress ? 'Hide progress' : 'Progress'}
-            </Button>
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+      <Box
+        component="header"
+        sx={{
+          bgcolor: 'background.paper',
+          borderBottom: 1,
+          borderColor: 'divider',
+          position: 'sticky',
+          top: 0,
+          zIndex: 10,
+        }}
+      >
+        <Container maxWidth="md" sx={{ py: 1.5 }}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1.5}
+            sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
+          >
+            <Typography component="h1" variant="h6" sx={{ fontWeight: 650, letterSpacing: '-0.02em' }}>
+              {baseTitle}
+            </Typography>
+            {session && (
+              <Stack component="nav" aria-label="Primary navigation" direction="row" spacing={0.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Button
+                  size="small"
+                  variant={view === 'workspace' ? 'contained' : 'text'}
+                  color={view === 'workspace' ? 'primary' : 'inherit'}
+                  onClick={() => setView('workspace')}
+                >
+                  Workspace
+                </Button>
+                <Button
+                  size="small"
+                  variant={view === 'review' ? 'contained' : 'text'}
+                  color={view === 'review' ? 'primary' : 'inherit'}
+                  onClick={() => openReview(false)}
+                >
+                  {dueSummary && dueSummary.due > 0 ? `Review (${dueSummary.due})` : 'Review'}
+                </Button>
+                <Button
+                  size="small"
+                  variant={view === 'progress' ? 'contained' : 'text'}
+                  color={view === 'progress' ? 'primary' : 'inherit'}
+                  onClick={() => setView('progress')}
+                >
+                  Progress
+                </Button>
+                <Button
+                  size="small"
+                  variant={view === 'settings' ? 'contained' : 'text'}
+                  color={view === 'settings' ? 'primary' : 'inherit'}
+                  onClick={() => setView('settings')}
+                >
+                  Settings
+                </Button>
+                <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+                <Button size="small" color="secondary" onClick={() => void signOut()}>
+                  Sign out
+                </Button>
+              </Stack>
+            )}
+          </Stack>
+        </Container>
+      </Box>
+
+      <Container component="main" maxWidth="md" sx={{ py: 4 }}>
+        {!auth ? (
+          <Alert severity="error">Configure the public Supabase URL and anon key to sign in.</Alert>
+        ) : loading ? (
+          <Typography color="text.secondary">Loading session…</Typography>
+        ) : session ? (
+          <Stack spacing={3}>
             {error && <Alert severity="error">{error}</Alert>}
-            <ProviderConsentSettings key={`${session.user.id}-provider-consent`} token={session.access_token} />
-            {showProgress && <ProgressDashboard key={`${session.user.id}-progress`} token={session.access_token} />}
-            {showPreferences && <ReviewPreferencesSettings key={`${session.user.id}-preferences`} token={session.access_token} />}
-            <ReviewFlow key={`${session.user.id}-review`} token={session.access_token} />
-            <Sources key={`${session.user.id}-sources`} token={session.access_token} />
-          </> : <AuthForm />}
-    </Container>
+
+            {consent && (
+              <ProviderConsentModal
+                token={session.access_token}
+                consent={consent}
+                open={showConsentModal}
+                onGranted={(updated) => setConsent(updated)}
+                onDismiss={() => setConsentDismissed(true)}
+              />
+            )}
+
+            {view === 'workspace' && (
+              <Stack spacing={3}>
+                <DueReviewStrip
+                  summary={dueSummary}
+                  onStartReview={() => openReview(true)}
+                />
+                <Sources key={`${session.user.id}-sources`} token={session.access_token} />
+              </Stack>
+            )}
+
+            {view === 'review' && (
+              <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+                <ReviewFlow
+                  key={`${session.user.id}-review`}
+                  token={session.access_token}
+                  autoStart={autoStartReview}
+                  onSessionComplete={() => {
+                    refreshDueSummary(session.access_token)
+                  }}
+                />
+              </Paper>
+            )}
+
+            {view === 'progress' && (
+              <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+                <ProgressDashboard key={`${session.user.id}-progress`} token={session.access_token} />
+              </Paper>
+            )}
+
+            {view === 'settings' && (
+              <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+                <Stack spacing={4} divider={<Divider />}>
+                  <ReviewPreferencesSettings key={`${session.user.id}-preferences`} token={session.access_token} />
+                  <ProviderConsentSettings
+                    key={`${session.user.id}-provider-consent`}
+                    token={session.access_token}
+                    onConsentChange={setConsent}
+                  />
+                </Stack>
+              </Paper>
+            )}
+          </Stack>
+        ) : (
+          <AuthForm />
+        )}
+      </Container>
+    </Box>
   )
 }
 

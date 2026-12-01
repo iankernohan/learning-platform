@@ -8,7 +8,6 @@ import {
   updateRetrievalItem,
 } from './retrievalItems'
 import type { RetrievalItem, RetrievalItemUpdate } from './retrievalItems'
-import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
 
 const exerciseTypes = ['Recall', 'Explanation', 'Application']
 
@@ -129,7 +128,6 @@ export function RetrievalItems({
     <Stack spacing={2} sx={{ mt: 2 }}>
       <Box>
         <Typography component="h3" variant="h6">Source-linked retrieval items</Typography>
-        <ProviderTransmissionNotice workflow="retrieval" />
       </Box>
       {error && <Alert severity="error">{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}

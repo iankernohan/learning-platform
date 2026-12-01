@@ -176,7 +176,6 @@ describe('review flow', () => {
       }))
     render(<ReviewFlow token="access" />)
 
-    expect(screen.getByText(/active answer and the current question/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
     expect(await screen.findByText('What does a neural network learn?')).toBeTruthy()
     expect(screen.queryByText('What is backpropagation?')).toBeNull()

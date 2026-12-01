@@ -40,7 +40,6 @@ describe('source-linked retrieval items', () => {
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveList = resolve }))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
 
-    expect(screen.getByText(/accepted concept and connection text/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
     expect(screen.getByRole('status').textContent).toBe('Loading retrieval items…')
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
