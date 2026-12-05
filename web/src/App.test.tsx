@@ -99,7 +99,7 @@ describe('authenticated source capture', () => {
     expect(mocks.signUp).toHaveBeenCalledWith({ email: 'learner@example.test', password: 'password-for-test' })
   })
 
-  it('sends exact source text and optional metadata and shows only the confirmed result', async () => {
+  it('sends exact source text and optional metadata, processes, and shows confirmed result', async () => {
     await signedIn()
     const text = '  First line\nSecond line  '
     let resolveSave!: (value: ReturnType<typeof response>) => void
@@ -110,19 +110,61 @@ describe('authenticated source capture', () => {
     fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'Cells' } })
     fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'Book' } })
     fireEvent.change(screen.getByLabelText('Tags (comma-separated)'), { target: { value: 'one, two' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save source' }))
-    expect(screen.queryByText('Source saved.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
+    expect(screen.queryByText(/Source saved/)).toBeNull()
     expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe(text)
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sources', {
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sources/capture-and-process', {
       method: 'POST',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'access-1', 'Content-Type': 'application/json' },
       body: JSON.stringify({ originalText: text, subject: 'Biology', topic: 'Cells', source: 'Book', tags: ['one', 'two'] }),
     })
-    await act(async () => resolveSave(response(source('new', text), 201)))
-    expect(await screen.findByText('Source saved.')).toBeTruthy()
+    await act(async () => resolveSave(response({
+      source: { ...source('new', text), subject: 'Biology', topic: 'Cells' },
+      saved: true,
+      extracted: true,
+      itemsGenerated: 2,
+      needsReviewCount: 1,
+      aiUnavailable: false,
+      consentRequired: false,
+      processingError: null,
+    }, 200)))
+    expect(await screen.findByText('Source saved and knowledge extracted. Generated 2 retrieval items. 1 concept needs review.')).toBeTruthy()
     expect(screen.getByText(text, { normalizer: (value) => value })).toBeTruthy()
     expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('')
+  })
+
+  it('shows graceful fallback notice when AI is unconsented or unavailable without losing the saved source', async () => {
+    await signedIn()
+    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Unconsented notes' } })
+    fetchMock.mockResolvedValueOnce(response({
+      source: source('src-1', 'Unconsented notes'),
+      saved: true,
+      extracted: false,
+      itemsGenerated: 0,
+      needsReviewCount: 0,
+      aiUnavailable: false,
+      consentRequired: true,
+      processingError: null,
+    }, 200))
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
+    expect(await screen.findByText(/Automatic AI processing was skipped because external AI consent has not been granted/)).toBeTruthy()
+    expect(screen.getByText('Unconsented notes')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Unavailable notes' } })
+    fetchMock.mockResolvedValueOnce(response({
+      source: { ...source('src-2', 'Unavailable notes'), subject: null, topic: null },
+      saved: true,
+      extracted: false,
+      itemsGenerated: 0,
+      needsReviewCount: 0,
+      aiUnavailable: true,
+      consentRequired: false,
+      processingError: null,
+    }, 200))
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
+    expect(await screen.findByText(/AI processing is currently unavailable; you can process this source later/)).toBeTruthy()
+    expect(screen.getByText('Unavailable notes')).toBeTruthy()
   })
 
   it('lists pages with bearer credentials and signs out', async () => {
@@ -179,21 +221,21 @@ describe('authenticated source capture', () => {
   it('keeps form data on validation, 401, API validation and network errors', async () => {
     await signedIn()
     const initialRequestCount = fetchMock.mock.calls.length
-    fireEvent.click(screen.getByRole('button', { name: 'Save source' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(screen.getByText('Original text must not be empty.')).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledTimes(initialRequestCount)
     fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Keep me' } })
     fetchMock.mockResolvedValueOnce(response({}, 401))
       .mockResolvedValueOnce(response({ errors: { originalText: ['Invalid source.'] } }, 400))
       .mockRejectedValueOnce(new Error('Network unavailable'))
-    fireEvent.click(screen.getByRole('button', { name: 'Save source' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByText(/session was not accepted/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Save source' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByText('Invalid source.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Save source' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByText('Network unavailable')).toBeTruthy()
     expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('Keep me')
-    expect(screen.queryByText('Source saved.')).toBeNull()
+    expect(screen.queryByText(/Source saved/)).toBeNull()
   })
 
   it('retries list errors and ignores an earlier account response', async () => {

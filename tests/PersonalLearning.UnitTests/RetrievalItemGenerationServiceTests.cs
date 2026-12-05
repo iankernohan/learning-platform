@@ -452,6 +452,9 @@ public sealed class RetrievalItemGenerationServiceTests
             IReadOnlyList<KnowledgeConcept> concepts,
             IReadOnlyList<KnowledgeRelationship> relationships,
             IReadOnlyList<KnowledgeReviewEvent> reviewHistory,
+            string? subject,
+            string? topic,
+            string[]? tags,
             CancellationToken cancellationToken) => throw new NotImplementedException();
 
         public Task SaveConceptReviewAsync(

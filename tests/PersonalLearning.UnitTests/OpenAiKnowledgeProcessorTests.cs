@@ -43,7 +43,7 @@ public sealed class OpenAiKnowledgeProcessorTests
         Assert.Equal(2048, root.GetProperty("max_output_tokens").GetInt32());
         Assert.Equal("json_schema", root.GetProperty("text").GetProperty("format").GetProperty("type").GetString());
         Assert.True(root.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean());
-        Assert.Equal("knowledge-extraction-v2", OpenAiKnowledgeProcessor.PromptVersion);
+        Assert.Equal("knowledge-extraction-v3", OpenAiKnowledgeProcessor.PromptVersion);
         var systemPrompt = root.GetProperty("input")[0].GetProperty("content").GetString()!;
         Assert.Equal(
             OpenAiKnowledgeProcessor.PromptVersion,

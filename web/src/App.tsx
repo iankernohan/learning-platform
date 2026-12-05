@@ -15,7 +15,7 @@ import {
   Typography,
 } from '@mui/material'
 import { auth } from './auth'
-import { createSource, listSources } from './sources'
+import { captureAndProcessSource, listSources } from './sources'
 import { ReviewFlow } from './ReviewFlow'
 import { ProgressDashboard } from './ProgressDashboard'
 import { ReviewPreferencesSettings } from './ReviewPreferencesSettings'
@@ -168,7 +168,13 @@ function DueReviewStrip({
   return null
 }
 
-function Sources({ token }: { token: string }) {
+function Sources({
+  token,
+  onSourceProcessed,
+}: {
+  token: string
+  onSourceProcessed?: () => void
+}) {
   const [initialToken] = useState(token)
   const [items, setItems] = useState<LearningSource[]>([])
   const [total, setTotal] = useState(0)
@@ -177,6 +183,7 @@ function Sources({ token }: { token: string }) {
   const [listError, setListError] = useState('')
   const [formError, setFormError] = useState('')
   const [success, setSuccess] = useState('')
+  const [fallbackNotice, setFallbackNotice] = useState('')
   const [selectedSource, setSelectedSource] = useState<LearningSource | null>(null)
   const [showOptionalDetails, setShowOptionalDetails] = useState(false)
   const [originalText, setOriginalText] = useState('')
@@ -215,24 +222,51 @@ function Sources({ token }: { token: string }) {
     event.preventDefault()
     setFormError('')
     setSuccess('')
+    setFallbackNotice('')
     if (!originalText.trim()) { setFormError('Original text must not be empty.'); return }
     setSaving(true)
     try {
-      const created = await createSource(token, {
+      const result = await captureAndProcessSource(token, {
         originalText,
         subject: subject || null,
         topic: topic || null,
         source: source || null,
         tags: tags.trim() ? tags.split(',').map((tag) => tag.trim()).filter(Boolean) : null,
       })
-      setItems((current) => [created, ...current])
+      setItems((current) => [result.source, ...current])
       setTotal((current) => current + 1)
       setOriginalText('')
       setSubject('')
       setTopic('')
       setSource('')
       setTags('')
-      setSuccess('Source saved.')
+
+      if (result.extracted) {
+        const parts = ['Source saved and knowledge extracted.']
+        if (result.itemsGenerated > 0) {
+          parts.push(`Generated ${result.itemsGenerated} retrieval ${result.itemsGenerated === 1 ? 'item' : 'items'}.`)
+          onSourceProcessed?.()
+        }
+        if (result.needsReviewCount > 0) {
+          parts.push(`${result.needsReviewCount} ${result.needsReviewCount === 1 ? 'concept needs' : 'concepts need'} review.`)
+        }
+        setSuccess(parts.join(' '))
+        if (result.aiUnavailable) {
+          setFallbackNotice('Retrieval item generation is currently unavailable; you can generate items later from Review knowledge.')
+        } else if (result.consentRequired) {
+          setFallbackNotice('Retrieval item generation was skipped because external AI consent has not been granted.')
+        } else if (result.processingError) {
+          setFallbackNotice(`Retrieval item generation could not be completed: ${result.processingError}`)
+        }
+      } else if (result.consentRequired) {
+        setFallbackNotice('Source saved. Automatic AI processing was skipped because external AI consent has not been granted.')
+      } else if (result.aiUnavailable) {
+        setFallbackNotice('Source saved. AI processing is currently unavailable; you can process this source later.')
+      } else if (result.processingError) {
+        setFallbackNotice(`Source saved, but automatic processing could not be completed: ${result.processingError}`)
+      } else {
+        setSuccess('Source saved.')
+      }
     } catch (error) {
       setFormError(message(error))
     } finally {
@@ -266,6 +300,7 @@ function Sources({ token }: { token: string }) {
             </Box>
             {formError && <Alert severity="error">{formError}</Alert>}
             {success && <Alert severity="success">{success}</Alert>}
+            {fallbackNotice && <Alert severity="info">{fallbackNotice}</Alert>}
             <TextField
               label="Original text"
               placeholder="Paste or write your learning notes here…"
@@ -302,7 +337,7 @@ function Sources({ token }: { token: string }) {
                 {showOptionalDetails ? 'Hide optional details' : 'Add optional details'}
               </Button>
               <Button type="submit" variant="contained" disabled={saving || loading}>
-                {saving ? 'Saving…' : 'Save source'}
+                {saving ? 'Saving & processing…' : 'Save & process'}
               </Button>
             </Stack>
           </Stack>
@@ -597,7 +632,11 @@ function App() {
                   summary={dueSummary}
                   onStartReview={(conceptId) => openReview(true, conceptId ?? null)}
                 />
-                <Sources key={`${session.user.id}-sources`} token={session.access_token} />
+                <Sources
+                  key={`${session.user.id}-sources`}
+                  token={session.access_token}
+                  onSourceProcessed={() => refreshDueSummary(session.access_token)}
+                />
               </Stack>
             </Box>
 

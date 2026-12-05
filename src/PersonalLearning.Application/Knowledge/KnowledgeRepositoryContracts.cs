@@ -32,6 +32,9 @@ public interface IKnowledgeRepository
         IReadOnlyList<KnowledgeConcept> concepts,
         IReadOnlyList<KnowledgeRelationship> relationships,
         IReadOnlyList<KnowledgeReviewEvent> reviewHistory,
+        string? subject,
+        string? topic,
+        string[]? tags,
         CancellationToken cancellationToken);
 
     Task SaveConceptReviewAsync(

@@ -12,6 +12,9 @@ public static class LearningSourcesEndpoints
         sources.MapPost("", CreateAsync)
             .Produces<LearningSourceResponse>(StatusCodes.Status201Created)
             .ProducesValidationProblem();
+        sources.MapPost("/capture-and-process", CaptureAndProcessAsync)
+            .Produces<CaptureAndProcessResponse>(StatusCodes.Status200OK)
+            .ProducesValidationProblem();
         sources.MapGet("", ListAsync)
             .Produces<LearningSourceCollectionResponse>(StatusCodes.Status200OK)
             .ProducesValidationProblem();
@@ -43,6 +46,38 @@ public static class LearningSourcesEndpoints
         return TypedResults.Created(
             "/api/v1/sources",
             ToResponse(source));
+    }
+
+    private static async Task<IResult> CaptureAndProcessAsync(
+        CreateLearningSourceRequest? request,
+        CaptureAndProcessService service,
+        CancellationToken cancellationToken)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.OriginalText))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["originalText"] = ["Original text must not be empty."]
+            });
+        }
+
+        var result = await service.CaptureAndProcessAsync(
+            request.OriginalText,
+            request.Subject,
+            request.Topic,
+            request.Source,
+            request.Tags,
+            cancellationToken);
+
+        return TypedResults.Ok(new CaptureAndProcessResponse(
+            ToResponse(result.Source),
+            result.Saved,
+            result.Extracted,
+            result.ItemsGenerated,
+            result.NeedsReviewCount,
+            result.AiUnavailable,
+            result.ConsentRequired,
+            result.ProcessingError));
     }
 
     private static async Task<IResult> ListAsync(

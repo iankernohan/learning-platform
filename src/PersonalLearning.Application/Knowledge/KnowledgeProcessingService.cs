@@ -64,6 +64,12 @@ public sealed class KnowledgeProcessingService(
                 new KnowledgeExtractionRequest(source.Id, source.OriginalContent, source.Subject, source.Topic),
                 cancellationToken);
             validator.Validate(extraction, source.OriginalContent);
+            new KnowledgeExtractionMetadataValidator().Validate(extraction);
+
+            source.ApplyInferredMetadata(
+                extraction.SuggestedSubject,
+                extraction.SuggestedTopic,
+                extraction.SuggestedTags);
 
             var now = DateTimeOffset.UtcNow;
             var reviewEvents = new List<KnowledgeReviewEvent>();
@@ -150,6 +156,9 @@ public sealed class KnowledgeProcessingService(
                 concepts,
                 relationships,
                 reviewHistory,
+                source.Subject,
+                source.Topic,
+                source.Tags,
                 cancellationToken);
         }
         catch (KnowledgeProcessingLeaseLostException)

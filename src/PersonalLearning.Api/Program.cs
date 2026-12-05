@@ -163,6 +163,7 @@ builder.Services.AddSingleton<ISchedulingEngine>(_ => new FsrsSchedulingEngine(
         ?? FsrsSchedulingEngine.DefaultDesiredRetention));
 builder.Services.AddScoped<ILearningSourceRepository, LearningSourceRepository>();
 builder.Services.AddScoped<LearningSourceService>();
+builder.Services.AddScoped<CaptureAndProcessService>();
 builder.Services.AddScoped<IKnowledgeRepository, KnowledgeRepository>();
 builder.Services.AddScoped<KnowledgeExtractionValidator>();
 builder.Services.AddScoped<KnowledgeAutoAcceptancePolicy>();

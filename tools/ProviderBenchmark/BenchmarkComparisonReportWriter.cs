@@ -21,6 +21,7 @@ public static class BenchmarkTelemetrySerializer
         "knowledge-extraction-v1+luna-instructions-v1",
         "knowledge-extraction-v2",
         "knowledge-extraction-v2+luna-instructions-v1",
+        "knowledge-extraction-v3",
         "retrieval-generation-v1",
         "retrieval-generation-v1+luna-instructions-v1",
         "retrieval-generation-v1+luna-minimal-context-v1",
@@ -54,6 +55,7 @@ public static class BenchmarkTelemetrySerializer
     private static readonly HashSet<string> AllowedSchemaNames = new(StringComparer.Ordinal)
     {
         "knowledge_extraction_v1",
+        "knowledge_extraction_v3",
         "retrieval_generation_v1",
         "answer_evaluation_v3"
     };
@@ -1009,7 +1011,7 @@ public static class BenchmarkComparisonReportWriter
                 return sd with
                 {
                     Workflow = BenchmarkTelemetrySerializer.SafeWorkflow(sd.Workflow),
-                    SchemaName = sd.SchemaName is "knowledge_extraction_v1" or "retrieval_generation_v1" or "answer_evaluation_v3"
+                    SchemaName = sd.SchemaName is "knowledge_extraction_v1" or "knowledge_extraction_v3" or "retrieval_generation_v1" or "answer_evaluation_v3"
                         ? sd.SchemaName
                         : BenchmarkTelemetryVersions.UnknownValue,
                     SchemaVersion = sd.SchemaVersion is "1.0" or "1.2" or "1.4"
