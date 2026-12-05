@@ -30,6 +30,28 @@ const source = (id: string, originalText: string) => ({
 })
 const page = (items: ReturnType<typeof source>[], totalCount = items.length) =>
   ({ items, totalCount, offset: 0, limit: 20 })
+const grantedConsent = {
+  isGranted: true,
+  disclosureVersion: '1',
+  grantedAt: '2026-11-17T12:00:00Z',
+  withdrawnAt: null,
+}
+const ungrantedConsent = {
+  isGranted: false,
+  disclosureVersion: '1',
+  grantedAt: null,
+  withdrawnAt: null,
+}
+const emptyProgress = {
+  counts: {
+    sources: 0,
+    concepts: { total: 0, accepted: 0, needsReview: 0 },
+    activeRetrievalItems: 0,
+    due: { due: 0, overdue: 0 },
+  },
+  weeklyAccuracy: [],
+  missedConcepts: [],
+}
 const response = (data: unknown, status = 200) =>
   ({ ok: status >= 200 && status < 300, status, json: async () => data })
 const fetchMock = vi.fn()
@@ -47,12 +69,17 @@ async function signedIn() {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('fetch', fetchMock)
-  fetchMock.mockResolvedValue(response(page([])))
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+    if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+    return Promise.resolve(response(page([])))
+  })
 })
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  document.title = 'Personal Learning & Retention Platform'
 })
 
 describe('authenticated source capture', () => {
@@ -72,12 +99,13 @@ describe('authenticated source capture', () => {
     expect(mocks.signUp).toHaveBeenCalledWith({ email: 'learner@example.test', password: 'password-for-test' })
   })
 
-  it('sends exact source text and metadata and shows only the confirmed result', async () => {
+  it('sends exact source text and optional metadata and shows only the confirmed result', async () => {
     await signedIn()
     const text = '  First line\nSecond line  '
     let resolveSave!: (value: ReturnType<typeof response>) => void
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
     fireEvent.change(screen.getByLabelText('Original text'), { target: { value: text } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add optional details' }))
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Biology' } })
     fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'Cells' } })
     fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'Book' } })
@@ -100,14 +128,8 @@ describe('authenticated source capture', () => {
   it('lists pages with bearer credentials and signs out', async () => {
     let sourcePage = 0
     fetchMock.mockImplementation((url: string) => {
-      if (url === '/api/v1/provider-consent') {
-        return Promise.resolve(response({
-          isGranted: false,
-          disclosureVersion: '1',
-          grantedAt: null,
-          withdrawnAt: null,
-        }))
-      }
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
       if (url.startsWith('/api/v1/sources?')) {
         sourcePage++
         return Promise.resolve(response(sourcePage === 1
@@ -132,12 +154,8 @@ describe('authenticated source capture', () => {
 
   it('opens knowledge review for a listed source', async () => {
     fetchMock.mockImplementation((url: string) => {
-      if (url === '/api/v1/provider-consent') return Promise.resolve(response({
-        isGranted: false,
-        disclosureVersion: '1',
-        grantedAt: null,
-        withdrawnAt: null,
-      }))
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
       if (url === '/api/v1/sources?offset=0&limit=20') {
         return Promise.resolve(response(page([source('source-1', 'Original source text')])))
       }
@@ -182,14 +200,8 @@ describe('authenticated source capture', () => {
     let resolveOld!: (value: ReturnType<typeof response>) => void
     let newAccountCalls = 0
     fetchMock.mockImplementation((url: string, options: { headers: { Authorization: string } }) => {
-      if (url === '/api/v1/provider-consent') {
-        return Promise.resolve(response({
-          isGranted: false,
-          disclosureVersion: '1',
-          grantedAt: null,
-          withdrawnAt: null,
-        }))
-      }
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
       if (url.startsWith('/api/v1/sources?') && options.headers.Authorization.includes('old-token')) {
         return new Promise((resolve) => { resolveOld = resolve })
       }
@@ -210,5 +222,133 @@ describe('authenticated source capture', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading' }))
     expect(await screen.findByText('New account')).toBeTruthy()
     expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sources?offset=0&limit=20', { cache: 'no-store', headers: { Authorization: 'Bearer ' + 'new-token' } })
+  })
+
+  it('shows a one-time AI consent modal only when unconsented and keeps consent accessible in Settings', async () => {
+    let consented = false
+    fetchMock.mockImplementation((url: string, options?: { method?: string }) => {
+      if (url === '/api/v1/provider-consent' && options?.method === 'POST') {
+        consented = true
+        return Promise.resolve(response(grantedConsent))
+      }
+      if (url === '/api/v1/provider-consent') {
+        return Promise.resolve(response(consented ? grantedConsent : ungrantedConsent))
+      }
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+      if (url === '/api/v1/review-preferences') {
+        return Promise.resolve(response({
+          targetDurationMinutes: 10,
+          maximumDueItemsPerSession: 20,
+          maximumNewItemsPerUtcDay: 5,
+          desiredRetention: 0.9,
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(screen.getByText('External AI processing disclosure')).toBeTruthy()
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: 'Consent to external AI processing' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(await screen.findByText('External AI processing and consent')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Review settings' })).toBeTruthy()
+  })
+
+  it('shows due review indicator on the workspace and opens review directly', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') {
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: {
+            ...emptyProgress.counts,
+            activeRetrievalItems: 5,
+            due: { due: 3, overdue: 1 },
+          },
+        }))
+      }
+      if (url === '/api/v1/review-sessions/daily') {
+        return Promise.resolve(response({
+          id: 'session-1',
+          startedAt: '2026-12-01T10:00:00Z',
+          completedAt: '2026-12-01T10:00:00Z',
+          progress: { currentItemNumber: 0, completedItems: 0, totalItems: 0 },
+          currentItem: null,
+          a2ui: [],
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByText('3 reviews due')).toBeTruthy()
+    expect(screen.getByText('1 overdue')).toBeTruthy()
+    expect(document.title).toBe('(3) Personal Learning & Retention Platform')
+    fireEvent.click(screen.getByRole('button', { name: 'Start review' }))
+    expect(await screen.findByText('Daily review')).toBeTruthy()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/review-sessions/daily', expect.objectContaining({ method: 'POST' })))
+  })
+
+  it('keeps consent modal dismissed on same-user token refresh, isolates direct account switches, and preserves capture drafts across views', async () => {
+    let resolveUser2Progress!: (value: ReturnType<typeof response>) => void
+    fetchMock.mockImplementation((url: string, options?: { headers?: { Authorization?: string } }) => {
+      const authHeader = options?.headers?.Authorization ?? ''
+      if (url === '/api/v1/provider-consent') {
+        return Promise.resolve(response(authHeader.includes('user1') ? ungrantedConsent : grantedConsent))
+      }
+      if (url === '/api/v1/dashboard/progress') {
+        if (authHeader.includes('user2')) {
+          return new Promise((resolve) => { resolveUser2Progress = resolve })
+        }
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: {
+            ...emptyProgress.counts,
+            activeRetrievalItems: 4,
+            due: { due: 2, overdue: 0 },
+          },
+        }))
+      }
+      if (url === '/api/v1/review-preferences') {
+        return Promise.resolve(response({
+          targetDurationMinutes: 10,
+          maximumDueItemsPerSession: 20,
+          maximumNewItemsPerUtcDay: 5,
+          desiredRetention: 0.9,
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'user1-token-a'))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(await screen.findByText('2 reviews due')).toBeTruthy()
+    expect(document.title).toBe('(2) Personal Learning & Retention Platform')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // Same-user token refresh must not re-open dismissed consent modal
+    authChange(session('user-1', 'user1-token-b'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // Unsaved draft in Original text survives switching to Settings and back
+    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Unsaved multi-page draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(await screen.findByRole('heading', { name: 'Review settings' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace' }))
+    expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('Unsaved multi-page draft')
+
+    // Direct user-to-user switch immediately clears previous user's due count & title
+    authChange(session('user-2', 'user2-token'))
+    expect(screen.queryByText('2 reviews due')).toBeNull()
+    expect(document.title).toBe('Personal Learning & Retention Platform')
+    await act(async () => resolveUser2Progress(response(emptyProgress)))
+    expect(screen.queryByText('2 reviews due')).toBeNull()
   })
 })

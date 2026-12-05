@@ -330,4 +330,16 @@ describe('review flow', () => {
       body: JSON.stringify({ sessionItemId: 'session-item-1', rating: 'Hard' }),
     })
   })
+
+  it('does not re-fetch or wipe an in-progress answer on token refresh when autoStart is enabled', async () => {
+    fetchMock.mockResolvedValueOnce(response(session()))
+    const { rerender } = render(<ReviewFlow token="access-1" autoStart />)
+
+    expect(await screen.findByText('What does a neural network learn?')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Draft in progress' } })
+
+    rerender(<ReviewFlow token="access-2" autoStart />)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect((screen.getByLabelText('Your answer') as HTMLInputElement).value).toBe('Draft in progress')
+  })
 })

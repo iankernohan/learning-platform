@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   Alert,
@@ -30,24 +30,38 @@ function message(error: unknown) {
 
 const ratings: ReviewRating[] = ['Again', 'Hard', 'Good', 'Easy']
 
-export function ReviewFlow({ token }: { token: string }) {
+export function ReviewFlow({
+  token,
+  autoStart = false,
+  onSessionComplete,
+}: {
+  token: string
+  autoStart?: boolean
+  onSessionComplete?: () => void
+}) {
+  const [initialToken] = useState(token)
   const [session, setSession] = useState<ReviewSession | null>(null)
   const [a2uiSurface, setA2uiSurface] = useState<A2uiReviewSurface | null>(null)
   const [a2uiRevision, setA2uiRevision] = useState(0)
   const [answer, setAnswer] = useState('')
   const [rating, setRating] = useState<ReviewRating | ''>('')
   const [history, setHistory] = useState<ReviewHistoryItem[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(autoStart)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [historyError, setHistoryError] = useState('')
+  const onSessionCompleteRef = useRef(onSessionComplete)
+
+  useEffect(() => {
+    onSessionCompleteRef.current = onSessionComplete
+  }, [onSessionComplete])
 
   const current = session?.currentItem ?? null
   const evaluation = current?.evaluation ?? null
   const awaitingFollowUp = Boolean(evaluation?.followUpQuestion && !current?.followUpAnswer)
   const readyToConfirm = Boolean(evaluation && !awaitingFollowUp)
 
-  function applySession(next: ReviewSession | null) {
+  const applySession = useCallback((next: ReviewSession | null) => {
     setSession(next)
     setA2uiSurface(next ? validateA2uiReview(next.a2ui) : null)
     setA2uiRevision((revision) => revision + 1)
@@ -55,9 +69,12 @@ export function ReviewFlow({ token }: { token: string }) {
     const needsFollowUp = Boolean(item?.evaluation?.followUpQuestion && !item.followUpAnswer)
     setAnswer(needsFollowUp ? item?.followUpAnswer ?? '' : item?.answer ?? '')
     setRating(needsFollowUp ? '' : item?.evaluation?.suggestedRating ?? '')
-  }
+    if (next && !next.currentItem) {
+      onSessionCompleteRef.current?.()
+    }
+  }, [])
 
-  async function loadSession() {
+  const loadSession = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
@@ -67,7 +84,23 @@ export function ReviewFlow({ token }: { token: string }) {
     } finally {
       setLoading(false)
     }
-  }
+  }, [applySession, token])
+
+  useEffect(() => {
+    if (!autoStart) return
+    let active = true
+    startOrResumeReview(initialToken)
+      .then((next) => {
+        if (active) applySession(next)
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(message(reason))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [autoStart, applySession, initialToken])
 
   async function sendAnswer(submittedAnswer: string) {
     if (!session || !current || !submittedAnswer.trim()) {
@@ -119,13 +152,17 @@ export function ReviewFlow({ token }: { token: string }) {
   }
 
   return (
-    <Stack spacing={2} sx={{ mt: 4 }}>
-      <Typography component="h2" variant="h5">Daily review</Typography>
-      <ProviderTransmissionNotice workflow="evaluation" />
+    <Stack spacing={2.5}>
+      <Box>
+        <Typography component="h2" variant="h5">Daily review</Typography>
+        <ProviderTransmissionNotice workflow="evaluation" />
+      </Box>
       {error && <Alert severity="error">{error}</Alert>}
-      {!session && <Button onClick={() => void loadSession()} disabled={loading}>
-        {loading ? 'Loading review…' : 'Start or resume review'}
-      </Button>}
+      {!session && <Box>
+        <Button variant="contained" onClick={() => void loadSession()} disabled={loading}>
+          {loading ? 'Loading review…' : 'Start or resume review'}
+        </Button>
+      </Box>}
       {session && a2uiSurface && <A2uiReview
         key={a2uiRevision}
         surface={a2uiSurface}

@@ -1,4 +1,4 @@
-import { Alert } from '@mui/material'
+import { Typography } from '@mui/material'
 
 const disclosures = {
   extraction: 'Processing may send only the original source text to OpenAI GPT-6 Luna; source metadata and internal IDs are omitted.',
@@ -11,5 +11,14 @@ export function ProviderTransmissionNotice({
 }: {
   workflow: keyof typeof disclosures
 }) {
-  return <Alert severity="info">{disclosures[workflow]} The server blocks this workflow unless you have current consent and provider configuration is available.</Alert>
+  return (
+    <Typography
+      variant="caption"
+      color="text.secondary"
+      component="p"
+      sx={{ m: 0, lineHeight: 1.5 }}
+    >
+      {disclosures[workflow]} The server blocks this workflow unless you have current consent and provider configuration is available.
+    </Typography>
+  )
 }
