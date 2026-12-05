@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ProviderConsentSettings } from './ProviderConsentSettings'
+import { ProviderConsentModal, ProviderConsentSettings } from './ProviderConsentSettings'
 
 const response = (data: unknown, status = 200) => ({
   ok: status >= 200 && status < 300,
@@ -80,5 +80,45 @@ describe('external AI consent', () => {
     expect(await screen.findByText('Consent status is unavailable.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Retry loading consent' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Consent to external AI processing' })).toBeNull()
+  })
+
+  it('requires checkbox in ProviderConsentModal, reports POST errors, and resets state on dismiss', async () => {
+    const onGranted = vi.fn()
+    const onDismiss = vi.fn()
+    const { rerender } = render(
+      <ProviderConsentModal
+        token="access-token"
+        consent={unconsented}
+        open
+        onGranted={onGranted}
+        onDismiss={onDismiss}
+      />,
+    )
+
+    const grantButton = screen.getByRole('button', { name: 'Consent to external AI processing' }) as HTMLButtonElement
+    expect(grantButton.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(grantButton.disabled).toBe(false)
+
+    fetchMock.mockResolvedValueOnce(response({ detail: 'Unable to save consent.' }, 503))
+    fireEvent.click(grantButton)
+    expect(await screen.findByText('Unable to save consent.')).toBeTruthy()
+    expect(onGranted).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <ProviderConsentModal
+        token="access-token"
+        consent={unconsented}
+        open
+        onGranted={onGranted}
+        onDismiss={onDismiss}
+      />,
+    )
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
+    expect(screen.queryByText('Unable to save consent.')).toBeNull()
   })
 })

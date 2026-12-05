@@ -84,6 +84,7 @@ describe('source-linked knowledge review', () => {
     fetchMock.mockResolvedValueOnce(response(emptyGraph)).mockResolvedValueOnce(response(graph))
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
 
+    expect(screen.getByText(/only the original source text/)).toBeTruthy()
     expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Process source' }))
 

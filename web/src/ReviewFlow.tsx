@@ -22,6 +22,7 @@ import {
   submitReviewAnswer,
 } from './reviewSessions'
 import type { ReviewHistoryItem, ReviewRating, ReviewSession } from './reviewSessions'
+import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
@@ -38,6 +39,7 @@ export function ReviewFlow({
   autoStart?: boolean
   onSessionComplete?: () => void
 }) {
+  const [initialToken] = useState(token)
   const [session, setSession] = useState<ReviewSession | null>(null)
   const [a2uiSurface, setA2uiSurface] = useState<A2uiReviewSurface | null>(null)
   const [a2uiRevision, setA2uiRevision] = useState(0)
@@ -87,7 +89,7 @@ export function ReviewFlow({
   useEffect(() => {
     if (!autoStart) return
     let active = true
-    startOrResumeReview(token)
+    startOrResumeReview(initialToken)
       .then((next) => {
         if (active) applySession(next)
       })
@@ -98,7 +100,7 @@ export function ReviewFlow({
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [autoStart, applySession, token])
+  }, [autoStart, applySession, initialToken])
 
   async function sendAnswer(submittedAnswer: string) {
     if (!session || !current || !submittedAnswer.trim()) {
@@ -151,7 +153,10 @@ export function ReviewFlow({
 
   return (
     <Stack spacing={2.5}>
-      <Typography component="h2" variant="h5">Daily review</Typography>
+      <Box>
+        <Typography component="h2" variant="h5">Daily review</Typography>
+        <ProviderTransmissionNotice workflow="evaluation" />
+      </Box>
       {error && <Alert severity="error">{error}</Alert>}
       {!session && <Box>
         <Button variant="contained" onClick={() => void loadSession()} disabled={loading}>

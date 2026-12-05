@@ -88,10 +88,16 @@ export function ProviderConsentModal({
     }
   }
 
+  function handleDismiss() {
+    setAccepted(false)
+    setError('')
+    onDismiss()
+  }
+
   return (
     <Dialog
       open={open}
-      onClose={busy ? undefined : onDismiss}
+      onClose={busy ? undefined : handleDismiss}
       maxWidth="sm"
       fullWidth
       aria-labelledby="provider-consent-modal-title"
@@ -119,7 +125,7 @@ export function ProviderConsentModal({
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={onDismiss} disabled={busy} color="inherit">
+        <Button onClick={handleDismiss} disabled={busy} color="inherit">
           Not now
         </Button>
         <Button
@@ -200,17 +206,15 @@ export function ProviderConsentSettings({
   }
 
   async function withdraw() {
+    if (!consent) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
       await withdrawProviderConsent(token)
-      setConsent((current) => {
-        if (!current) return current
-        const next = { ...current, isGranted: false, withdrawnAt: new Date().toISOString() }
-        onConsentChange?.(next)
-        return next
-      })
+      const next = { ...consent, isGranted: false, withdrawnAt: new Date().toISOString() }
+      setConsent(next)
+      onConsentChange?.(next)
       setAccepted(false)
       setNotice('AI provider consent withdrawn. External AI workflows are now blocked.')
     } catch (reason) {

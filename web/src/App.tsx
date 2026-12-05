@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
@@ -368,12 +368,15 @@ function App() {
   const [consent, setConsent] = useState<ProviderConsent | null>(null)
   const [consentDismissed, setConsentDismissed] = useState(false)
   const [dueSummary, setDueSummary] = useState<DueSummary | null>(null)
+  const activeUserIdRef = useRef<string | null>(null)
+  const dueSummaryRequestRef = useRef(0)
+  const consentRequestRef = useRef(0)
 
   const refreshDueSummary = useCallback((token: string) => {
-    let active = true
+    const requestId = ++dueSummaryRequestRef.current
     getProgressDashboard(token)
       .then((dashboard) => {
-        if (active) {
+        if (dueSummaryRequestRef.current === requestId) {
           setDueSummary({
             due: dashboard.counts.due.due,
             overdue: dashboard.counts.due.overdue,
@@ -382,20 +385,26 @@ function App() {
         }
       })
       .catch(() => {
-        if (active) setDueSummary(null)
+        if (dueSummaryRequestRef.current === requestId) {
+          setDueSummary(null)
+        }
       })
-    return () => { active = false }
   }, [])
 
   useEffect(() => {
     if (!auth) return
     const { data: { subscription } } = auth.onAuthStateChange((_event, nextSession) => {
+      const nextUserId = nextSession?.user.id ?? null
+      const userChanged = nextUserId !== activeUserIdRef.current
+      activeUserIdRef.current = nextUserId
       setSession(nextSession)
       setLoading(false)
       setError('')
-      setConsentDismissed(false)
-      if (!nextSession) {
+      if (userChanged) {
+        dueSummaryRequestRef.current += 1
+        consentRequestRef.current += 1
         setConsent(null)
+        setConsentDismissed(false)
         setDueSummary(null)
         setView('workspace')
         setAutoStartReview(false)
@@ -404,22 +413,34 @@ function App() {
     return () => subscription.unsubscribe()
   }, [])
 
+  const sessionUserId = session?.user.id ?? null
+  const sessionToken = session?.access_token ?? null
+  const latestTokenRef = useRef(sessionToken)
   useEffect(() => {
-    if (!session) return
-    let active = true
-    getProviderConsent(session.access_token)
+    latestTokenRef.current = sessionToken
+  }, [sessionToken])
+
+  useEffect(() => {
+    if (!sessionUserId || !latestTokenRef.current) return
+    const token = latestTokenRef.current
+    const consentRequestId = ++consentRequestRef.current
+    getProviderConsent(token)
       .then((status) => {
-        if (active) setConsent(status)
+        if (consentRequestRef.current === consentRequestId) {
+          setConsent(status)
+        }
       })
       .catch(() => {
-        if (active) setConsent(null)
+        if (consentRequestRef.current === consentRequestId) {
+          setConsent(null)
+        }
       })
-    const cancelDue = refreshDueSummary(session.access_token)
+    refreshDueSummary(token)
     return () => {
-      active = false
-      cancelDue()
+      consentRequestRef.current += 1
+      dueSummaryRequestRef.current += 1
     }
-  }, [session, refreshDueSummary])
+  }, [sessionUserId, refreshDueSummary])
 
   useEffect(() => {
     if (dueSummary && dueSummary.due > 0) {
@@ -438,6 +459,13 @@ function App() {
     } catch (reason) {
       setError(message(reason))
     }
+  }
+
+  function openWorkspace() {
+    if (view !== 'workspace' && session) {
+      refreshDueSummary(session.access_token)
+    }
+    setView('workspace')
   }
 
   function openReview(autoStart: boolean) {
@@ -475,7 +503,7 @@ function App() {
                   size="small"
                   variant={view === 'workspace' ? 'contained' : 'text'}
                   color={view === 'workspace' ? 'primary' : 'inherit'}
-                  onClick={() => setView('workspace')}
+                  onClick={openWorkspace}
                 >
                   Workspace
                 </Button>
@@ -532,7 +560,7 @@ function App() {
               />
             )}
 
-            {view === 'workspace' && (
+            <Box sx={{ display: view === 'workspace' ? 'block' : 'none' }}>
               <Stack spacing={3}>
                 <DueReviewStrip
                   summary={dueSummary}
@@ -540,7 +568,7 @@ function App() {
                 />
                 <Sources key={`${session.user.id}-sources`} token={session.access_token} />
               </Stack>
-            )}
+            </Box>
 
             {view === 'review' && (
               <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>

@@ -292,4 +292,63 @@ describe('authenticated source capture', () => {
     expect(await screen.findByText('Daily review')).toBeTruthy()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/review-sessions/daily', expect.objectContaining({ method: 'POST' })))
   })
+
+  it('keeps consent modal dismissed on same-user token refresh, isolates direct account switches, and preserves capture drafts across views', async () => {
+    let resolveUser2Progress!: (value: ReturnType<typeof response>) => void
+    fetchMock.mockImplementation((url: string, options?: { headers?: { Authorization?: string } }) => {
+      const authHeader = options?.headers?.Authorization ?? ''
+      if (url === '/api/v1/provider-consent') {
+        return Promise.resolve(response(authHeader.includes('user1') ? ungrantedConsent : grantedConsent))
+      }
+      if (url === '/api/v1/dashboard/progress') {
+        if (authHeader.includes('user2')) {
+          return new Promise((resolve) => { resolveUser2Progress = resolve })
+        }
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: {
+            ...emptyProgress.counts,
+            activeRetrievalItems: 4,
+            due: { due: 2, overdue: 0 },
+          },
+        }))
+      }
+      if (url === '/api/v1/review-preferences') {
+        return Promise.resolve(response({
+          targetDurationMinutes: 10,
+          maximumDueItemsPerSession: 20,
+          maximumNewItemsPerUtcDay: 5,
+          desiredRetention: 0.9,
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'user1-token-a'))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(await screen.findByText('2 reviews due')).toBeTruthy()
+    expect(document.title).toBe('(2) Personal Learning & Retention Platform')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // Same-user token refresh must not re-open dismissed consent modal
+    authChange(session('user-1', 'user1-token-b'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // Unsaved draft in Original text survives switching to Settings and back
+    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Unsaved multi-page draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(await screen.findByRole('heading', { name: 'Review settings' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace' }))
+    expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('Unsaved multi-page draft')
+
+    // Direct user-to-user switch immediately clears previous user's due count & title
+    authChange(session('user-2', 'user2-token'))
+    expect(screen.queryByText('2 reviews due')).toBeNull()
+    expect(document.title).toBe('Personal Learning & Retention Platform')
+    await act(async () => resolveUser2Progress(response(emptyProgress)))
+    expect(screen.queryByText('2 reviews due')).toBeNull()
+  })
 })
