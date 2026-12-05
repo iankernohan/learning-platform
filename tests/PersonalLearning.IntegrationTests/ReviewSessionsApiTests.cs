@@ -943,6 +943,146 @@ public sealed class ReviewSessionsApiTests
         Assert.Equal(HttpStatusCode.BadRequest, removeRelationshipFromConnected.StatusCode);
     }
 
+    [PostgresFact]
+    public async Task DueSummaryReturnsOwnerScopedTopicBreakdownAndRemainingBacklog()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        using var otherUser = factory.CreateClient();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+        otherUser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("other-user"));
+
+        using var anonymous = await factory.CreateClient().GetAsync("/api/v1/review-sessions/due");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        var mitosis = await SeedConceptItemsAsync(factory, "owner", "Biology", "Cell Division", "Mitosis", count: 2);
+        await SetDueItemsAsync(factory, mitosis.ItemIds);
+        await SeedConceptItemsAsync(factory, "owner", "Physics", "Waves", "Optics", count: 1);
+        var other = await SeedConceptItemsAsync(factory, "other-user", "Chemistry", "Bonding", "Covalent Bonds", count: 1);
+        await SetDueItemsAsync(factory, other.ItemIds);
+
+        await UpdatePreferencesAsync(owner, targetDuration: 1, maximumDue: 1, maximumNew: 0, retention: 0.9);
+
+        using var ownerResponse = await owner.GetAsync("/api/v1/review-sessions/due");
+        Assert.Equal(HttpStatusCode.OK, ownerResponse.StatusCode);
+        using var ownerDoc = JsonDocument.Parse(await ownerResponse.Content.ReadAsStringAsync());
+        var root = ownerDoc.RootElement;
+        Assert.Equal(3, root.GetProperty("totalDueCount").GetInt32());
+        Assert.Equal(2, root.GetProperty("overdueCount").GetInt32());
+        Assert.Equal(1, root.GetProperty("newCount").GetInt32());
+        Assert.Equal(1, root.GetProperty("estimatedSessionLimit").GetInt32());
+        Assert.Equal(2, root.GetProperty("remainingBacklogCount").GetInt32());
+
+        var topics = root.GetProperty("topics").EnumerateArray().ToArray();
+        Assert.Equal(2, topics.Length);
+        var mitosisTopic = Assert.Single(topics, t => t.GetProperty("conceptId").GetGuid() == mitosis.ConceptId);
+        Assert.Equal("Mitosis", mitosisTopic.GetProperty("conceptName").GetString());
+        Assert.Equal("Biology", mitosisTopic.GetProperty("subject").GetString());
+        Assert.Equal("Cell Division", mitosisTopic.GetProperty("topic").GetString());
+        Assert.Equal(2, mitosisTopic.GetProperty("dueCount").GetInt32());
+        Assert.Equal(2, mitosisTopic.GetProperty("overdueCount").GetInt32());
+        Assert.Equal(0, mitosisTopic.GetProperty("newCount").GetInt32());
+        Assert.True(mitosisTopic.GetProperty("lowestRetrievability").GetDouble() < 1.0);
+
+        var opticsTopic = Assert.Single(topics, t => t.GetProperty("conceptName").GetString() == "Optics");
+        Assert.Equal(JsonValueKind.Null, opticsTopic.GetProperty("lowestRetrievability").ValueKind);
+
+        using var otherResponse = await otherUser.GetAsync("/api/v1/review-sessions/due");
+        Assert.Equal(HttpStatusCode.OK, otherResponse.StatusCode);
+        using var otherDoc = JsonDocument.Parse(await otherResponse.Content.ReadAsStringAsync());
+        var otherTopics = otherDoc.RootElement.GetProperty("topics").EnumerateArray().ToArray();
+        var otherTopic = Assert.Single(otherTopics);
+        Assert.Equal(other.ConceptId, otherTopic.GetProperty("conceptId").GetGuid());
+        Assert.Equal("Covalent Bonds", otherTopic.GetProperty("conceptName").GetString());
+    }
+
+    [PostgresFact]
+    public async Task DailySessionSupportsConceptFilterAndRejectsInvalidConceptId()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("owner"));
+
+        var conceptA = await SeedConceptItemsAsync(factory, "owner", "Biology", "Genetics", "DNA", count: 2);
+        var conceptB = await SeedConceptItemsAsync(factory, "owner", "Physics", "Mechanics", "Momentum", count: 2);
+        var otherConcept = await SeedConceptItemsAsync(factory, "other-user", "Chemistry", "Acids", "pH", count: 1);
+
+        using var invalidResponse = await owner.PostAsync(
+            "/api/v1/review-sessions/daily",
+            JsonContent(new { conceptId = Guid.Empty }));
+        Assert.Equal(HttpStatusCode.BadRequest, invalidResponse.StatusCode);
+
+        using var otherUserConceptResponse = await owner.PostAsync(
+            "/api/v1/review-sessions/daily",
+            JsonContent(new { conceptId = otherConcept.ConceptId }));
+        Assert.Equal(HttpStatusCode.NoContent, otherUserConceptResponse.StatusCode);
+
+        using var focusedResponse = await owner.PostAsync(
+            "/api/v1/review-sessions/daily",
+            JsonContent(new { conceptId = conceptA.ConceptId }));
+        Assert.Equal(HttpStatusCode.OK, focusedResponse.StatusCode);
+        using var focusedDoc = JsonDocument.Parse(await focusedResponse.Content.ReadAsStringAsync());
+        Assert.Equal(2, focusedDoc.RootElement.GetProperty("progress").GetProperty("totalItems").GetInt32());
+        var firstItemId = focusedDoc.RootElement
+            .GetProperty("currentItem")
+            .GetProperty("retrievalItemId")
+            .GetGuid();
+        Assert.Contains(firstItemId, conceptA.ItemIds);
+        Assert.DoesNotContain(firstItemId, conceptB.ItemIds);
+    }
+
+    private static async Task<(Guid ConceptId, Guid[] ItemIds)> SeedConceptItemsAsync(
+        ReviewApiFactory factory,
+        string userId,
+        string subject,
+        string topic,
+        string conceptName,
+        int count)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var createdAt = DateTimeOffset.UtcNow.AddDays(-2);
+        var source = new LearningSource(userId, SourceText, subject: subject, topic: topic);
+        var concept = new KnowledgeConcept(
+            userId,
+            source.Id,
+            conceptName,
+            $"{conceptName} definition.",
+            null,
+            SourceText,
+            1,
+            [],
+            createdAt);
+        concept.SetReviewStatus(KnowledgeReviewStatus.Accepted, createdAt);
+        var retrievalItems = Enumerable.Range(0, count)
+            .Select(index => new RetrievalItem(
+                userId,
+                source.Id,
+                $"{conceptName} Question {index}?",
+                RetrievalExerciseType.Recall,
+                "A reference answer.",
+                "Award credit for explaining how it learns patterns.",
+                new string('a', 64),
+                index,
+                [new RetrievalItemConcept(concept.Id, SourceText)],
+                createdAt))
+            .ToArray();
+        dbContext.Add(source);
+        dbContext.Add(concept);
+        dbContext.AddRange(retrievalItems);
+        dbContext.AddRange(retrievalItems.Select(item => RetrievalItemSchedulingStateRecord.From(
+            item.Id,
+            new FsrsSchedulingEngine().Initialize(item.Id, createdAt))));
+        await dbContext.SaveChangesAsync();
+        return (concept.Id, retrievalItems.Select(item => item.Id).ToArray());
+    }
+
     private static async Task<Guid[]> SeedItemsAsync(ReviewApiFactory factory, string userId, int count)
     {
         await using var scope = factory.Services.CreateAsyncScope();

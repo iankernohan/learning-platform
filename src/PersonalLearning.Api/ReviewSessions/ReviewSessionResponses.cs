@@ -50,6 +50,27 @@ public sealed record ConfirmReviewRatingRequest(
     Guid SessionItemId,
     string? Rating);
 
+public sealed record StartReviewSessionRequest(Guid? ConceptId);
+
+public sealed record DueReviewsResponse(
+    int TotalDueCount,
+    int OverdueCount,
+    int NewCount,
+    int EstimatedSessionLimit,
+    int RemainingBacklogCount,
+    IReadOnlyList<DueTopicResponse> Topics);
+
+public sealed record DueTopicResponse(
+    Guid ConceptId,
+    string ConceptName,
+    string? Subject,
+    string? Topic,
+    int DueCount,
+    int OverdueCount,
+    int NewCount,
+    DateTimeOffset EarliestDueAt,
+    double? LowestRetrievability);
+
 public sealed record ReviewHistoryResponse(IReadOnlyList<ReviewHistoryItemResponse> Items);
 
 public sealed record ReviewHistoryItemResponse(

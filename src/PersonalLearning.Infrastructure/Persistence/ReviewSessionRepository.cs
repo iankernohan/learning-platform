@@ -17,6 +17,15 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             Converters = { new JsonStringEnumConverter() }
         };
 
+    public async Task<ReviewSelectionContext> GetSelectionContextAsync(
+        string userId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        return await LoadSelectionContextAsync(userId, now.ToUniversalTime(), cancellationToken);
+    }
+
     public async Task<ReviewSession?> StartOrResumeAsync(
         string userId,
         DateTimeOffset now,
@@ -44,40 +53,7 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             return existing;
         }
 
-        var candidates = await (
-            from item in dbContext.RetrievalItems.AsNoTracking()
-            join state in dbContext.RetrievalItemSchedulingStates.AsNoTracking()
-                on item.Id equals state.RetrievalItemId
-            where item.UserId == userId && item.IsActive
-            select new CandidateProjection(
-                item.Id,
-                item.Prompt,
-                item.ExerciseType,
-                item.CreatedAt,
-                state.CardId,
-                state.State,
-                state.Step,
-                state.Stability,
-                state.Difficulty,
-                state.Due,
-                state.LastReview))
-            .ToArrayAsync(cancellationToken);
-        var utcDayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        var nextUtcDayStart = utcDayStart.AddDays(1);
-        var newItemsPresentedToday = await dbContext.ReviewSessions
-            .Where(session =>
-                session.UserId == userId &&
-                session.StartedAt >= utcDayStart &&
-                session.StartedAt < nextUtcDayStart)
-            .SelectMany(session => session.Items)
-            .Where(item => item.IsNew)
-            .Select(item => item.RetrievalItemId)
-            .Distinct()
-            .ToHashSetAsync(cancellationToken);
-
-        var selectionContext = new ReviewSelectionContext(
-            candidates.Select(candidate => candidate.ToCandidate()).ToArray(),
-            newItemsPresentedToday);
+        var selectionContext = await LoadSelectionContextAsync(userId, now, cancellationToken);
         var selectedItems = selectItems(selectionContext);
         if (selectedItems.Count == 0)
         {
@@ -388,6 +364,83 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             .Take(limit)
             .ToArrayAsync(cancellationToken);
 
+    private async Task<ReviewSelectionContext> LoadSelectionContextAsync(
+        string userId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var candidates = await (
+            from item in dbContext.RetrievalItems.AsNoTracking()
+            join state in dbContext.RetrievalItemSchedulingStates.AsNoTracking()
+                on item.Id equals state.RetrievalItemId
+            join source in dbContext.LearningSources.AsNoTracking()
+                on item.SourceId equals source.Id into sources
+            from source in sources.DefaultIfEmpty()
+            where item.UserId == userId && item.IsActive
+            select new CandidateProjection(
+                item.Id,
+                item.Prompt,
+                item.ExerciseType,
+                item.CreatedAt,
+                state.CardId,
+                state.State,
+                state.Step,
+                state.Stability,
+                state.Difficulty,
+                state.Due,
+                state.LastReview,
+                source != null ? source.Subject : null,
+                source != null ? source.Topic : null))
+            .ToArrayAsync(cancellationToken);
+
+        var candidateIds = candidates.Select(candidate => candidate.Id).ToArray();
+        var conceptLinks = candidateIds.Length == 0
+            ? []
+            : await (
+                from link in dbContext.RetrievalItemConcepts.AsNoTracking()
+                join concept in dbContext.KnowledgeConcepts.AsNoTracking()
+                    on link.ConceptId equals concept.Id
+                where candidateIds.Contains(link.RetrievalItemId) &&
+                      concept.UserId == userId &&
+                      concept.ReviewStatus != KnowledgeReviewStatus.Rejected
+                select new
+                {
+                    link.RetrievalItemId,
+                    concept.Id,
+                    concept.Name
+                })
+                .ToArrayAsync(cancellationToken);
+
+        var conceptsByItemId = conceptLinks
+            .GroupBy(entry => entry.RetrievalItemId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<ReviewSelectionCandidateConcept>)group
+                    .Select(entry => new ReviewSelectionCandidateConcept(entry.Id, entry.Name))
+                    .DistinctBy(concept => concept.ConceptId)
+                    .ToArray());
+
+        var utcDayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+        var nextUtcDayStart = utcDayStart.AddDays(1);
+        var newItemsPresentedToday = await dbContext.ReviewSessions
+            .Where(session =>
+                session.UserId == userId &&
+                session.StartedAt >= utcDayStart &&
+                session.StartedAt < nextUtcDayStart)
+            .SelectMany(session => session.Items)
+            .Where(item => item.IsNew)
+            .Select(item => item.RetrievalItemId)
+            .Distinct()
+            .ToHashSetAsync(cancellationToken);
+
+        return new ReviewSelectionContext(
+            candidates
+                .Select(candidate => candidate.ToCandidate(
+                    conceptsByItemId.GetValueOrDefault(candidate.Id)))
+                .ToArray(),
+            newItemsPresentedToday);
+    }
+
     private sealed record CandidateProjection(
         Guid Id,
         string Prompt,
@@ -399,9 +452,12 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
         double? Stability,
         double? Difficulty,
         DateTimeOffset Due,
-        DateTimeOffset? LastReview)
+        DateTimeOffset? LastReview,
+        string? Subject,
+        string? Topic)
     {
-        public ReviewSelectionCandidate ToCandidate() =>
+        public ReviewSelectionCandidate ToCandidate(
+            IReadOnlyList<ReviewSelectionCandidateConcept>? concepts = null) =>
             new(
                 Id,
                 Prompt,
@@ -415,6 +471,9 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
                     Stability,
                     Difficulty,
                     Due,
-                    LastReview));
+                    LastReview),
+                Subject,
+                Topic,
+                concepts);
     }
 }

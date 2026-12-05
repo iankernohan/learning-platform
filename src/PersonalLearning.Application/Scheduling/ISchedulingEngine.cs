@@ -9,4 +9,6 @@ public interface ISchedulingEngine
         SchedulingRating rating,
         DateTimeOffset reviewedAt,
         double? desiredRetention = null);
+
+    double GetRetrievability(SchedulingState state, DateTimeOffset now);
 }

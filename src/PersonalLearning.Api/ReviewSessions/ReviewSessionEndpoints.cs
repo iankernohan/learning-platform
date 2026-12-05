@@ -18,9 +18,12 @@ public static class ReviewSessionEndpoints
     public static RouteGroupBuilder MapReviewSessions(this RouteGroupBuilder api)
     {
         var sessions = api.MapGroup("/review-sessions");
+        sessions.MapGet("/due", GetDueSummaryAsync)
+            .Produces<DueReviewsResponse>(StatusCodes.Status200OK);
         sessions.MapPost("/daily", StartOrResumeDailyAsync)
             .Produces<ReviewSessionResponse>(StatusCodes.Status200OK)
-            .Produces(StatusCodes.Status204NoContent);
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status400BadRequest);
         sessions.MapPost("/{sessionId:guid}/answers", SubmitAnswerAsync)
             .Produces<ReviewSessionResponse>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status400BadRequest)
@@ -42,12 +45,64 @@ public static class ReviewSessionEndpoints
         return api;
     }
 
-    private static async Task<IResult> StartOrResumeDailyAsync(
+    private static async Task<IResult> GetDueSummaryAsync(
         ReviewSessionService service,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var session = await service.StartOrResumeDailyAsync(timeProvider.GetUtcNow(), cancellationToken);
+        var summary = await service.GetDueSummaryAsync(timeProvider.GetUtcNow(), cancellationToken);
+        return TypedResults.Ok(new DueReviewsResponse(
+            summary.TotalDueCount,
+            summary.OverdueCount,
+            summary.NewCount,
+            summary.EstimatedSessionLimit,
+            summary.RemainingBacklogCount,
+            summary.Topics
+                .Select(topic => new DueTopicResponse(
+                    topic.ConceptId,
+                    topic.ConceptName,
+                    topic.Subject,
+                    topic.Topic,
+                    topic.DueCount,
+                    topic.OverdueCount,
+                    topic.NewCount,
+                    topic.EarliestDueAt,
+                    topic.LowestRetrievability))
+                .ToArray()));
+    }
+
+    private static async Task<IResult> StartOrResumeDailyAsync(
+        HttpRequest httpRequest,
+        ReviewSessionService service,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        Guid? conceptId = null;
+        if (httpRequest.ContentLength is > 0 ||
+            (httpRequest.ContentLength is null && httpRequest.HasJsonContentType()))
+        {
+            try
+            {
+                var request = await httpRequest.ReadFromJsonAsync<StartReviewSessionRequest>(
+                    JsonOptions,
+                    cancellationToken);
+                conceptId = request?.ConceptId;
+            }
+            catch (JsonException)
+            {
+                return TypedResults.BadRequest(new { message = "The review session request body is invalid." });
+            }
+        }
+
+        if (conceptId == Guid.Empty)
+        {
+            return TypedResults.BadRequest(new { message = "A non-empty conceptId is required when filtering by concept." });
+        }
+
+        var session = await service.StartOrResumeDailyAsync(
+            timeProvider.GetUtcNow(),
+            cancellationToken,
+            conceptId);
         return session is null
             ? TypedResults.NoContent()
             : TypedResults.Ok(ToResponse(session));

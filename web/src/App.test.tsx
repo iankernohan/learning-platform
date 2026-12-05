@@ -293,6 +293,67 @@ describe('authenticated source capture', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/review-sessions/daily', expect.objectContaining({ method: 'POST' })))
   })
 
+  it('shows due-topic chips on the workspace and launches a focused review for the selected concept', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') {
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: {
+            ...emptyProgress.counts,
+            activeRetrievalItems: 4,
+            due: { due: 2, overdue: 1 },
+          },
+        }))
+      }
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: 2,
+          overdueCount: 1,
+          newCount: 0,
+          estimatedSessionLimit: 20,
+          remainingBacklogCount: 0,
+          topics: [
+            {
+              conceptId: 'concept-mitosis',
+              conceptName: 'Mitosis',
+              subject: 'Biology',
+              topic: 'Cell Division',
+              dueCount: 2,
+              overdueCount: 1,
+              newCount: 0,
+              earliestDueAt: '2026-12-01T10:00:00Z',
+              lowestRetrievability: 0.72,
+            },
+          ],
+        }))
+      }
+      if (url === '/api/v1/review-sessions/daily') {
+        return Promise.resolve(response({
+          id: 'session-topic',
+          startedAt: '2026-12-01T10:00:00Z',
+          completedAt: '2026-12-01T10:00:00Z',
+          progress: { currentItemNumber: 0, completedItems: 0, totalItems: 0 },
+          currentItem: null,
+          a2ui: [],
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    const chip = await screen.findByRole('button', { name: 'Mitosis (2)' })
+    fireEvent.click(chip)
+    expect(await screen.findByText('Daily review')).toBeTruthy()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/review-sessions/daily',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ conceptId: 'concept-mitosis' }),
+      }),
+    ))
+  })
+
   it('keeps consent modal dismissed on same-user token refresh, isolates direct account switches, and preserves capture drafts across views', async () => {
     let resolveUser2Progress!: (value: ReturnType<typeof response>) => void
     fetchMock.mockImplementation((url: string, options?: { headers?: { Authorization?: string } }) => {

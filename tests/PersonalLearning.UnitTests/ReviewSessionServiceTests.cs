@@ -337,6 +337,8 @@ public sealed class ReviewSessionServiceTests
             LastDesiredRetention = desiredRetention;
             return state with { LastReview = reviewedAt, Due = reviewedAt.AddDays(1) };
         }
+
+        public double GetRetrievability(SchedulingState state, DateTimeOffset now) => 0.9;
     }
 
     private sealed class FakeReviewPreferencesRepository(ReviewPreferencesRecord? preferences = null) :
@@ -376,6 +378,12 @@ public sealed class ReviewSessionServiceTests
                 isNew: false);
             Session.AddItem(Item);
         }
+
+        public Task<ReviewSelectionContext> GetSelectionContextAsync(
+            string userId,
+            DateTimeOffset now,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new ReviewSelectionContext([], new HashSet<Guid>()));
 
         public Task<ReviewSession?> StartOrResumeAsync(
             string userId,

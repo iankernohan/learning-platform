@@ -94,8 +94,41 @@ async function request<T>(
   return response.json() as Promise<T>
 }
 
-export function startOrResumeReview(token: string): Promise<ReviewSession | null> {
-  return request(token, '/api/v1/review-sessions/daily', 'POST')
+export interface DueTopicSummary {
+  conceptId: string
+  conceptName: string
+  subject: string | null
+  topic: string | null
+  dueCount: number
+  overdueCount: number
+  newCount: number
+  earliestDueAt: string
+  lowestRetrievability: number | null
+}
+
+export interface DueReviewsSummary {
+  totalDueCount: number
+  overdueCount: number
+  newCount: number
+  estimatedSessionLimit: number
+  remainingBacklogCount: number
+  topics: DueTopicSummary[]
+}
+
+export function getDueSummary(token: string): Promise<DueReviewsSummary> {
+  return request(token, '/api/v1/review-sessions/due')
+}
+
+export function startOrResumeReview(
+  token: string,
+  conceptId?: string | null,
+): Promise<ReviewSession | null> {
+  return request(
+    token,
+    '/api/v1/review-sessions/daily',
+    'POST',
+    conceptId ? { conceptId } : undefined,
+  )
 }
 
 export function submitReviewAnswer(

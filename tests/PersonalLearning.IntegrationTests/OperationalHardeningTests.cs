@@ -816,6 +816,9 @@ public sealed class OperationalHardeningTests
 
     private sealed class StubReviewSessionRepository(ReviewAnswerContext context) : IReviewSessionRepository
     {
+        public Task<ReviewSelectionContext> GetSelectionContextAsync(string userId, DateTimeOffset now, CancellationToken cancellationToken) =>
+            Task.FromResult(new ReviewSelectionContext([], new HashSet<Guid>()));
+
         public Task<ReviewSession?> StartOrResumeAsync(string userId, DateTimeOffset now, Func<ReviewSelectionContext, IReadOnlyList<ReviewSelectionItem>> selectItems, CancellationToken cancellationToken) =>
             Task.FromResult<ReviewSession?>(null);
 

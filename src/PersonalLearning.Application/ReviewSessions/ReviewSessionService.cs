@@ -23,10 +23,101 @@ public sealed class ReviewSessionService(
         Converters = { new JsonStringEnumConverter() }
     };
 
-    public async Task<ReviewSession?> StartOrResumeDailyAsync(
+    public async Task<DueReviewsSummary> GetDueSummaryAsync(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        var utcNow = now.ToUniversalTime();
+        var startOfUtcDay = new DateTimeOffset(utcNow.UtcDateTime.Date, TimeSpan.Zero);
+        var preferences = await GetPreferencesAsync(cancellationToken);
+        var context = await repository.GetSelectionContextAsync(currentUser.Subject, utcNow, cancellationToken);
+
+        var activeDueCandidates = context.Candidates
+            .Where(candidate => candidate.IsActive && candidate.SchedulingState.Due <= utcNow)
+            .ToArray();
+
+        var dueReviewCount = activeDueCandidates.Count(candidate =>
+            candidate.SchedulingState.State != SchedulingCardState.New);
+        var overdueCount = activeDueCandidates.Count(candidate =>
+            candidate.SchedulingState.State != SchedulingCardState.New &&
+            candidate.SchedulingState.Due < startOfUtcDay);
+        var eligibleNewCount = context.Candidates.Count(candidate =>
+            candidate.IsActive &&
+            candidate.SchedulingState.State == SchedulingCardState.New &&
+            candidate.SchedulingState.LastReview is null &&
+            !context.NewItemsPresentedToday.Contains(candidate.Id));
+
+        var sessionBudget = ReviewSelectionPolicy.ComputeSessionItemBudget(preferences.TargetDurationMinutes);
+        var maxDueForSession = Math.Min(preferences.MaximumDueItemsPerSession, sessionBudget);
+        var selectedDueCount = Math.Min(dueReviewCount, maxDueForSession);
+        var remainingNewCap = Math.Max(0, preferences.MaximumNewItemsPerUtcDay - context.NewItemsPresentedToday.Count);
+        var selectedNewCount = Math.Min(eligibleNewCount, Math.Min(remainingNewCap, Math.Max(0, sessionBudget - selectedDueCount)));
+        var estimatedSessionLimit = selectedDueCount + selectedNewCount;
+        var remainingBacklog = Math.Max(0, dueReviewCount - selectedDueCount) +
+                               Math.Max(0, eligibleNewCount - selectedNewCount);
+
+        var topics = activeDueCandidates
+            .SelectMany(candidate => (candidate.Concepts ?? [])
+                .Select(concept => (Concept: concept, Candidate: candidate)))
+            .GroupBy(entry => entry.Concept.ConceptId)
+            .Select(group =>
+            {
+                var first = group.First();
+                var subject = group
+                    .Select(entry => entry.Candidate.Subject)
+                    .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+                var topic = group
+                    .Select(entry => entry.Candidate.Topic)
+                    .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+                var items = group.Select(entry => entry.Candidate).DistinctBy(c => c.Id).ToArray();
+                var reviewedRetrievabilities = items
+                    .Where(item =>
+                        item.SchedulingState.State != SchedulingCardState.New &&
+                        item.SchedulingState.Stability is not null &&
+                        item.SchedulingState.LastReview is not null)
+                    .Select(item => schedulingEngine.GetRetrievability(item.SchedulingState, utcNow))
+                    .ToArray();
+
+                return new DueTopicSummary(
+                    group.Key,
+                    first.Concept.Name,
+                    subject,
+                    topic,
+                    items.Length,
+                    items.Count(item =>
+                        item.SchedulingState.State != SchedulingCardState.New &&
+                        item.SchedulingState.Due < startOfUtcDay),
+                    items.Count(item =>
+                        item.SchedulingState.State == SchedulingCardState.New &&
+                        item.SchedulingState.LastReview is null),
+                    items.Min(item => item.SchedulingState.Due),
+                    reviewedRetrievabilities.Length > 0 ? reviewedRetrievabilities.Min() : null);
+            })
+            .OrderBy(topic => topic.LowestRetrievability ?? 0.0)
+            .ThenBy(topic => topic.EarliestDueAt)
+            .ThenBy(topic => topic.ConceptName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(topic => topic.ConceptId)
+            .ToArray();
+
+        return new DueReviewsSummary(
+            activeDueCandidates.Length,
+            overdueCount,
+            eligibleNewCount,
+            estimatedSessionLimit,
+            remainingBacklog,
+            topics);
+    }
+
+    public async Task<ReviewSession?> StartOrResumeDailyAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken,
+        Guid? conceptId = null)
+    {
+        if (conceptId == Guid.Empty)
+        {
+            throw new ArgumentException("Concept ID cannot be empty.", nameof(conceptId));
+        }
+
         var preferences = await GetPreferencesAsync(cancellationToken);
         return await repository.StartOrResumeAsync(
             currentUser.Subject,
@@ -35,7 +126,9 @@ public sealed class ReviewSessionService(
                 context,
                 now,
                 preferences.MaximumDueItemsPerSession,
-                preferences.MaximumNewItemsPerUtcDay),
+                preferences.MaximumNewItemsPerUtcDay,
+                preferences.TargetDurationMinutes,
+                conceptId),
             cancellationToken);
     }
 

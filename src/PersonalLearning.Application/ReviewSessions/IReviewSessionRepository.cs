@@ -5,6 +5,11 @@ namespace PersonalLearning.Application.ReviewSessions;
 
 public interface IReviewSessionRepository
 {
+    Task<ReviewSelectionContext> GetSelectionContextAsync(
+        string userId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
+
     Task<ReviewSession?> StartOrResumeAsync(
         string userId,
         DateTimeOffset now,
