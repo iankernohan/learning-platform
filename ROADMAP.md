@@ -7,12 +7,13 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-11-30, `main` (commit `2085cc7`, CI run
-[46536214119](https://github.com/iankernohan/learning-platform/actions/runs/46536214119)
-passed `backend`, `frontend`, and `container`; `Deploy Pages` run
+As of 2026-12-05, `main` (commit `838fbc3`, CI run
+[47571848233](https://github.com/iankernohan/learning-platform/actions/runs/47571848233)
+passed `backend`, `frontend`, and `container`; most recent `Deploy Pages` run
 [46537216741](https://github.com/iankernohan/learning-platform/actions/runs/46537216741)
-succeeded) contains the .NET modular monolith, React frontend, PostgreSQL
-migrations, API container build, deployment/operations runbooks, and CI.
+succeeded on `2085cc7`) contains the .NET modular monolith, React frontend,
+PostgreSQL migrations, API container build, deployment/operations runbooks,
+and CI.
 Authentication, source capture,
 source-linked knowledge review and retrieval generation, retrieval-item
 editing/activation, review sessions, review settings, and a read-only progress
@@ -162,6 +163,13 @@ Current Milestone 11 and Stage 1 deployment status (as of 2026-11-30):
 - **Stage 2 controlled AI activation (pending):**
   - OpenAI environment variables have not yet been provisioned on **Render** (not Supabase). The full learning lifecycle is **not yet active in production**: all three model-backed workflows remain disabled and fail closed (`Enabled=false`, HTTP `503`) pending owner credential provisioning on Render, explicit Stage 2 authorization, and live end-to-end smoke testing.
 
+Current Milestone 12 status (as of 2026-12-05):
+
+- **M12-1 workspace UI & consent modal (`#131` — completed and merged in PR #130):**
+  PR #130 (`838fbc3`, CI run [47571848233](https://github.com/iankernohan/learning-platform/actions/runs/47571848233) passed `backend`, `frontend`, and `container`) delivered the cohesive MUI workspace theme and sticky top navigation (`Workspace`, `Review`, `Progress`, `Settings`, `Sign out`), one-time `ProviderConsentModal` + Settings access + compact contextual `ProviderTransmissionNotice` captions (preserving `spec/provider-activation-readiness.md` G1/R3/O3 safeguards), unobtrusive due review indicator (`Workspace` + `document.title`), and simplified multi-page capture with safe session isolation. Frontend-only; A2UI, backend consent enforcement, and classification/approval policies remain unchanged. Re-running the manual `Deploy Pages` workflow is required to publish PR #130 to GitHub Pages.
+- **Remaining Milestone 12 backlog (`#132`–`#138`):**
+  `#132` (M12-2: due-topics endpoint, per-topic review launch, and retrievability-aware interleaved selection) is marked `factory:ready`; `#133` (M12-3: auto-process capture pipeline and LLM-inferred subject/topic/tags) is unblocked next; `#134`–`#138` (M12-4 through M12-8) remain blocked pending owner decisions **D1–D5**.
+
 The owner manages costs, budgets, billing, and spending limits; these are not
 agent prerequisites. Neither historical benchmark screens, the benchmark waiver,
 nor the readiness checklist authorizes server-side credential provisioning,
@@ -180,10 +188,12 @@ documentation deliverables and passing CI (Milestone 10 completed `#110` in
 PR #115, `#111` in PR #116, and `#67` in PR #117; `#66` and `#112` were closed
 as `not planned` per the owner's 2026-11-28 waiver). All four Milestone 11
 issues (`#118`–`#121`) are closed with merged, CI-verified PRs (`#123`, `#124`,
-`#126`, `#127`) alongside PRs `#125` and `#128`; **0 open issues** and **0 open
-PRs** remain (GitHub Milestone 11 itself remains open pending owner closure,
-and closed issue `#118` still carries a stale `factory:ready` label). No open
-engineering issue is currently marked `factory:ready`.
+`#126`, `#127`) alongside PRs `#125` and `#128` (GitHub Milestone 11 itself
+remains open pending owner closure, and closed issue `#118` still carries a
+stale `factory:ready` label). GitHub Milestone 12 (`Learning Experience &
+Workspace Overhaul`) is open with **1 closed issue** (`#131`, merged in PR
+#130) and **7 open issues** (`#132`–`#138`); `#132` is the active open
+`factory:ready` task.
 
 ## Delivery sequence
 
@@ -204,25 +214,35 @@ capabilities or planned work outside those milestones.
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation with allowlisted components/actions and ordinary React fallback merged in #59. | Implemented; GitHub milestone closed |
 | 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), controlled activation readiness checklist (#67 / PR #117, `spec/provider-activation-readiness.md`), and owner `2026-11-29` OpenAI sign-offs (`O1`–`O3`, `O4` baseline bounds policy, `O6` residual-risk acceptance; PR #125) completed and verified. Owner waived further live Luna release-gate benchmarking on 2026-11-28 (#66 and #112 closed as `not planned`). Remaining: Render credential provisioning (`O4` secret entry) and explicit Stage 2 activation. | Deliverables verified; GitHub milestone closed; Stage 2 activation pending |
 | 11. Deployment & Operations Hardening | `#118` (PR #123: API prod config, `ProblemDetails`, `ForwardedHeaders`/HSTS, production `SigningKey` guardrail, `/health/ready`, sanitized logging), `#119` (PR #124: OpenAPI, fail-closed CORS, optional `VITE_API_BASE_URL`), `#120` (PR #126: non-root API `Dockerfile`, CI idempotent migration check, Supabase RLS guidance), `#121` (PR #127: `spec/deployment-and-operations.md`), and PR #128 (configurable Vite base path and manual GitHub Pages deploy workflow) all merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30. Remaining: Stage 2 OpenAI activation on Render and Milestone 11 closure. | Deliverables merged and Stage 1 verified live; GitHub milestone pending closure; Stage 2 AI activation remains owner-gated |
+| 12. Learning Experience & Workspace Overhaul | `#131` (M12-1, PR #130: cohesive MUI workspace UI, one-time AI consent modal + compact `ProviderTransmissionNotice` captions, due review indicator, simplified capture with session isolation) merged and CI-verified (`838fbc3`). Remaining: `#132` (M12-2, `factory:ready`), `#133` (M12-3, queued), and `#134`–`#138` (M12-4–M12-8, blocked pending owner decisions D1–D5). | In progress; `#131` merged, `#132` `factory:ready`, `#134`–`#138` pending owner decisions |
 
 ## Next work and dependencies
 
-No open engineering issues are currently blocked or queued for `factory:ready`;
-all approved MVP capabilities are merged on `main`. The next steps are
-owner-gated operational activation and live validation:
+Active engineering work is sequenced under **Milestone 12**, in parallel with
+owner-gated Stage 2 operational activation and Milestone 11 housekeeping:
 
-1. **Stage 2 — Controlled OpenAI Activation on Render (`spec/deployment-and-operations.md` `D5`, `spec/provider-activation-readiness.md` `O4`):**
+1. **Milestone 12 — Unblocked engineering queue (`#132`–`#133`):**
+   - **`#132` (`factory:ready`, M12-2):** Due-topics endpoint, per-topic review launch, and retrievability-aware interleaved selection.
+   - **`#133` (M12-3, queued next):** Auto-process capture pipeline and LLM-inferred subject, topic, and tags.
+2. **Milestone 12 — Owner-decision-gated issues (`#134`–`#138`, blocked on Decisions D1–D5):**
+   - **`#134` (M12-4, blocked on D1 — retire A2UI):** Conversational chat-style review experience in native React/MUI.
+   - **`#135` (M12-5, blocked on D2):** Source-grounded pedagogical questions, natural feedback, and optional multi-turn follow-ups.
+   - **`#136` (M12-6, blocked on D3):** Selective auto-acceptance policy and compact topic-grouped review inbox.
+   - **`#137` (M12-7, blocked on D4):** Proactive review reminders (daily email digest or web push).
+   - **`#138` (M12-8, blocked on D5):** Design system documentation (`PRODUCT.md` / `DESIGN.md`) and Impeccable dev workflow.
+3. **Stage 2 — Controlled OpenAI Activation on Render (`spec/deployment-and-operations.md` `D5`, `spec/provider-activation-readiness.md` `O4`):**
    - Provision OpenAI environment variables (`<Workflow>__OpenAI__ApiKey`, `Enabled=true`, `DataTransmissionApproved=true`, `ProviderControlsVerified=true`, and the owner-confirmed baseline bounds) in **Render** secret environment variables (not Supabase) for `KnowledgeProcessing`, `RetrievalItemGeneration`, and `ReviewEvaluation` (individually or together).
    - Confirm Render startup logs show `Enabled=True, Provider=OpenAI, Model=gpt-6-luna` for each enabled workflow.
-2. **Live End-to-End MVP Smoke Test (synthetic/non-sensitive notes first):**
-   - Grant AI provider consent in the UI (`ProviderConsentSettings`, avoiding HTTP `428`) and exercise the full path in `spec/product-specification.md` §13: source capture → extraction → concept approval → retrieval item generation → daily review session (with A2UI rendering) → grounded answer evaluation → FSRS rating confirmation → review history and progress dashboard.
+4. **Live End-to-End MVP Smoke Test & Frontend Redeploy (owner-gated):**
+   - Re-run the manual `Deploy Pages` workflow if publishing PR #130's frontend updates to GitHub Pages.
+   - Grant AI provider consent in the UI (`ProviderConsentModal` / Settings, avoiding HTTP `428`) and exercise the full path in `spec/product-specification.md` §13: source capture → extraction → concept approval → retrieval item generation → daily review session (with A2UI rendering) → grounded answer evaluation → FSRS rating confirmation → review history and progress dashboard.
    - Monitor for Residual Risk **R1** (`422`/`502` strict-validator rejections on live `gpt-6-luna` with unbenchmarked `#111` prompts); open focused follow-up issues only if live usage reveals concrete defects or prompt/model tuning needs.
-3. **Decision Record & Milestone Housekeeping (owner-gated):**
+5. **Decision Record & Milestone Housekeeping (owner-gated):**
    - Update formal decision records in `spec/deployment-and-operations.md` (§7 `D1`–`D5`) and `spec/provider-activation-readiness.md` (§6 `O4`–`O5`) once Stage 1/Stage 2 sign-offs are recorded, close GitHub Milestone 11, and remove the stale `factory:ready` label from closed `#118`.
 
-The Orchestrator should re-evaluate the backlog after Stage 2 live verification
-or new owner-approved priorities surface follow-up work; do not mark a blocked
-item ready.
+The Orchestrator should re-evaluate the backlog as Milestone 12 tasks merge,
+owner decisions D1–D5 are recorded, or Stage 2 live verification surfaces new
+priorities; do not mark a blocked item ready.
 
 ## Technical and safety boundaries
 
