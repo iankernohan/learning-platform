@@ -1,59 +1,152 @@
 using PersonalLearning.Application.Scheduling;
+using PersonalLearning.Domain.RetrievalItems;
+using PersonalLearning.Domain.ReviewSessions;
 
 namespace PersonalLearning.Application.ReviewSessions;
 
-public sealed class ReviewSelectionPolicy
+public sealed class ReviewSelectionPolicy(ISchedulingEngine? schedulingEngine = null)
 {
-    public const int MaximumDueItemsPerSession = 20;
-    public const int MaximumNewItemsPerUtcDay = 5;
+    public const int MaximumDueItemsPerSession = ReviewPreferencesRecord.DefaultMaximumDueItemsPerSession;
+    public const int MaximumNewItemsPerUtcDay = ReviewPreferencesRecord.DefaultMaximumNewItemsPerUtcDay;
+    public const int EstimatedItemsPerMinute = 2;
+
+    public static int ComputeSessionItemBudget(int targetDurationMinutes) =>
+        Math.Max(1, targetDurationMinutes) * EstimatedItemsPerMinute;
 
     public IReadOnlyList<ReviewSelectionItem> Select(
         ReviewSelectionContext context,
         DateTimeOffset now,
         int maximumDueItemsPerSession = MaximumDueItemsPerSession,
-        int maximumNewItemsPerUtcDay = MaximumNewItemsPerUtcDay)
+        int maximumNewItemsPerUtcDay = MaximumNewItemsPerUtcDay,
+        int targetDurationMinutes = ReviewPreferencesRecord.DefaultTargetDurationMinutes,
+        Guid? conceptId = null)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var dueItems = context.Candidates
+        var sessionBudget = ComputeSessionItemBudget(targetDurationMinutes);
+        var effectiveMaxDueItems = Math.Min(Math.Max(0, maximumDueItemsPerSession), sessionBudget);
+
+        var prioritizedDue = context.Candidates
             .Where(candidate =>
                 candidate.IsActive &&
                 candidate.SchedulingState.State != SchedulingCardState.New &&
-                candidate.SchedulingState.Due <= now)
-            .GroupBy(candidate => candidate.SchedulingState.Due)
-            .OrderBy(group => group.Key)
-            .SelectMany(group => MixExerciseTypes(group, candidate => candidate.CreatedAt))
-            .Take(maximumDueItemsPerSession)
-            .Select(candidate => ToSelectionItem(candidate, isNew: false));
+                candidate.SchedulingState.Due <= now &&
+                MatchesConcept(candidate, conceptId))
+            .Select((candidate, _) => (
+                Candidate: candidate,
+                Retrievability: GetRetrievability(candidate.SchedulingState, now)))
+            .OrderBy(entry => entry.Retrievability)
+            .ThenBy(entry => entry.Candidate.SchedulingState.Due)
+            .ThenBy(entry => entry.Candidate.CreatedAt)
+            .ThenBy(entry => entry.Candidate.Id)
+            .Take(effectiveMaxDueItems)
+            .Select(entry => entry.Candidate)
+            .ToArray();
+
+        var dueItems = InterleaveAcrossTopicsAndTypes(prioritizedDue)
+            .Select(candidate => ToSelectionItem(candidate, isNew: false))
+            .ToArray();
 
         var remainingNewItemCapacity = Math.Max(
             0,
             maximumNewItemsPerUtcDay - context.NewItemsPresentedToday.Count);
-        var newItems = remainingNewItemCapacity == 0
+        var remainingSessionBudget = Math.Max(0, sessionBudget - dueItems.Length);
+        var effectiveMaxNewItems = Math.Min(remainingNewItemCapacity, remainingSessionBudget);
+
+        var eligibleNew = context.Candidates
+            .Where(candidate =>
+                candidate.IsActive &&
+                candidate.SchedulingState.State == SchedulingCardState.New &&
+                candidate.SchedulingState.LastReview is null &&
+                !context.NewItemsPresentedToday.Contains(candidate.Id) &&
+                MatchesConcept(candidate, conceptId))
+            .OrderBy(candidate => candidate.CreatedAt)
+            .ThenBy(candidate => candidate.Id)
+            .ToArray();
+
+        var newItems = effectiveMaxNewItems == 0
             ? []
-            : MixExerciseTypes(
-                    context.Candidates.Where(candidate =>
-                        candidate.IsActive &&
-                        candidate.SchedulingState.State == SchedulingCardState.New &&
-                        candidate.SchedulingState.LastReview is null &&
-                        !context.NewItemsPresentedToday.Contains(candidate.Id)),
-                    candidate => candidate.CreatedAt)
-                .Take(remainingNewItemCapacity)
-                .Select(candidate => ToSelectionItem(candidate, isNew: true));
+            : InterleaveAcrossTopicsAndTypes(eligibleNew)
+                .Take(effectiveMaxNewItems)
+                .Select(candidate => ToSelectionItem(candidate, isNew: true))
+                .ToArray();
 
         return dueItems.Concat(newItems).ToArray();
     }
 
-    private static IReadOnlyList<ReviewSelectionCandidate> MixExerciseTypes(
-        IEnumerable<ReviewSelectionCandidate> candidates,
-        Func<ReviewSelectionCandidate, DateTimeOffset> orderBy)
+    private double GetRetrievability(SchedulingState state, DateTimeOffset now)
+    {
+        if (schedulingEngine is null || state.Stability is null || state.LastReview is null)
+        {
+            return 0.0;
+        }
+
+        return schedulingEngine.GetRetrievability(state, now);
+    }
+
+    private static bool MatchesConcept(ReviewSelectionCandidate candidate, Guid? conceptId) =>
+        conceptId is null ||
+        (candidate.Concepts is not null && candidate.Concepts.Any(c => c.ConceptId == conceptId.Value));
+
+    private static IReadOnlyList<ReviewSelectionCandidate> InterleaveAcrossTopicsAndTypes(
+        IReadOnlyList<ReviewSelectionCandidate> orderedCandidates)
+    {
+        if (orderedCandidates.Count <= 1)
+        {
+            return orderedCandidates;
+        }
+
+        var subjectBuckets = orderedCandidates
+            .Select((candidate, rank) => (
+                Candidate: candidate,
+                Rank: rank,
+                SubjectKey: GetSubjectKey(candidate),
+                ConceptKey: GetConceptKey(candidate)))
+            .GroupBy(entry => entry.SubjectKey, StringComparer.Ordinal)
+            .OrderBy(group => group.Min(entry => entry.Rank))
+            .Select(subjectGroup => new Queue<Queue<ReviewSelectionCandidate>>(
+                subjectGroup
+                    .GroupBy(entry => entry.ConceptKey, StringComparer.Ordinal)
+                    .OrderBy(conceptGroup => conceptGroup.Min(entry => entry.Rank))
+                    .Select(conceptGroup => new Queue<ReviewSelectionCandidate>(
+                        InterleaveExerciseTypes(conceptGroup.Select(entry => (entry.Candidate, entry.Rank)))))))
+            .ToArray();
+
+        var result = new List<ReviewSelectionCandidate>(orderedCandidates.Count);
+        while (result.Count < orderedCandidates.Count)
+        {
+            foreach (var subjectQueue in subjectBuckets)
+            {
+                if (!subjectQueue.TryDequeue(out var conceptQueue))
+                {
+                    continue;
+                }
+
+                if (conceptQueue.TryDequeue(out var candidate))
+                {
+                    result.Add(candidate);
+                }
+
+                if (conceptQueue.Count > 0)
+                {
+                    subjectQueue.Enqueue(conceptQueue);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static IReadOnlyList<ReviewSelectionCandidate> InterleaveExerciseTypes(
+        IEnumerable<(ReviewSelectionCandidate Candidate, int Rank)> candidates)
     {
         var queues = candidates
-            .GroupBy(candidate => candidate.ExerciseType)
+            .GroupBy(entry => entry.Candidate.ExerciseType)
             .OrderBy(group => group.Key)
             .Select(group => new Queue<ReviewSelectionCandidate>(
-                group.OrderBy(orderBy).ThenBy(candidate => candidate.Id)))
+                group.OrderBy(entry => entry.Rank).Select(entry => entry.Candidate)))
             .ToArray();
+
         var mixed = new List<ReviewSelectionCandidate>();
         while (queues.Any(queue => queue.Count > 0))
         {
@@ -67,6 +160,28 @@ public sealed class ReviewSelectionPolicy
         }
 
         return mixed;
+    }
+
+    private static string GetConceptKey(ReviewSelectionCandidate candidate) =>
+        candidate.Concepts is { Count: > 0 }
+            ? candidate.Concepts.OrderBy(c => c.ConceptId).First().ConceptId.ToString("N")
+            : "default";
+
+    private static string GetSubjectKey(ReviewSelectionCandidate candidate)
+    {
+        if (!string.IsNullOrWhiteSpace(candidate.Subject))
+        {
+            return $"s:{candidate.Subject.Trim().ToLowerInvariant()}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(candidate.Topic))
+        {
+            return $"t:{candidate.Topic.Trim().ToLowerInvariant()}";
+        }
+
+        return candidate.Concepts is { Count: > 0 }
+            ? $"c:{GetConceptKey(candidate)}"
+            : "default";
     }
 
     private static ReviewSelectionItem ToSelectionItem(ReviewSelectionCandidate candidate, bool isNew) =>

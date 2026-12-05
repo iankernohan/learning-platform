@@ -147,6 +147,110 @@ public sealed class ReviewSelectionPolicyTests
         Assert.Equal(eligibleNew.Id, Assert.Single(selected).RetrievalItemId);
     }
 
+    [Fact]
+    public void PrioritizesLowerEstimatedRetrievabilityOverRawDueTimestamp()
+    {
+        var policy = new ReviewSelectionPolicy(new PersonalLearning.Infrastructure.Scheduling.FsrsSchedulingEngine());
+        var highRisk = Candidate(
+            Guid.NewGuid(),
+            due: Now.AddDays(-1),
+            stability: 1.0,
+            lastReview: Now.AddDays(-5));
+        var lowerRiskOlderDue = Candidate(
+            Guid.NewGuid(),
+            due: Now.AddDays(-2),
+            stability: 10.0,
+            lastReview: Now.AddDays(-5));
+
+        var selected = policy.Select(Context([lowerRiskOlderDue, highRisk]), Now);
+
+        Assert.Equal(
+            new[] { highRisk.Id, lowerRiskOlderDue.Id },
+            selected.Select(item => item.RetrievalItemId));
+    }
+
+    [Fact]
+    public void InterleavesDueItemsAcrossSubjectsConceptsAndExerciseTypes()
+    {
+        var conceptA = new ReviewSelectionCandidateConcept(Guid.Parse("00000000-0000-0000-0000-0000000000a1"), "Kinematics");
+        var conceptB = new ReviewSelectionCandidateConcept(Guid.Parse("00000000-0000-0000-0000-0000000000b1"), "Optics");
+        var conceptC = new ReviewSelectionCandidateConcept(Guid.Parse("00000000-0000-0000-0000-0000000000c1"), "Mitosis");
+
+        var p1 = Candidate(new Guid(1, 0, 0, new byte[8]), RetrievalExerciseType.Recall, due: Now.AddDays(-3), subject: "Physics", concepts: [conceptA]);
+        var p2 = Candidate(new Guid(2, 0, 0, new byte[8]), RetrievalExerciseType.Recall, due: Now.AddDays(-3), subject: "Physics", concepts: [conceptA]);
+        var p3 = Candidate(new Guid(3, 0, 0, new byte[8]), RetrievalExerciseType.Explanation, due: Now.AddDays(-3), subject: "Physics", concepts: [conceptB]);
+        var b1 = Candidate(new Guid(4, 0, 0, new byte[8]), RetrievalExerciseType.Application, due: Now.AddDays(-2), subject: "Biology", concepts: [conceptC]);
+        var b2 = Candidate(new Guid(5, 0, 0, new byte[8]), RetrievalExerciseType.Recall, due: Now.AddDays(-1), subject: "Biology", concepts: [conceptC]);
+
+        var selected = _policy.Select(Context([p1, p2, p3, b1, b2]), Now);
+
+        Assert.Equal(5, selected.Count);
+        Assert.Equal(p1.Id, selected[0].RetrievalItemId);
+        Assert.Equal(b2.Id, selected[1].RetrievalItemId);
+        Assert.Equal(p3.Id, selected[2].RetrievalItemId);
+        Assert.Equal(b1.Id, selected[3].RetrievalItemId);
+        Assert.Equal(p2.Id, selected[4].RetrievalItemId);
+    }
+
+    [Fact]
+    public void HonorsTargetDurationMinutesAsSoftSessionBudgetBoundedByMaxDueItems()
+    {
+        var dueItems = Enumerable.Range(1, 10)
+            .Select(index => Candidate(new Guid(index, 0, 0, new byte[8])))
+            .ToArray();
+        var newItems = Enumerable.Range(11, 5)
+            .Select(index => Candidate(new Guid(index, 0, 0, new byte[8]), state: SchedulingCardState.New))
+            .ToArray();
+
+        var shortSession = _policy.Select(
+            Context([.. dueItems, .. newItems]),
+            Now,
+            maximumDueItemsPerSession: 20,
+            maximumNewItemsPerUtcDay: 5,
+            targetDurationMinutes: 2);
+        Assert.Equal(4, shortSession.Count);
+        Assert.All(shortSession, item => Assert.False(item.IsNew));
+
+        var mixedShortSession = _policy.Select(
+            Context([.. dueItems.Take(2), .. newItems]),
+            Now,
+            maximumDueItemsPerSession: 20,
+            maximumNewItemsPerUtcDay: 5,
+            targetDurationMinutes: 2);
+        Assert.Equal(4, mixedShortSession.Count);
+        Assert.Equal(2, mixedShortSession.Count(item => !item.IsNew));
+        Assert.Equal(2, mixedShortSession.Count(item => item.IsNew));
+
+        var maxDueBounded = _policy.Select(
+            Context(dueItems),
+            Now,
+            maximumDueItemsPerSession: 3,
+            maximumNewItemsPerUtcDay: 5,
+            targetDurationMinutes: 10);
+        Assert.Equal(3, maxDueBounded.Count);
+    }
+
+    [Fact]
+    public void FiltersDueAndNewItemsByConceptId()
+    {
+        var conceptA = new ReviewSelectionCandidateConcept(Guid.NewGuid(), "Concept A");
+        var conceptB = new ReviewSelectionCandidateConcept(Guid.NewGuid(), "Concept B");
+
+        var dueA = Candidate(Guid.NewGuid(), concepts: [conceptA]);
+        var newA = Candidate(Guid.NewGuid(), state: SchedulingCardState.New, concepts: [conceptA]);
+        var dueB = Candidate(Guid.NewGuid(), concepts: [conceptB]);
+        var newB = Candidate(Guid.NewGuid(), state: SchedulingCardState.New, concepts: [conceptB]);
+
+        var selected = _policy.Select(
+            Context([dueA, newA, dueB, newB]),
+            Now,
+            conceptId: conceptA.ConceptId);
+
+        Assert.Equal(
+            new[] { dueA.Id, newA.Id },
+            selected.Select(item => item.RetrievalItemId));
+    }
+
     private static ReviewSelectionContext Context(
         IReadOnlyCollection<ReviewSelectionCandidate> candidates,
         IReadOnlySet<Guid>? presented = null) =>
@@ -158,7 +262,11 @@ public sealed class ReviewSelectionPolicyTests
         SchedulingCardState state = SchedulingCardState.Review,
         bool isActive = true,
         DateTimeOffset? due = null,
-        DateTimeOffset? lastReview = null) =>
+        DateTimeOffset? lastReview = null,
+        double? stability = null,
+        string? subject = null,
+        string? topic = null,
+        IReadOnlyList<ReviewSelectionCandidateConcept>? concepts = null) =>
         new(
             id,
             $"Prompt {id}",
@@ -169,8 +277,11 @@ public sealed class ReviewSelectionPolicyTests
                 id,
                 state,
                 null,
-                null,
+                stability,
                 null,
                 due ?? Now.AddDays(-1),
-                lastReview));
+                lastReview),
+            subject,
+            topic,
+            concepts);
 }

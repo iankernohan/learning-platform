@@ -63,6 +63,12 @@ public sealed class FsrsSchedulingEngine : ISchedulingEngine
             reviewedAt.ToUniversalTime()).Card);
     }
 
+    public double GetRetrievability(SchedulingState state, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return _scheduler.GetCardRetrievability(ToCard(state), now.ToUniversalTime());
+    }
+
     private static Scheduler CreateScheduler(double desiredRetention)
     {
         if (!double.IsFinite(desiredRetention) || desiredRetention is <= 0 or >= 1)

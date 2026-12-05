@@ -33,10 +33,12 @@ const ratings: ReviewRating[] = ['Again', 'Hard', 'Good', 'Easy']
 export function ReviewFlow({
   token,
   autoStart = false,
+  conceptId = null,
   onSessionComplete,
 }: {
   token: string
   autoStart?: boolean
+  conceptId?: string | null
   onSessionComplete?: () => void
 }) {
   const [initialToken] = useState(token)
@@ -78,18 +80,18 @@ export function ReviewFlow({
     setLoading(true)
     setError('')
     try {
-      applySession(await startOrResumeReview(token))
+      applySession(await startOrResumeReview(token, conceptId))
     } catch (reason) {
       setError(message(reason))
     } finally {
       setLoading(false)
     }
-  }, [applySession, token])
+  }, [applySession, conceptId, token])
 
   useEffect(() => {
     if (!autoStart) return
     let active = true
-    startOrResumeReview(initialToken)
+    startOrResumeReview(initialToken, conceptId)
       .then((next) => {
         if (active) applySession(next)
       })
@@ -100,7 +102,7 @@ export function ReviewFlow({
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [autoStart, applySession, initialToken])
+  }, [autoStart, applySession, conceptId, initialToken])
 
   async function sendAnswer(submittedAnswer: string) {
     if (!session || !current || !submittedAnswer.trim()) {
