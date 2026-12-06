@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using Lib.Net.Http.WebPush;
 using Lib.Net.Http.WebPush.Authentication;
 using PersonalLearning.Application.Notifications;
@@ -17,14 +18,21 @@ public sealed class LibWebPushReminderSender : IWebPushReminderSender
 
     public LibWebPushReminderSender(
         HttpClient httpClient,
+        WebPushOptions options)
+        : this(httpClient, options, DefaultTimeout)
+    {
+    }
+
+    internal LibWebPushReminderSender(
+        HttpClient httpClient,
         WebPushOptions options,
-        TimeSpan? timeout = null)
+        TimeSpan timeout)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         ArgumentNullException.ThrowIfNull(options);
 
         _options = options;
-        _timeout = timeout ?? DefaultTimeout;
+        _timeout = timeout;
         _client = new PushServiceClient(httpClient);
 
         if (options.IsConfigured)
@@ -124,6 +132,12 @@ public sealed class LibWebPushReminderSender : IWebPushReminderSender
             return new WebPushDeliveryResult(
                 WebPushDeliveryStatus.Failed,
                 ErrorMessage: "Push delivery network request failed.");
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or CryptographicException)
+        {
+            return new WebPushDeliveryResult(
+                WebPushDeliveryStatus.Failed,
+                ErrorMessage: "Push delivery failed due to invalid subscription key or encryption parameters.");
         }
     }
 }

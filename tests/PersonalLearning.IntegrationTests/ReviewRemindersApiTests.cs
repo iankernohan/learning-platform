@@ -58,6 +58,18 @@ public sealed class ReviewRemindersApiTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailableResponse.StatusCode);
     }
 
+    [Fact]
+    public async Task StartupFailsClosedWhenWebPushEnabledWithoutReviewAppUrl()
+    {
+        await using var factory = new ReminderApiFactory(
+            dispatchSecret: "super-secret-cron-token",
+            useUnavailableSender: true,
+            enableWebPushWithoutReviewUrl: true);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("ReviewReminders:ReviewAppUrl", exception.Message);
+    }
+
     [PostgresFact]
     public async Task DispatchIsIdempotentSuppressesZeroDueAndOptedOutAndOmitsNotesFromPayload()
     {
@@ -323,7 +335,8 @@ public sealed class ReviewRemindersApiTests
     private sealed class ReminderApiFactory(
         string? dispatchSecret,
         bool useUnavailableSender,
-        bool useFakePushSender = false) :
+        bool useFakePushSender = false,
+        bool enableWebPushWithoutReviewUrl = false) :
         WebApplicationFactory<Program>,
         IAsyncDisposable
     {
@@ -390,6 +403,21 @@ public sealed class ReviewRemindersApiTests
             if (dispatchSecret is not null)
             {
                 builder.UseSetting("ReviewReminders:DispatchSecret", dispatchSecret);
+            }
+
+            if (enableWebPushWithoutReviewUrl)
+            {
+                using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                var parameters = ecdsa.ExportParameters(true);
+                var publicKey = new byte[65];
+                publicKey[0] = 0x04;
+                Buffer.BlockCopy(parameters.Q.X!, 0, publicKey, 1, 32);
+                Buffer.BlockCopy(parameters.Q.Y!, 0, publicKey, 33, 32);
+
+                builder.UseSetting("WebPush:Enabled", "true");
+                builder.UseSetting("WebPush:Subject", "mailto:reminders@example.test");
+                builder.UseSetting("WebPush:PublicKey", Base64UrlEncoder.Encode(publicKey));
+                builder.UseSetting("WebPush:PrivateKey", Base64UrlEncoder.Encode(parameters.D!));
             }
 
             builder.ConfigureTestServices(services =>

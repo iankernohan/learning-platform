@@ -428,6 +428,58 @@ public sealed class ReviewReminderDispatchServiceTests
         Assert.Empty(dispatchRepo.Claims);
     }
 
+    [Fact]
+    public async Task ReleasesPushClaimWhenCanceledBeforeAnyDeviceSucceeds()
+    {
+        var userId = "user-push-cancel";
+        var prefs = new ReviewPreferencesRecord(
+            userId,
+            emailRemindersEnabled: false,
+            reminderEmail: null,
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9,
+            pushRemindersEnabled: true);
+        var candidate = CreateDueCandidate(
+            userId,
+            Guid.NewGuid(),
+            "Cancel Topic",
+            null,
+            null,
+            FixedUtcNow.AddHours(-1),
+            SchedulingCardState.Review);
+
+        var sub = CreatePushSubscription(userId, "https://web.push.apple.com/cancel");
+        var pushRepo = new InMemoryPushSubscriptionRepository([sub]);
+        var cts = new CancellationTokenSource();
+        var pushSender = new CancelingWebPushSender(cts);
+        var dispatchRepo = new InMemoryDispatchRepository();
+
+        var service = CreateService(
+            [prefs],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>> { [userId] = [candidate] },
+            dispatchRepo,
+            new UnavailableReviewReminderSender(),
+            FixedUtcNow,
+            pushSender,
+            pushRepo);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => service.DispatchAsync(cts.Token));
+        Assert.Empty(dispatchRepo.Claims);
+    }
+
+    private sealed class CancelingWebPushSender(CancellationTokenSource cts) : IWebPushReminderSender
+    {
+        public Task<WebPushDeliveryResult> SendAsync(
+            PersonalLearning.Domain.Notifications.PushSubscriptionRecord subscription,
+            WebPushReminderPayload payload,
+            CancellationToken cancellationToken)
+        {
+            cts.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new WebPushDeliveryResult(WebPushDeliveryStatus.Sent, 201));
+        }
+    }
+
     private static ReviewReminderDispatchService CreateService(
         IReadOnlyList<ReviewPreferencesRecord> optedInPreferences,
         IReadOnlyDictionary<string, IReadOnlyList<ReviewSelectionCandidate>> candidatesByUser,

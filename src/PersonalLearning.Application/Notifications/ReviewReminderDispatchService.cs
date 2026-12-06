@@ -205,60 +205,67 @@ public sealed class ReviewReminderDispatchService(
                             options.ReviewUrl,
                             dispatchDate);
 
-                        foreach (var subscription in subscriptions)
+                        try
                         {
-                            cancellationToken.ThrowIfCancellationRequested();
+                            foreach (var subscription in subscriptions)
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
 
-                            WebPushDeliveryResult deliveryResult;
-                            try
-                            {
-                                deliveryResult = await webPushSender.SendAsync(
-                                    subscription,
-                                    payload,
-                                    cancellationToken);
-                            }
-                            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                            {
-                                if (!userPushSent)
+                                WebPushDeliveryResult deliveryResult;
+                                try
                                 {
-                                    await TryReleaseClaimAsync(
-                                        preferences.UserId,
-                                        dispatchDate,
-                                        ReviewReminderDispatch.PushChannel,
-                                        CancellationToken.None);
+                                    deliveryResult = await webPushSender.SendAsync(
+                                        subscription,
+                                        payload,
+                                        cancellationToken);
+                                }
+                                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                                {
+                                    throw;
+                                }
+                                catch
+                                {
+                                    deliveryResult = new WebPushDeliveryResult(WebPushDeliveryStatus.Failed);
                                 }
 
-                                throw;
+                                switch (deliveryResult.Status)
+                                {
+                                    case WebPushDeliveryStatus.Sent:
+                                        userPushSent = true;
+                                        pushSentCount++;
+                                        await pushSubscriptionRepository.MarkUsedAsync(
+                                            preferences.UserId,
+                                            subscription.Id,
+                                            utcNow,
+                                            cancellationToken);
+                                        break;
+                                    case WebPushDeliveryStatus.SubscriptionGone:
+                                        await pushSubscriptionRepository.DeleteAsync(
+                                            preferences.UserId,
+                                            subscription.Id,
+                                            cancellationToken);
+                                        pushPrunedCount++;
+                                        break;
+                                    case WebPushDeliveryStatus.Failed:
+                                    case WebPushDeliveryStatus.Unavailable:
+                                    default:
+                                        pushFailedCount++;
+                                        break;
+                                }
                             }
-                            catch
+                        }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                        {
+                            if (!userPushSent)
                             {
-                                deliveryResult = new WebPushDeliveryResult(WebPushDeliveryStatus.Failed);
+                                await TryReleaseClaimAsync(
+                                    preferences.UserId,
+                                    dispatchDate,
+                                    ReviewReminderDispatch.PushChannel,
+                                    CancellationToken.None);
                             }
 
-                            switch (deliveryResult.Status)
-                            {
-                                case WebPushDeliveryStatus.Sent:
-                                    userPushSent = true;
-                                    pushSentCount++;
-                                    await pushSubscriptionRepository.MarkUsedAsync(
-                                        preferences.UserId,
-                                        subscription.Id,
-                                        utcNow,
-                                        cancellationToken);
-                                    break;
-                                case WebPushDeliveryStatus.SubscriptionGone:
-                                    await pushSubscriptionRepository.DeleteAsync(
-                                        preferences.UserId,
-                                        subscription.Id,
-                                        cancellationToken);
-                                    pushPrunedCount++;
-                                    break;
-                                case WebPushDeliveryStatus.Failed:
-                                case WebPushDeliveryStatus.Unavailable:
-                                default:
-                                    pushFailedCount++;
-                                    break;
-                            }
+                            throw;
                         }
 
                         if (!userPushSent)
