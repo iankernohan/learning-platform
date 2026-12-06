@@ -166,6 +166,38 @@ enabling live traffic you must update user disclosure and consent
 retention, and region/data controls, with synthetic benchmarking remaining
 optional at the owner's discretion.
 
+### PWA, Web Push, and scheduled review reminders
+
+The React frontend (`web/`) is an installable Progressive Web App (PWA) with a
+Service Worker (`web/public/sw.js`) and opt-in W3C Web Push (VAPID) review
+reminders alongside the opt-in Daily Email Digest (`POST /api/v1/internal/reminders/dispatch`).
+Push notifications are disabled by default (`WebPush__Enabled=false`), and
+automated tests use fake senders without live push traffic or secrets.
+
+To test Web Push locally (never commit real VAPID keys or secrets):
+
+- `WebPush__Enabled=true`
+- `WebPush__Subject`: `mailto:` contact URI or `https://` origin URI.
+- `WebPush__PublicKey`: 65-byte P-256 uncompressed public key (base64url).
+- `WebPush__PrivateKey`: 32-byte P-256 private key (base64url; keep server-only).
+- `ReviewReminders__ReviewAppUrl`: absolute HTTPS URL (HTTP allowed only in
+  `Development`) to the Review tab (for example, `http://localhost:5173/?tab=review`).
+- `ReviewReminders__DispatchSecret`: shared secret sent in the
+  `X-Reminder-Dispatch-Secret` header when calling
+  `POST /api/v1/internal/reminders/dispatch`.
+
+In production, the owner-approved
+[.github/workflows/dispatch-review-reminders.yml](.github/workflows/dispatch-review-reminders.yml)
+workflow runs on a multi-time-daily `schedule` (`17 */2 * * *`) and
+`workflow_dispatch`, warms up `/health/ready` across Render cold starts, and
+triggers `POST /api/v1/internal/reminders/dispatch` (exiting cleanly with a
+notice until `REMINDER_API_BASE_URL` / `VITE_API_BASE_URL` and
+`REMINDER_DISPATCH_SECRET` are configured). See
+[spec/deployment-and-operations.md](spec/deployment-and-operations.md) for
+offline VAPID keypair generation, Render and GitHub Actions secret setup,
+Supabase RLS SQL for `public.push_subscriptions`, the live iPhone verification
+checklist, and rollback steps.
+
 ## Knowledge processing
 
 `POST /api/v1/sources/{sourceId}/process` processes an owned source, and
@@ -664,6 +696,11 @@ drops only the consent table and would remove these choices. For a non-destructi
 application rollback, revert the application while leaving this additive
 migration in place. If database rollback is necessary, export and preserve the
 consent rows first and restore them before re-enabling provider workflows. The
+additive `AddReviewSessionItemFollowUpTurns`, `AddReviewReminders`,
+`AddPushSubscriptionsAndPreferences`, and `AddReviewReminderDispatchChannel`
+migrations add conversational follow-up history, idempotent multi-channel
+(`email` / `push`) reminder dispatch tracking (`review_reminder_dispatches`), and
+Web Push device subscriptions (`push_subscriptions`). The
 migrations and model snapshot are committed under
 `src/PersonalLearning.Infrastructure/Persistence/Migrations`.
 
@@ -720,7 +757,8 @@ All EF Core migrations create tables in PostgreSQL's default `public` schema:
 - **Owner-scoped domain tables (with `UserId text`):** `learning_sources`,
   `knowledge_concepts`, `knowledge_relationships`, `knowledge_review_events`,
   `retrieval_items`, `review_sessions`, `review_session_items`, `review_logs`,
-  `review_preferences`, and `provider_consents`.
+  `review_preferences`, `review_reminder_dispatches`, `push_subscriptions`, and
+  `provider_consents`.
 - **Child/join tables (without a direct `UserId` column; scoped via foreign keys):**
   `retrieval_item_concepts` and `retrieval_item_scheduling_states`.
 - **EF Core metadata table:** `__EFMigrationsHistory`.
@@ -748,7 +786,7 @@ ownership checks, append-only history invariants, and AI consent gates.
    the frontend never uses.
 2. **Recommended non-destructive SQL lockdown (to apply under owner-gated
    production hardening / Gate O5):**
-   Enable RLS on all 13 `public` tables (without `FORCE ROW LEVEL SECURITY` if
+   Enable RLS on all 15 `public` tables (without `FORCE ROW LEVEL SECURITY` if
    the backend connects as table owner) and revoke direct `anon` and
    `authenticated` table privileges:
 
@@ -765,6 +803,8 @@ ownership checks, append-only history invariants, and AI consent gates.
    ALTER TABLE public.review_session_items ENABLE ROW LEVEL SECURITY;
    ALTER TABLE public.review_logs ENABLE ROW LEVEL SECURITY;
    ALTER TABLE public.review_preferences ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.review_reminder_dispatches ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
    ALTER TABLE public.provider_consents ENABLE ROW LEVEL SECURITY;
 
    REVOKE ALL ON TABLE
@@ -780,6 +820,8 @@ ownership checks, append-only history invariants, and AI consent gates.
      public.review_session_items,
      public.review_logs,
      public.review_preferences,
+     public.review_reminder_dispatches,
+     public.push_subscriptions,
      public.provider_consents
    FROM anon, authenticated;
    ```

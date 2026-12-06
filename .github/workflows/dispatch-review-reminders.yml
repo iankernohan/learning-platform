@@ -1,0 +1,148 @@
+name: Dispatch Review Reminders
+
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dispatch-review-reminders
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Dispatch due review reminders
+        env:
+          REMINDER_API_BASE_URL: ${{ vars.REMINDER_API_BASE_URL || vars.VITE_API_BASE_URL }}
+          REMINDER_DISPATCH_SECRET: ${{ secrets.REMINDER_DISPATCH_SECRET }}
+        run: |
+          set -euo pipefail
+
+          api_base_url="${REMINDER_API_BASE_URL:-}"
+          api_base_url="${api_base_url#"${api_base_url%%[![:space:]]*}"}"
+          api_base_url="${api_base_url%"${api_base_url##*[![:space:]]}"}"
+          api_base_url="${api_base_url%/}"
+
+          dispatch_secret="${REMINDER_DISPATCH_SECRET:-}"
+
+          if [ -z "$api_base_url" ] && [ -z "$dispatch_secret" ]; then
+            echo "::notice::Skipping review reminder dispatch: neither REMINDER_API_BASE_URL (or VITE_API_BASE_URL) nor REMINDER_DISPATCH_SECRET is configured."
+            exit 0
+          fi
+
+          if [ -z "$api_base_url" ]; then
+            echo "::notice::Skipping review reminder dispatch: REMINDER_API_BASE_URL (or VITE_API_BASE_URL) is not configured."
+            exit 0
+          fi
+
+          if [ -z "$dispatch_secret" ]; then
+            echo "::notice::Skipping review reminder dispatch: REMINDER_DISPATCH_SECRET is not configured."
+            exit 0
+          fi
+
+          case "$api_base_url" in
+            https://*)
+              ;;
+            *)
+              echo "::error::Configured reminder API base URL must use https://."
+              exit 1
+              ;;
+          esac
+
+          ready_url="${api_base_url}/health/ready"
+          dispatch_url="${api_base_url}/api/v1/internal/reminders/dispatch"
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+
+          # Warm up the API container (handles Render free-tier cold starts safely).
+          ready_max_attempts=4
+          ready_ok=0
+          last_ready_code="000"
+          for attempt in $(seq 1 "$ready_max_attempts"); do
+            last_ready_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 45 "$ready_url" || true)
+            last_ready_code="${last_ready_code:-000}"
+            echo "Readiness check attempt ${attempt}/${ready_max_attempts}: HTTP ${last_ready_code}"
+            if [ "$last_ready_code" = "200" ]; then
+              ready_ok=1
+              break
+            fi
+
+            if [ "$attempt" -lt "$ready_max_attempts" ]; then
+              case "$last_ready_code" in
+                000|502|503|504)
+                  sleep 10
+                  ;;
+                *)
+                  break
+                  ;;
+              esac
+            fi
+          done
+
+          if [ "$ready_ok" -ne 1 ]; then
+            echo "::error::API readiness check did not succeed (last HTTP status: ${last_ready_code})."
+            exit 1
+          fi
+
+          escaped_secret="${dispatch_secret//\\/\\\\}"
+          escaped_secret="${escaped_secret//\"/\\\"}"
+
+          # Trigger idempotent reminder dispatch with bounded retries for transient gateway/cold-start errors.
+          dispatch_max_attempts=3
+          last_dispatch_code="000"
+          for attempt in $(seq 1 "$dispatch_max_attempts"); do
+            : > "$response_file"
+            last_dispatch_code=$(
+              curl -sS -o "$response_file" -w '%{http_code}' \
+                --max-time 90 \
+                -X POST \
+                -H 'Accept: application/json' \
+                -K <(printf 'header = "X-Reminder-Dispatch-Secret: %s"\n' "$escaped_secret") \
+                "$dispatch_url" || true
+            )
+            last_dispatch_code="${last_dispatch_code:-000}"
+            echo "Dispatch attempt ${attempt}/${dispatch_max_attempts}: HTTP ${last_dispatch_code}"
+
+            if [ "$last_dispatch_code" = "200" ]; then
+              summary=$(jq -r '
+                "executedAtUtc=\(.executedAtUtc // "unknown") " +
+                "optedInUsersChecked=\(.optedInUsersChecked // 0) " +
+                "sentCount=\(.sentCount // 0) " +
+                "skippedZeroDueCount=\(.skippedZeroDueCount // 0) " +
+                "skippedOutsideWindowCount=\(.skippedOutsideWindowCount // 0) " +
+                "skippedAlreadyDispatchedCount=\(.skippedAlreadyDispatchedCount // 0) " +
+                "failedCount=\(.failedCount // 0) " +
+                "pushSentCount=\(.pushSentCount // 0) " +
+                "pushPrunedCount=\(.pushPrunedCount // 0) " +
+                "pushFailedCount=\(.pushFailedCount // 0)"
+              ' "$response_file" 2>/dev/null || echo "summary_unavailable")
+
+              if [ "$summary" = "summary_unavailable" ]; then
+                echo "::error::Dispatch returned HTTP 200 but response did not match expected JSON format."
+                exit 1
+              fi
+
+              echo "Review reminder dispatch succeeded: ${summary}"
+              exit 0
+            fi
+
+            case "$last_dispatch_code" in
+              000|502|503|504)
+                if [ "$attempt" -lt "$dispatch_max_attempts" ]; then
+                  sleep 10
+                  continue
+                fi
+                ;;
+              *)
+                break
+                ;;
+            esac
+          done
+
+          echo "::error::Review reminder dispatch failed with HTTP ${last_dispatch_code}."
+          exit 1
