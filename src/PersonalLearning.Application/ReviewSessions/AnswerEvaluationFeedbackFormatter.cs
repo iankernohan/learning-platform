@@ -4,6 +4,11 @@ public static class AnswerEvaluationFeedbackFormatter
 {
     public static string FormatFeedback(AnswerEvaluationResult evaluation)
     {
+        if (evaluation.ContractVersion == PedagogicalAnswerEvaluationValidator.CurrentContractVersion)
+        {
+            return evaluation.Feedback;
+        }
+
         var feedback = evaluation.Correctness switch
         {
             AnswerCorrectness.Incorrect => "Your answer needs correction.",
@@ -32,8 +37,14 @@ public static class AnswerEvaluationFeedbackFormatter
 
     public static IReadOnlyList<AnswerEvaluationFinding> FormatFindings(
         IReadOnlyList<AnswerEvaluationFinding> findings,
-        string guidance)
+        string guidance,
+        string? contractVersion = null)
     {
+        if (contractVersion == PedagogicalAnswerEvaluationValidator.CurrentContractVersion)
+        {
+            return findings;
+        }
+
         return findings
             .Select(finding =>
             {

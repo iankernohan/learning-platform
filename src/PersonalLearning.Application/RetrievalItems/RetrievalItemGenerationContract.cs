@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using PersonalLearning.Domain.Knowledge;
 
 namespace PersonalLearning.Application.RetrievalItems;
@@ -9,7 +10,15 @@ public sealed record RetrievalItemGenerationContract(
 public sealed record GeneratedRetrievalItem(
     string ExerciseType,
     IReadOnlyList<Guid> ConceptIds,
-    Guid? RelationshipId = null);
+    Guid? RelationshipId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Prompt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? ReferenceAnswer = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? EvaluationRubric = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? Evidence = null);
 
 public sealed record ApprovedRetrievalConcept(
     Guid Id,

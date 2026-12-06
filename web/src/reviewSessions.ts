@@ -28,6 +28,11 @@ export interface AnswerEvaluation {
   followUpPurposeful: boolean
 }
 
+export interface ReviewFollowUpTurn {
+  question: string
+  answer: string
+}
+
 export interface ReviewSessionItem {
   sessionItemId: string
   retrievalItemId: string
@@ -37,6 +42,7 @@ export interface ReviewSessionItem {
   position: number
   answer: string | null
   followUpAnswer: string | null
+  followUpTurns?: ReviewFollowUpTurn[] | null
   evaluation: AnswerEvaluation | null
 }
 

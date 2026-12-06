@@ -58,6 +58,7 @@ export function ReviewFlow({
   const [answer, setAnswer] = useState('')
   const [rating, setRating] = useState<ReviewRating | ''>('')
   const [evidenceOpen, setEvidenceOpen] = useState(false)
+  const [followUpSkipped, setFollowUpSkipped] = useState(false)
   const [history, setHistory] = useState<ReviewHistoryItem[]>([])
   const [historyLoaded, setHistoryLoaded] = useState(false)
   const [loading, setLoading] = useState(autoStart)
@@ -72,7 +73,7 @@ export function ReviewFlow({
 
   const current = session?.currentItem ?? null
   const evaluation = current?.evaluation ?? null
-  const awaitingFollowUp = Boolean(evaluation?.followUpQuestion && !current?.followUpAnswer)
+  const awaitingFollowUp = Boolean(evaluation?.followUpQuestion && !followUpSkipped)
   const readyToConfirm = Boolean(evaluation && !awaitingFollowUp)
 
   const applySession = useCallback((next: ReviewSession | null) => {
@@ -82,9 +83,10 @@ export function ReviewFlow({
       }
       return next
     })
+    setFollowUpSkipped(false)
     const item = next?.currentItem
-    const needsFollowUp = Boolean(item?.evaluation?.followUpQuestion && !item.followUpAnswer)
-    setAnswer(needsFollowUp ? item?.followUpAnswer ?? '' : item?.answer ?? '')
+    const needsFollowUp = Boolean(item?.evaluation?.followUpQuestion)
+    setAnswer(needsFollowUp ? '' : item?.answer ?? '')
     setRating(needsFollowUp ? '' : item?.evaluation?.suggestedRating ?? '')
     if (next && !next.currentItem) {
       onSessionCompleteRef.current?.()
@@ -381,36 +383,71 @@ export function ReviewFlow({
             </Paper>
           )}
 
-          {/* Optional conversational follow-up turn */}
-          {evaluation?.followUpQuestion && (
+          {/* Prior follow-up turns transcript */}
+          {evaluation && current.followUpTurns && current.followUpTurns.length > 0 ? (
+            current.followUpTurns.map((turn, index) => (
+              <Stack key={`follow-up-turn-${index}`} spacing={1.5}>
+                {turn.question && (
+                  <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                      Follow-up question {current.followUpTurns!.length > 1 || evaluation.followUpQuestion ? index + 1 : ''}
+                    </Typography>
+                    <Typography variant="body1">{turn.question}</Typography>
+                  </Paper>
+                )}
+                <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <Paper
+                    variant="outlined"
+                    sx={{
+                      p: 2,
+                      borderRadius: 3,
+                      maxWidth: '88%',
+                      bgcolor: '#F1F5F9',
+                      borderColor: 'divider',
+                    }}
+                  >
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                      Your follow-up
+                    </Typography>
+                    <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
+                      {turn.answer}
+                    </Typography>
+                  </Paper>
+                </Box>
+              </Stack>
+            ))
+          ) : (
+            evaluation && current.followUpAnswer && (
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <Paper
+                  variant="outlined"
+                  sx={{
+                    p: 2,
+                    borderRadius: 3,
+                    maxWidth: '88%',
+                    bgcolor: '#F1F5F9',
+                    borderColor: 'divider',
+                  }}
+                >
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                    Your follow-up
+                  </Typography>
+                  <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
+                    {current.followUpAnswer}
+                  </Typography>
+                </Paper>
+              </Box>
+            )
+          )}
+
+          {/* Current optional conversational follow-up question */}
+          {evaluation?.followUpQuestion && !followUpSkipped && (
             <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
                 Follow-up question
               </Typography>
               <Typography variant="body1">{evaluation.followUpQuestion}</Typography>
             </Paper>
-          )}
-
-          {evaluation && current.followUpAnswer && (
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <Paper
-                variant="outlined"
-                sx={{
-                  p: 2,
-                  borderRadius: 3,
-                  maxWidth: '88%',
-                  bgcolor: '#F1F5F9',
-                  borderColor: 'divider',
-                }}
-              >
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
-                  Your follow-up
-                </Typography>
-                <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
-                  {current.followUpAnswer}
-                </Typography>
-              </Paper>
-            </Box>
           )}
 
           {/* Answer / follow-up composer */}
@@ -432,9 +469,24 @@ export function ReviewFlow({
                     <Typography variant="caption" color="text.secondary">
                       Press Ctrl+Enter or Cmd+Enter to submit
                     </Typography>
-                    <Button type="submit" variant="contained" disabled={busy || !answer.trim()}>
-                      {busy ? 'Evaluating…' : awaitingFollowUp ? 'Submit follow-up' : 'Submit answer'}
-                    </Button>
+                    <Stack direction="row" spacing={1}>
+                      {awaitingFollowUp && (
+                        <Button
+                          type="button"
+                          variant="text"
+                          disabled={busy}
+                          onClick={() => {
+                            setFollowUpSkipped(true)
+                            setRating(evaluation?.suggestedRating ?? '')
+                          }}
+                        >
+                          Skip follow-up
+                        </Button>
+                      )}
+                      <Button type="submit" variant="contained" disabled={busy || !answer.trim()}>
+                        {busy ? 'Evaluating…' : awaitingFollowUp ? 'Submit follow-up' : 'Submit answer'}
+                      </Button>
+                    </Stack>
                   </Stack>
                 </Stack>
               </Box>

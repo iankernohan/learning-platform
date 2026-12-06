@@ -275,6 +275,9 @@ public static class ReviewSessionEndpoints
                       session.CurrentItemIndex < orderedItems.Length
             ? orderedItems[session.CurrentItemIndex]
             : null;
+        var followUpTurns = string.IsNullOrWhiteSpace(current?.FollowUpTurnsJson)
+            ? null
+            : JsonSerializer.Deserialize<ReviewFollowUpTurn[]>(current.FollowUpTurnsJson, JsonOptions);
         var currentItem = current is null
             ? null
             : new ReviewSessionCurrentItemResponse(
@@ -290,7 +293,8 @@ public static class ReviewSessionEndpoints
                     ? null
                     : ToResponse(JsonSerializer.Deserialize<AnswerEvaluationResult>(
                         current.EvaluationJson,
-                        JsonOptions)!));
+                        JsonOptions)!),
+                followUpTurns);
         var progress = new ReviewSessionProgressResponse(
             current is null ? null : current.Order + 1,
             orderedItems.Count(item => item.CompletedAt is not null),
@@ -313,10 +317,12 @@ public static class ReviewSessionEndpoints
             evaluation.Relevance?.ToString(),
             AnswerEvaluationFeedbackFormatter.FormatFindings(
                 evaluation.Omissions,
-                "Important point to include"),
+                "Important point to include",
+                evaluation.ContractVersion),
             AnswerEvaluationFeedbackFormatter.FormatFindings(
                 evaluation.Misconceptions,
-                "Review this misconception against the approved material"),
+                "Review this misconception against the approved material",
+                evaluation.ContractVersion),
             evaluation.EvidenceUsed,
             AnswerEvaluationFeedbackFormatter.FormatFeedback(evaluation),
             evaluation.SuggestedRating.ToString(),

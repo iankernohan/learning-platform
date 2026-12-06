@@ -77,7 +77,7 @@ public sealed class ReviewSessionServiceTests
     [Fact]
     public async Task EvaluatorCanRequestOnePurposefulFollowUpBeforeFinalFeedback()
     {
-        var evaluator = new FakeEvaluator(requestFollowUp: true);
+        var evaluator = new FakeEvaluator(requestFollowUp: true, maxFollowUps: 1);
         var repository = new FakeReviewSessionRepository();
         var service = Service(repository, evaluator, new FakeSchedulingEngine());
 
@@ -111,10 +111,177 @@ public sealed class ReviewSessionServiceTests
         Assert.Equal("Follow-up answer", repository.Item.FollowUpAnswer);
         Assert.Null(finalEvaluation!.FollowUpEvidence);
         Assert.Equal(2, evaluator.CallCount);
-        Assert.Equal([true, false], evaluator.AllowFollowUpCalls);
+        Assert.Equal([true, true], evaluator.AllowFollowUpCalls);
         Assert.Equal(question, evaluator.LastInput!.FollowUpQuestion);
         Assert.Equal("Initial answer", evaluator.LastInput.Answer);
         Assert.Equal("Follow-up answer", evaluator.LastInput.FollowUpAnswer);
+    }
+
+    [Fact]
+    public async Task EvaluatorSupportsUpToTwoFollowUpTurnsAndEnforcesBound()
+    {
+        var evaluator = new FakeEvaluator(requestFollowUp: true, maxFollowUps: 2, useV13Contract: true);
+        var repository = new FakeReviewSessionRepository();
+        var service = Service(repository, evaluator, new FakeSchedulingEngine());
+
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "Initial answer",
+            isFollowUp: false,
+            CancellationToken.None);
+
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "First follow-up",
+            isFollowUp: true,
+            CancellationToken.None);
+
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "Second follow-up",
+            isFollowUp: true,
+            CancellationToken.None);
+
+        var finalEvaluation = JsonSerializer.Deserialize<AnswerEvaluationResult>(
+            repository.Item.EvaluationJson!,
+            EvaluationJsonOptions());
+
+        Assert.Equal(3, evaluator.CallCount);
+        Assert.Equal([true, true, false], evaluator.AllowFollowUpCalls);
+        Assert.Equal("Second follow-up", repository.Item.FollowUpAnswer);
+        Assert.Single(evaluator.LastInput!.FollowUpHistory!);
+        Assert.Equal("First follow-up", evaluator.LastInput.FollowUpHistory![0].Answer);
+        Assert.Null(finalEvaluation!.FollowUpQuestion);
+        Assert.False(finalEvaluation.FollowUpPurposeful);
+
+        await Assert.ThrowsAsync<ReviewSessionConflictException>(() =>
+            service.SubmitAnswerAsync(
+                repository.Session.Id,
+                repository.Item.Id,
+                "Third follow-up",
+                isFollowUp: true,
+                CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task LearnerCanSkipOptionalFollowUpAndConfirmRatingDirectly()
+    {
+        var evaluator = new FakeEvaluator(requestFollowUp: true, maxFollowUps: 2, useV13Contract: true);
+        var repository = new FakeReviewSessionRepository();
+        var schedulingEngine = new FakeSchedulingEngine();
+        var service = Service(repository, evaluator, schedulingEngine);
+
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "Initial answer",
+            isFollowUp: false,
+            CancellationToken.None);
+
+        var result = await service.ConfirmRatingAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            SchedulingRating.Good,
+            Now,
+            CancellationToken.None);
+
+        Assert.Equal(ReviewConfirmationResult.Confirmed, result);
+        Assert.Equal(1, schedulingEngine.ReviewCalls);
+        Assert.Null(repository.Item.FollowUpAnswer);
+    }
+
+    [Fact]
+    public async Task ConcurrentFollowUpSaveConflictDoesNotOverwriteSavedTurn()
+    {
+        var repository = new FakeReviewSessionRepository();
+        var evaluator = new FakeEvaluator(requestFollowUp: true, maxFollowUps: 2, useV13Contract: true);
+        var service = Service(repository, evaluator, new FakeSchedulingEngine());
+
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "Initial answer",
+            isFollowUp: false,
+            CancellationToken.None);
+
+        var racingEvaluator = new FakeEvaluator(requestFollowUp: true, maxFollowUps: 2, useV13Contract: true)
+        {
+            OnEvaluateAsync = async () =>
+            {
+                await service.SubmitAnswerAsync(
+                    repository.Session.Id,
+                    repository.Item.Id,
+                    "Reply A",
+                    isFollowUp: true,
+                    CancellationToken.None);
+            }
+        };
+        var racingService = Service(repository, racingEvaluator, new FakeSchedulingEngine());
+
+        await Assert.ThrowsAsync<ReviewSessionConflictException>(() =>
+            racingService.SubmitAnswerAsync(
+                repository.Session.Id,
+                repository.Item.Id,
+                "Reply B",
+                isFollowUp: true,
+                CancellationToken.None));
+
+        Assert.Equal("Reply A", repository.Item.FollowUpAnswer);
+        var turns = JsonSerializer.Deserialize<ReviewFollowUpTurn[]>(repository.Item.FollowUpTurnsJson!, EvaluationJsonOptions());
+        Assert.Single(turns!);
+        Assert.Equal("Reply A", turns![0].Answer);
+    }
+
+    [Fact]
+    public async Task StaleFollowUpTurnCannotRegressCompletedTwoTurnTranscript()
+    {
+        var repository = new FakeReviewSessionRepository();
+        var evaluator = new FakeEvaluator(requestFollowUp: true, maxFollowUps: 2, useV13Contract: true);
+        var service = Service(repository, evaluator, new FakeSchedulingEngine());
+
+        await service.SubmitAnswerAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "Initial answer",
+            isFollowUp: false,
+            CancellationToken.None);
+
+        var racingEvaluator = new FakeEvaluator(requestFollowUp: true, maxFollowUps: 2, useV13Contract: true)
+        {
+            OnEvaluateAsync = async () =>
+            {
+                await service.SubmitAnswerAsync(
+                    repository.Session.Id,
+                    repository.Item.Id,
+                    "Turn 1 winner",
+                    isFollowUp: true,
+                    CancellationToken.None);
+                await service.SubmitAnswerAsync(
+                    repository.Session.Id,
+                    repository.Item.Id,
+                    "Turn 2 winner",
+                    isFollowUp: true,
+                    CancellationToken.None);
+            }
+        };
+        var racingService = Service(repository, racingEvaluator, new FakeSchedulingEngine());
+
+        await Assert.ThrowsAsync<ReviewSessionConflictException>(() =>
+            racingService.SubmitAnswerAsync(
+                repository.Session.Id,
+                repository.Item.Id,
+                "Stale turn 1",
+                isFollowUp: true,
+                CancellationToken.None));
+
+        Assert.Equal("Turn 2 winner", repository.Item.FollowUpAnswer);
+        var turns = JsonSerializer.Deserialize<ReviewFollowUpTurn[]>(repository.Item.FollowUpTurnsJson!, EvaluationJsonOptions());
+        Assert.Equal(2, turns!.Length);
+        Assert.Equal("Turn 1 winner", turns[0].Answer);
+        Assert.Equal("Turn 2 winner", turns[1].Answer);
     }
 
     [Fact]
@@ -249,7 +416,7 @@ public sealed class ReviewSessionServiceTests
             new ReviewSelectionPolicy(),
             consentGate ?? new FakeConsentGate(isGranted: true),
             evaluator,
-            new AnswerEvaluationValidator(),
+            new PedagogicalAnswerEvaluationValidator(),
             schedulingEngine);
 
     private static JsonSerializerOptions EvaluationJsonOptions()
@@ -275,22 +442,30 @@ public sealed class ReviewSessionServiceTests
     private sealed class FakeEvaluator(
         bool requestFollowUp = false,
         bool returnUngroundedEvidence = false,
-        bool returnUngroundedFollowUp = false) : IAnswerEvaluator
+        bool returnUngroundedFollowUp = false,
+        int maxFollowUps = 1,
+        bool useV13Contract = false) : IAnswerEvaluator
     {
         public int CallCount { get; private set; }
         public AnswerEvaluationInput? LastInput { get; private set; }
         public List<bool> AllowFollowUpCalls { get; } = [];
+        public Func<Task>? OnEvaluateAsync { get; init; }
 
         public Task<AnswerEvaluationResult> EvaluateAsync(
             AnswerEvaluationInput input,
             CancellationToken cancellationToken) =>
             EvaluateAsync(input, allowFollowUp: input.FollowUpAnswer is null, cancellationToken);
 
-        public Task<AnswerEvaluationResult> EvaluateAsync(
+        public async Task<AnswerEvaluationResult> EvaluateAsync(
             AnswerEvaluationInput input,
             bool allowFollowUp,
             CancellationToken cancellationToken)
         {
+            if (OnEvaluateAsync is not null)
+            {
+                await OnEvaluateAsync();
+            }
+
             CallCount++;
             LastInput = input;
             AllowFollowUpCalls.Add(allowFollowUp);
@@ -300,22 +475,27 @@ public sealed class ReviewSessionServiceTests
                     "learns patterns from examples",
                     "learns patterns from examples",
                     input.FollowUpAnswer);
-            return Task.FromResult(new AnswerEvaluationResult(
-                AnswerEvaluationValidator.CurrentContractVersion,
+            var shouldAskFollowUp = requestFollowUp && allowFollowUp && CallCount <= maxFollowUps;
+            var contractVersion = useV13Contract
+                ? PedagogicalAnswerEvaluationValidator.CurrentContractVersion
+                : AnswerEvaluationValidator.CurrentContractVersion;
+            return new AnswerEvaluationResult(
+                contractVersion,
                 AnswerCorrectness.PartiallyCorrect,
                 [],
                 answerEvidence is null ? [] : [answerEvidence],
                 returnUngroundedEvidence ? ["unsupported evidence"] : ["learns patterns from examples"],
-                "learns patterns from examples",
+                useV13Contract ? "You are on the right track; connect your answer to pattern learning." : "learns patterns from examples",
                 SchedulingRating.Good,
                 0.8,
-                requestFollowUp && allowFollowUp
+                shouldAskFollowUp
                     ? returnUngroundedFollowUp ? "Why are networks conscious?" : "learns patterns from examples"
                     : null,
-                requestFollowUp && allowFollowUp,
+                shouldAskFollowUp,
                 AnswerCompleteness.Partial,
                 ConceptualUnderstanding.Partial,
-                AnswerRelevance.Relevant));
+                AnswerRelevance.Relevant,
+                shouldAskFollowUp && useV13Contract ? $"Follow-up {CallCount}: How do examples shape patterns?" : null);
         }
     }
 
@@ -418,7 +598,8 @@ public sealed class ReviewSessionServiceTests
                         Item.FollowUpAnswer,
                         Item.EvaluationJson,
                         Item.CompletedAt,
-                        Session.CompletedAt));
+                        Session.CompletedAt,
+                        Item.FollowUpTurnsJson));
 
         public Task<bool> SaveEvaluationAsync(
             Guid sessionId,
@@ -427,26 +608,38 @@ public sealed class ReviewSessionServiceTests
             string answer,
             string? followUpAnswer,
             string evaluationJson,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? followUpTurnsJson = null,
+            string? expectedPriorFollowUpTurnsJson = null,
+            string? expectedPriorFollowUpAnswer = null)
         {
             if (sessionId != Session.Id || userId != "owner" || sessionItemId != Item.Id)
             {
                 return Task.FromResult(false);
             }
 
-            if (Item.EvaluationJson is not null &&
-                (Item.Answer != answer ||
-                 (followUpAnswer is not null && Item.FollowUpAnswer is not null &&
-                  Item.FollowUpAnswer != followUpAnswer)))
+            if (Item.EvaluationJson is not null)
             {
-                return Task.FromResult(false);
+                if (Item.Answer == answer && followUpAnswer is not null)
+                {
+                    if (Item.FollowUpTurnsJson == expectedPriorFollowUpTurnsJson &&
+                        Item.FollowUpAnswer == expectedPriorFollowUpAnswer)
+                    {
+                        Item.SetEvaluation(answer, followUpAnswer, evaluationJson, followUpTurnsJson);
+                        return Task.FromResult(true);
+                    }
+
+                    return Task.FromResult(Item.FollowUpAnswer == followUpAnswer &&
+                        Item.FollowUpTurnsJson == followUpTurnsJson);
+                }
+
+                return Task.FromResult(Item.Answer == answer &&
+                    followUpAnswer is null &&
+                    Item.FollowUpAnswer is null &&
+                    Item.FollowUpTurnsJson is null);
             }
 
-            if (Item.EvaluationJson is null || followUpAnswer is not null && Item.FollowUpAnswer is null)
-            {
-                Item.SetEvaluation(answer, followUpAnswer, evaluationJson);
-            }
-
+            Item.SetEvaluation(answer, followUpAnswer, evaluationJson, followUpTurnsJson);
             return Task.FromResult(true);
         }
 

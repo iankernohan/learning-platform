@@ -179,7 +179,7 @@ public sealed class CaptureAndProcessServiceTests
                 _store,
                 ConsentGate,
                 Generator,
-                new RetrievalItemGenerationValidator());
+                new PedagogicalRetrievalItemGenerationValidator());
             return new CaptureAndProcessService(
                 _currentUser,
                 sourceService,

@@ -14,7 +14,7 @@ public sealed class RetrievalItemGenerationService(
     IRetrievalItemRepository retrievalItemRepository,
     IProviderConsentGate providerConsent,
     IRetrievalItemGenerator generator,
-    RetrievalItemGenerationValidator validator)
+    PedagogicalRetrievalItemGenerationValidator validator)
 {
     public async Task<IReadOnlyList<RetrievalItem>?> GenerateAsync(
         Guid sourceId,
@@ -112,10 +112,10 @@ public sealed class RetrievalItemGenerationService(
                 return new RetrievalItem(
                     currentUser.Subject,
                     source.Id,
-                    RetrievalItemGenerationValidator.CreatePrompt(type, selectedConcepts, selectedConnection),
+                    item.Prompt ?? RetrievalItemGenerationValidator.CreatePrompt(type, selectedConcepts, selectedConnection),
                     type,
-                    RetrievalItemGenerationValidator.CreateReferenceAnswer(type, selectedConcepts, selectedConnection),
-                    RetrievalItemGenerationValidator.CreateEvaluationRubric(type, selectedConcepts),
+                    item.ReferenceAnswer ?? RetrievalItemGenerationValidator.CreateReferenceAnswer(type, selectedConcepts, selectedConnection),
+                    item.EvaluationRubric ?? RetrievalItemGenerationValidator.CreateEvaluationRubric(type, selectedConcepts),
                     fingerprint,
                     index,
                     selectedConcepts

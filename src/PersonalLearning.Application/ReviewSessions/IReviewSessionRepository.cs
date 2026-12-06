@@ -33,7 +33,10 @@ public interface IReviewSessionRepository
         string answer,
         string? followUpAnswer,
         string evaluationJson,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        string? followUpTurnsJson = null,
+        string? expectedPriorFollowUpTurnsJson = null,
+        string? expectedPriorFollowUpAnswer = null);
 
     Task<ReviewConfirmationResult> ConfirmCurrentItemAsync(
         Guid sessionId,

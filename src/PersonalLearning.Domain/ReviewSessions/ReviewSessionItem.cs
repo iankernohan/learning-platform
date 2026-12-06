@@ -5,6 +5,7 @@ namespace PersonalLearning.Domain.ReviewSessions;
 public sealed class ReviewSessionItem
 {
     public const int MaximumAnswerLength = 10_000;
+    public const int MaxFollowUpTurns = 2;
 
     private ReviewSessionItem()
     {
@@ -61,11 +62,17 @@ public sealed class ReviewSessionItem
 
     public string? FollowUpAnswer { get; private set; }
 
+    public string? FollowUpTurnsJson { get; private set; }
+
     public string? EvaluationJson { get; private set; }
 
     public DateTimeOffset? CompletedAt { get; private set; }
 
-    public void SetEvaluation(string answer, string? followUpAnswer, string evaluationJson)
+    public void SetEvaluation(
+        string answer,
+        string? followUpAnswer,
+        string evaluationJson,
+        string? followUpTurnsJson = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(answer);
         ArgumentException.ThrowIfNullOrWhiteSpace(evaluationJson);
@@ -78,6 +85,7 @@ public sealed class ReviewSessionItem
 
         Answer = answer;
         FollowUpAnswer = followUpAnswer;
+        FollowUpTurnsJson = followUpTurnsJson;
         EvaluationJson = evaluationJson;
     }
 

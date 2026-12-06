@@ -216,6 +216,7 @@ builder.Services.AddScoped<ProgressDashboardService>();
 builder.Services.AddScoped<IReviewSessionRepository, ReviewSessionRepository>();
 builder.Services.AddScoped<ReviewSessionService>();
 builder.Services.AddScoped<AnswerEvaluationValidator>();
+builder.Services.AddScoped<PedagogicalAnswerEvaluationValidator>();
 if (ResolveEnabledOpenAiConfiguration(
     builder.Configuration,
     "ReviewEvaluation",
@@ -253,6 +254,7 @@ else
     workflowSummaries.Add(new WorkflowStartupSummary("ReviewEvaluation", false, "Unavailable", "none"));
 }
 builder.Services.AddScoped<RetrievalItemGenerationValidator>();
+builder.Services.AddScoped<PedagogicalRetrievalItemGenerationValidator>();
 builder.Services.AddScoped<RetrievalItemGenerationService>();
 builder.Services.AddScoped<RetrievalItemManagementService>();
 if (ResolveEnabledOpenAiConfiguration(

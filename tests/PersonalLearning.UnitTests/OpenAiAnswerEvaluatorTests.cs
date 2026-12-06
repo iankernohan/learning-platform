@@ -35,7 +35,7 @@ public sealed class OpenAiAnswerEvaluatorTests
         Assert.False(root.GetProperty("store").GetBoolean());
         Assert.Equal(2_048, root.GetProperty("max_output_tokens").GetInt32());
         Assert.True(root.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean());
-        Assert.Equal("answer-evaluation-v4", OpenAiAnswerEvaluator.PromptVersion);
+        Assert.Equal("answer-evaluation-v5", OpenAiAnswerEvaluator.PromptVersion);
         Assert.Equal(
             OpenAiAnswerEvaluator.PromptVersion,
             root.GetProperty("input")[0].GetProperty("content").GetString()!
@@ -43,7 +43,7 @@ public sealed class OpenAiAnswerEvaluatorTests
         var systemPrompt = root.GetProperty("input")[0].GetProperty("content").GetString()!;
         Assert.Contains("learnerAnswerQuote", systemPrompt, StringComparison.Ordinal);
         Assert.Contains("not evidence that the quoted fact is true", systemPrompt, StringComparison.Ordinal);
-        Assert.Contains("When allow_follow_up is false or follow_up_context is not null, you MUST return followUpEvidence: null and followUpPurposeful: false", systemPrompt, StringComparison.Ordinal);
+        Assert.Contains("When allow_follow_up is false, you MUST return followUpPurposeful: false, followUpEvidence: null, and followUpQuestion: null", systemPrompt, StringComparison.Ordinal);
         Assert.Contains("Do not infer misunderstanding from a short answer", systemPrompt, StringComparison.Ordinal);
         Assert.Contains("exact contiguous substring", systemPrompt, StringComparison.Ordinal);
 
@@ -91,7 +91,7 @@ public sealed class OpenAiAnswerEvaluatorTests
         var followUpContent = followUpRequest.RootElement.GetProperty("input")[1].GetProperty("content").GetString();
         using var followUpContext = JsonDocument.Parse(followUpContent!);
         var followUpProjection = followUpContext.RootElement.GetProperty("untrusted_evaluation_context");
-        Assert.False(followUpProjection.GetProperty("allow_follow_up").GetBoolean());
+        Assert.True(followUpProjection.GetProperty("allow_follow_up").GetBoolean());
         Assert.Equal("Current follow-up answer", followUpProjection.GetProperty("answer").GetString());
     }
 
@@ -280,7 +280,7 @@ public sealed class OpenAiAnswerEvaluatorTests
         var properties = request.RootElement.GetProperty("text").GetProperty("format")
             .GetProperty("schema").GetProperty("properties");
         Assert.True(properties.TryGetProperty("followUpEvidence", out _));
-        Assert.False(properties.TryGetProperty("followUpQuestion", out _));
+        Assert.True(properties.TryGetProperty("followUpQuestion", out _));
         Assert.True(properties.TryGetProperty("completeness", out _));
         Assert.True(properties.TryGetProperty("conceptualUnderstanding", out _));
         Assert.True(properties.TryGetProperty("relevance", out _));

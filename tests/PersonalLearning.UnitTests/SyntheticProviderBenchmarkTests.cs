@@ -148,8 +148,8 @@ public sealed class SyntheticProviderBenchmarkTests
             scorerResources);
         var extraction = root.GetProperty("workflows")[0];
         Assert.Equal("knowledge-extraction-v3", extraction.GetProperty("promptVersion").GetString());
-        Assert.Equal("retrieval-generation-v2", root.GetProperty("workflows")[1].GetProperty("promptVersion").GetString());
-        Assert.Equal("answer-evaluation-v4", root.GetProperty("workflows")[2].GetProperty("promptVersion").GetString());
+        Assert.Equal("retrieval-generation-v3", root.GetProperty("workflows")[1].GetProperty("promptVersion").GetString());
+        Assert.Equal("answer-evaluation-v5", root.GetProperty("workflows")[2].GetProperty("promptVersion").GetString());
         Assert.Equal("1.0", extraction.GetProperty("schemaVersion").GetString());
         Assert.Equal("openai", extraction.GetProperty("providerIdentifier").GetString());
         Assert.Equal("gpt-6-luna", extraction.GetProperty("modelIdentifier").GetString());

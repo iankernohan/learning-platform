@@ -511,7 +511,7 @@ public sealed class ReviewSessionsApiTests
     }
 
     [PostgresFact]
-    public async Task GroundedFollowUpIsRenderedAndMustBeAnsweredBeforeConfirmation()
+    public async Task GroundedFollowUpIsRenderedAndCanBeAnsweredBeforeConfirmation()
     {
         await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false, followUpEvidence: SourceText);
         using var owner = await factory.CreateDatabaseClientAsync();
@@ -528,8 +528,6 @@ public sealed class ReviewSessionsApiTests
         Assert.Equal(
             $"How does this approved evidence relate to your answer: “{SourceText}”?",
             body.RootElement.GetProperty("currentItem").GetProperty("evaluation").GetProperty("followUpQuestion").GetString());
-        using var prematureConfirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Good");
-        Assert.Equal(HttpStatusCode.Conflict, prematureConfirmation.StatusCode);
 
         using var followUp = await owner.PostAsync(
             $"/api/v1/review-sessions/{sessionId}/answers",
@@ -537,6 +535,25 @@ public sealed class ReviewSessionsApiTests
         Assert.Equal(HttpStatusCode.OK, followUp.StatusCode);
         using var confirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Hard");
         Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task OptionalFollowUpCanBeSkippedToConfirmRatingDirectly()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false, followUpEvidence: SourceText);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+        await SeedItemsAsync(factory, "owner", count: 1);
+        using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var sessionItemId = started.RootElement.GetProperty("currentItem").GetProperty("sessionItemId").GetGuid();
+
+        using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "Initial answer");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+
+        using var skippedConfirmation = await ConfirmAsync(owner, sessionId, sessionItemId, "Good");
+        Assert.Equal(HttpStatusCode.OK, skippedConfirmation.StatusCode);
     }
 
     [PostgresFact]

@@ -13,7 +13,8 @@ public sealed record ReviewAnswerContext(
     string? FollowUpAnswer,
     string? EvaluationJson,
     DateTimeOffset? CompletedAt,
-    DateTimeOffset? SessionCompletedAt);
+    DateTimeOffset? SessionCompletedAt,
+    string? FollowUpTurnsJson = null);
 
 public enum ReviewConfirmationResult
 {
