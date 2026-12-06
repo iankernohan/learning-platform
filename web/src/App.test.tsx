@@ -68,6 +68,11 @@ async function signedIn() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  window.localStorage.clear()
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) {
+    meta.setAttribute('content', '#FFFFFF')
+  }
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockImplementation((url: string) => {
     if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
@@ -79,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  window.localStorage.clear()
   document.title = 'Personal Learning & Retention Platform'
   window.history.replaceState({}, '', '/')
 })
@@ -459,5 +465,38 @@ describe('authenticated source capture', () => {
     render(<App />)
     authChange(session('user-1', 'access-1'))
     expect(await screen.findByText('Daily review')).toBeTruthy()
+  })
+
+  it('toggles Light and Dark mode from Settings Appearance and persists preference', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+      if (url === '/api/v1/review-preferences') {
+        return Promise.resolve(response({
+          targetDurationMinutes: 10,
+          maximumDueItemsPerSession: 20,
+          maximumNewItemsPerUtcDay: 5,
+          desiredRetention: 0.9,
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    await screen.findByText('No sources yet.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeTruthy()
+
+    const meta = document.querySelector('meta[name="theme-color"]')
+    expect(meta?.getAttribute('content')).toBe('#FFFFFF')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dark mode' }))
+    expect(meta?.getAttribute('content')).toBe('#111827')
+    expect(window.localStorage.getItem('learning-platform.theme-mode')).toBe('dark')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Light mode' }))
+    expect(meta?.getAttribute('content')).toBe('#FFFFFF')
+    expect(window.localStorage.getItem('learning-platform.theme-mode')).toBe('light')
   })
 })

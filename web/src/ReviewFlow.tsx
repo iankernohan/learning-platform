@@ -16,6 +16,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
+import { alpha } from '@mui/material/styles'
 import {
   confirmReviewRating,
   getReviewHistory,
@@ -374,7 +375,10 @@ export function ReviewFlow({
                   p: 2,
                   borderRadius: 3,
                   maxWidth: '88%',
-                  bgcolor: '#F1F5F9',
+                  bgcolor: (theme) =>
+                    theme.palette.mode === 'dark'
+                      ? alpha(theme.palette.common.white, 0.05)
+                      : alpha(theme.palette.text.primary, 0.04),
                   borderColor: 'divider',
                 }}
               >
@@ -451,7 +455,7 @@ export function ReviewFlow({
                           mt: 1,
                           p: 1.5,
                           borderRadius: 2,
-                          bgcolor: '#F8FAFC',
+                          bgcolor: 'background.default',
                           border: '1px solid',
                           borderColor: 'divider',
                         }}
@@ -491,7 +495,10 @@ export function ReviewFlow({
                       p: 2,
                       borderRadius: 3,
                       maxWidth: '88%',
-                      bgcolor: '#F1F5F9',
+                      bgcolor: (theme) =>
+                      theme.palette.mode === 'dark'
+                        ? alpha(theme.palette.common.white, 0.05)
+                        : alpha(theme.palette.text.primary, 0.04),
                       borderColor: 'divider',
                     }}
                   >
@@ -514,7 +521,10 @@ export function ReviewFlow({
                     p: 2,
                     borderRadius: 3,
                     maxWidth: '88%',
-                    bgcolor: '#F1F5F9',
+                    bgcolor: (theme) =>
+                      theme.palette.mode === 'dark'
+                        ? alpha(theme.palette.common.white, 0.05)
+                        : alpha(theme.palette.text.primary, 0.04),
                     borderColor: 'divider',
                   }}
                 >
@@ -620,7 +630,13 @@ export function ReviewFlow({
                             gap: 0.25,
                             cursor: busy ? 'default' : 'pointer',
                             borderColor: selected ? 'primary.main' : 'divider',
-                            bgcolor: selected ? 'rgba(30, 58, 95, 0.04)' : 'background.paper',
+                            bgcolor: selected
+                              ? (theme) =>
+                                  alpha(
+                                    theme.palette.primary.main,
+                                    theme.palette.mode === 'dark' ? 0.14 : 0.06,
+                                  )
+                              : 'background.paper',
                           }}
                         >
                           <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
