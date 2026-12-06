@@ -7,22 +7,25 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-12-05, `main` (commit `d7a7326`, CI run
-[47587423038](https://github.com/iankernohan/learning-platform/actions/runs/47587423038)
+As of 2026-12-06, `main` (commit `80a8110`, CI run
+[47602681865](https://github.com/iankernohan/learning-platform/actions/runs/47602681865)
 passed `backend`, `frontend`, and `container`; most recent `Deploy Pages` run
-[47572960689](https://github.com/iankernohan/learning-platform/actions/runs/47572960689)
-succeeded on `e58a6d9`) contains the .NET modular monolith, React frontend,
+[47602701087](https://github.com/iankernohan/learning-platform/actions/runs/47602701087)
+succeeded on `80a8110`) contains the .NET modular monolith, React frontend,
 PostgreSQL migrations, API container build, deployment/operations runbooks,
-and CI.
+design system documentation (`PRODUCT.md`, `DESIGN.md`), and CI.
 Authentication, source capture (including auto-process capture and LLM-inferred
-metadata), source-linked knowledge review and retrieval generation,
-retrieval-item editing/activation, review sessions (including due-topics
-summary, concept-filtered review launch, and retrievability-aware interleaved
-selection), review settings, and a read-only progress dashboard are available in
-the browser. The backend preserves sources, validates extracted knowledge and
-generated items, persists FSRS state and review history, selects or resumes
-owner-scoped daily sessions, and applies per-user workload and desired-retention
-preferences.
+metadata), selective auto-acceptance with a compact topic-grouped review inbox,
+source-grounded retrieval generation, retrieval-item editing/activation,
+conversational native React/MUI review sessions (with A2UI retired, due-topics
+summary, concept-filtered launch, retrievability-aware interleaved selection,
+natural pedagogical feedback, and optional 1–2 turn follow-ups), review and
+opt-in daily email digest settings, and a read-only progress dashboard are
+available in the browser. The backend preserves sources, validates extracted
+knowledge and generated items, persists FSRS state and review history, selects
+or resumes owner-scoped daily sessions, applies per-user workload and
+desired-retention preferences, and supports an idempotent, disabled-by-default
+daily email reminder dispatch endpoint.
 
 PRs #42–#45 added the knowledge and retrieval browser flows and gated OpenAI
 adapters for extraction, generation, and answer evaluation; PR #47 added
@@ -165,7 +168,7 @@ Current Milestone 11 and Stage 1 deployment status (as of 2026-11-30):
 - **Stage 2 controlled AI activation (pending):**
   - OpenAI environment variables have not yet been provisioned on **Render** (not Supabase). The full learning lifecycle is **not yet active in production**: all three model-backed workflows remain disabled and fail closed (`Enabled=false`, HTTP `503`) pending owner credential provisioning on Render, explicit Stage 2 authorization, and live end-to-end smoke testing.
 
-Current Milestone 12 status (as of 2026-12-05):
+Current Milestone 12 status (as of 2026-12-06 — all 8 issues completed and merged):
 
 - **M12-1 workspace UI & consent modal (`#131` — completed and merged in PR #130):**
   PR #130 (`838fbc3`, CI run [47571848233](https://github.com/iankernohan/learning-platform/actions/runs/47571848233) passed `backend`, `frontend`, and `container`) delivered the cohesive MUI workspace theme and sticky top navigation (`Workspace`, `Review`, `Progress`, `Settings`, `Sign out`), one-time `ProviderConsentModal` + Settings access + compact contextual `ProviderTransmissionNotice` captions (preserving `spec/provider-activation-readiness.md` G1/R3/O3 safeguards), unobtrusive due review indicator (`Workspace` + `document.title`), and simplified multi-page capture with safe session isolation.
@@ -173,13 +176,18 @@ Current Milestone 12 status (as of 2026-12-05):
   PR #139 (`24ed44a`, CI run [47574259902](https://github.com/iankernohan/learning-platform/actions/runs/47574259902) passed) added `GET /api/v1/review-sessions/due`, concept-filtered review session launch, retrievability-aware interleaved `ReviewSelectionPolicy`, and `TargetDurationMinutes` enforcement.
 - **M12-3 auto-process capture pipeline & LLM-inferred metadata (`#133` — completed and merged in PR #140):**
   PR #140 (`d7a7326`, CI run [47587423038](https://github.com/iankernohan/learning-platform/actions/runs/47587423038) passed) added the save-first auto-process capture pipeline and LLM-inferred `Subject`, `Topic`, and `Tags` without overwriting user-supplied metadata or `OriginalContent`.
-- **Owner Decisions D1–D5 approved (2026-12-05):**
-  The human owner approved the orchestrator's recommendations for all five Milestone 12 decisions (recorded in `spec/product-specification.md` §15 and `spec/architecture.md` §3/§9/§11):
-  - **D1:** Retire A2UI from the MVP review flow and implement the conversational review experience in ordinary React/MUI components (`#134` unblocked and selected as `factory:ready`).
-  - **D2:** Keep strict verbatim source-evidence citations while allowing LLM-authored source-grounded questions, natural pedagogical feedback, and optional/skippable 1–2 turn conversational follow-ups (`#135` unblocked).
-  - **D3:** Shift to selective auto-acceptance for high-confidence, unflagged, source-grounded concepts (dropping the verbatim-definition substring rule) and relationships, with a compact topic-grouped review inbox for flagged items (`#136` unblocked).
-  - **D4:** Pair Tier 1 in-app due indicators with a Tier 2 opt-in Daily Email Digest via an idempotent external scheduled trigger (`#137` unblocked; transactional email provider credentials remain subject to standard operational provisioning).
-  - **D5:** Adopt [Impeccable](https://impeccable.style/) dev-time only alongside `PRODUCT.md` and `DESIGN.md` (`#138` unblocked).
+- **Owner Decisions D1–D5 recorded (PR #141):**
+  PR #141 (`a1200c0`, CI run [47588186182](https://github.com/iankernohan/learning-platform/actions/runs/47588186182) passed) recorded the owner's 2026-12-05 decisions D1–D5 in `spec/product-specification.md` §15 and `spec/architecture.md` §3/§9/§11.
+- **M12-4 conversational React/MUI review UI & A2UI retirement (`#134` — completed and merged in PR #142):**
+  PR #142 (`94f6125`, CI run [47589674146](https://github.com/iankernohan/learning-platform/actions/runs/47589674146) passed) replaced the A2UI review layer with a native React/MUI conversational review experience (Decision D1).
+- **M12-5 source-grounded pedagogical generation, natural feedback & optional follow-ups (`#135` — completed and merged in PR #143):**
+  PR #143 (`51cb724`, CI run [47598801304](https://github.com/iankernohan/learning-platform/actions/runs/47598801304) passed) added source-grounded LLM-authored retrieval generation, natural pedagogical feedback, and optional/skippable 1–2 turn follow-ups with migration `20261206005517_AddReviewSessionItemFollowUpTurns` (Decision D2).
+- **M12-6 selective auto-acceptance & compact review inbox (`#136` — completed and merged in PR #144):**
+  PR #144 (`a6344e5`, CI run [47600500854](https://github.com/iankernohan/learning-platform/actions/runs/47600500854) passed) implemented selective auto-acceptance for high-confidence, unflagged, source-grounded concepts (dropping the verbatim-definition substring rule) and relationships alongside a compact topic-grouped review inbox for flagged items (Decision D3).
+- **M12-7 opt-in daily email digest review reminders (`#137` — completed and merged in PR #145):**
+  PR #145 (`b1752c6`, CI run [47602014809](https://github.com/iankernohan/learning-platform/actions/runs/47602014809) passed) added opt-in Daily Email Digest settings, the disabled-by-default idempotent `POST /api/v1/internal/reminders/dispatch` endpoint, and migration `20261206025913_AddReviewReminders` adding reminder columns to `review_preferences` and the `review_reminder_dispatches` table (Decision D4).
+- **M12-8 design system docs & Impeccable dev-time workflow (`#138` — completed and merged in PR #146):**
+  PR #146 (`80a8110`, CI run [47602681865](https://github.com/iankernohan/learning-platform/actions/runs/47602681865) passed; `Deploy Pages` run [47602701087](https://github.com/iankernohan/learning-platform/actions/runs/47602701087) succeeded) added `PRODUCT.md`, `DESIGN.md`, and the dev-time-only Impeccable workflow (Decision D5).
 
 The owner manages costs, budgets, billing, and spending limits; these are not
 agent prerequisites. Neither historical benchmark screens, the benchmark waiver,
@@ -192,20 +200,10 @@ explicit owner approval. See `spec/deployment-and-operations.md`,
 `spec/luna-haiku-comparison-v1-results-2026-11-28.md`, and
 `spec/provider-benchmark-holdout-v1.md`.
 
-The progress dashboard, full-lifecycle integration coverage, and A2UI
-presentation are implemented and verified in merged PRs #55, #56, and #59 (with
-A2UI retirement approved on 2026-12-05 via Decision D1, pending `#134`).
-GitHub milestones 1–10 are closed after verifying their implementation and
-documentation deliverables and passing CI (Milestone 10 completed `#110` in
-PR #115, `#111` in PR #116, and `#67` in PR #117; `#66` and `#112` were closed
-as `not planned` per the owner's 2026-11-28 waiver). All four Milestone 11
-issues (`#118`–`#121`) are closed with merged, CI-verified PRs (`#123`, `#124`,
-`#126`, `#127`) alongside PRs `#125` and `#128` (GitHub Milestone 11 itself
-remains open pending owner closure, and closed issue `#118` still carries a
-stale `factory:ready` label). GitHub Milestone 12 (`Learning Experience &
-Workspace Overhaul`) is open with **3 closed issues** (`#131` in PR #130,
-`#132` in PR #139, `#133` in PR #140) and **5 unblocked open issues**
-(`#134`–`#138`); `#134` is the active open `factory:ready` task.
+All GitHub milestones 1–12 are closed after verifying their implementation and
+documentation deliverables and passing CI, with `0` open issues, `0` open PRs,
+and stale `factory:ready` labels removed from closed issues (`#118`, `#132`,
+`#134`).
 
 ## Delivery sequence
 
@@ -223,32 +221,29 @@ capabilities or planned work outside those milestones.
 | 7. FSRS Scheduling & Review Selection | FSRS adapter, persisted state, deterministic owner-scoped selection, and per-user workload/desired-retention preferences merged (#29, #32, #49/#51). | Implemented; GitHub milestone closed |
 | 8. Review Sessions & Answer Evaluation | Session selection/resumption, fake-backed evaluation, confirmed ratings, review history, and review UI merged (#31, #36). Gated answer-evaluation adapter merged in #45; live use remains Stage 2 owner-gated. | Implemented; GitHub milestone closed |
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
-| 9. A2UI v1.0 Presentation | Constrained, versioned review presentation with allowlisted components/actions and ordinary React fallback merged in #59. Owner approved retiring A2UI from the MVP on 2026-12-05 (Decision D1; removal tracked in `#134`). | Implemented; scheduled for retirement in `#134` |
+| 9. A2UI v1.0 Presentation | Constrained, versioned review presentation merged in #59 and retired from the MVP review workflow in `#134` / PR #142 per Owner Decision D1 (2026-12-05). | Retired in `#134` (PR #142) |
 | 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), controlled activation readiness checklist (#67 / PR #117, `spec/provider-activation-readiness.md`), and owner `2026-11-29` OpenAI sign-offs (`O1`–`O3`, `O4` baseline bounds policy, `O6` residual-risk acceptance; PR #125) completed and verified. Owner waived further live Luna release-gate benchmarking on 2026-11-28 (#66 and #112 closed as `not planned`). Remaining: Render credential provisioning (`O4` secret entry) and explicit Stage 2 activation. | Deliverables verified; GitHub milestone closed; Stage 2 activation pending |
-| 11. Deployment & Operations Hardening | `#118` (PR #123: API prod config, `ProblemDetails`, `ForwardedHeaders`/HSTS, production `SigningKey` guardrail, `/health/ready`, sanitized logging), `#119` (PR #124: OpenAPI, fail-closed CORS, optional `VITE_API_BASE_URL`), `#120` (PR #126: non-root API `Dockerfile`, CI idempotent migration check, Supabase RLS guidance), `#121` (PR #127: `spec/deployment-and-operations.md`), and PR #128 (configurable Vite base path and manual GitHub Pages deploy workflow) all merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30. Remaining: Stage 2 OpenAI activation on Render and Milestone 11 closure. | Deliverables merged and Stage 1 verified live; GitHub milestone pending closure; Stage 2 AI activation remains owner-gated |
-| 12. Learning Experience & Workspace Overhaul | `#131` (M12-1, PR #130), `#132` (M12-2, PR #139), and `#133` (M12-3, PR #140) merged and CI-verified (`d7a7326`). Owner approved Decisions **D1–D5** on 2026-12-05, unblocking `#134`–`#138` (`#134` is `factory:ready`). | In progress; `#131`–`#133` merged, `#134`–`#138` unblocked (`#134` `factory:ready`) |
+| 11. Deployment & Operations Hardening | `#118`–`#121` (PRs #123, #124, #126, #127) and PRs #125, #128 merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30. Remaining: apply M12 migrations + RLS for `review_reminder_dispatches` and owner-gated Stage 2 OpenAI activation on Render. | Deliverables merged and Stage 1 verified live; GitHub milestone closed; Stage 2 AI activation remains owner-gated |
+| 12. Learning Experience & Workspace Overhaul | All 8 issues `#131`–`#138` merged and CI-verified across PRs #130 and #139–#146 (`80a8110`), with GitHub Pages deployed on `80a8110` (`47602701087`). Remaining operational steps: apply M12 EF Core migrations + Supabase RLS for `review_reminder_dispatches`, and run live end-to-end verification once Stage 2 AI is active. | Implemented and merged; GitHub milestone closed; production DB migration & live smoke test pending |
 
 ## Next work and dependencies
 
-Active engineering work is sequenced under **Milestone 12** (all five decisions **D1–D5** approved on 2026-12-05), in parallel with owner-gated Stage 2 operational activation and Milestone 11 housekeeping:
+All planned MVP and Milestone 12 engineering issues are complete. Remaining work is **operational verification and owner-gated activation** before planning any new engineering milestone:
 
-1. **Milestone 12 — Unblocked engineering queue (`#134`–`#138`):**
-   - **`#134` (`factory:ready`, P1, M12-4 — D1 approved):** Conversational chat-style review experience in native React/MUI and retirement of A2UI.
-   - **`#135` (P1, M12-5 — D2 approved):** Source-grounded pedagogical questions, natural feedback, and optional 1–2 turn follow-ups.
-   - **`#136` (P2, M12-6 — D3 approved):** Selective auto-acceptance policy and compact topic-grouped review inbox.
-   - **`#137` (P2, M12-7 — D4 approved):** Proactive review reminders via opt-in Daily Email Digest and idempotent scheduled trigger (provider secret provisioning remains operationally gated).
-   - **`#138` (P3, M12-8 — D5 approved):** Design system documentation (`PRODUCT.md` / `DESIGN.md`) and Impeccable dev-time workflow.
+1. **Production Database Migrations & Supabase RLS (Required before using M12 backend on Render):**
+   - Apply the two additive M12 EF Core migrations (`20261206005517_AddReviewSessionItemFollowUpTurns` and `20261206025913_AddReviewReminders`) to Supabase PostgreSQL after confirming a backup (`spec/deployment-and-operations.md` §4.1).
+   - Enable default-deny RLS and revoke `anon`/`authenticated` privileges on the new `public.review_reminder_dispatches` table (`spec/deployment-and-operations.md` §4.2).
 2. **Stage 2 — Controlled OpenAI Activation on Render (`spec/deployment-and-operations.md` `D5`, `spec/provider-activation-readiness.md` `O4`):**
-   - Provision OpenAI environment variables (`<Workflow>__OpenAI__ApiKey`, `Enabled=true`, `DataTransmissionApproved=true`, `ProviderControlsVerified=true`, and the owner-confirmed baseline bounds) in **Render** secret environment variables (not Supabase) for `KnowledgeProcessing`, `RetrievalItemGeneration`, and `ReviewEvaluation` (individually or together).
+   - Provision OpenAI environment variables (`<Workflow>__OpenAI__ApiKey`, `Enabled=true`, `DataTransmissionApproved=true`, `ProviderControlsVerified=true`, and the owner-confirmed baseline bounds) in **Render** secret environment variables (not Supabase) for `KnowledgeProcessing`, `RetrievalItemGeneration`, and `ReviewEvaluation`.
    - Confirm Render startup logs show `Enabled=True, Provider=OpenAI, Model=gpt-6-luna` for each enabled workflow.
-3. **Live End-to-End MVP Smoke Test & Frontend Redeploy (owner-gated):**
-   - Re-run the manual `Deploy Pages` workflow when publishing Milestone 12 frontend updates to GitHub Pages.
-   - Grant AI provider consent in the UI (`ProviderConsentModal` / Settings, avoiding HTTP `428`) and exercise the full path in `spec/product-specification.md` §13.
-   - Monitor for Residual Risk **R1** (`422`/`502` strict-validator rejections on live `gpt-6-luna`); open focused follow-up issues only if live usage reveals concrete defects or prompt/model tuning needs.
-4. **Decision Record & Milestone Housekeeping (owner-gated):**
-   - Update formal decision records in `spec/deployment-and-operations.md` (§7 `D1`–`D5`) and `spec/provider-activation-readiness.md` (§6 `O4`–`O5`) once Stage 1/Stage 2 sign-offs are recorded, close GitHub Milestone 11, and remove the stale `factory:ready` label from closed `#118`.
+   - *(Optional)* Provision `ReviewReminders__*` SMTP/dispatch secrets on Render and configure an external daily/hourly trigger when ready to enable Daily Email Digest reminders (`#137`).
+3. **Live End-to-End MVP Smoke Test (owner-gated):**
+   - Grant AI provider consent in the UI (`ProviderConsentModal` / Settings, avoiding HTTP `428`) and exercise the full path in `spec/product-specification.md` §13 (capture → auto-process + selective auto-accept / review inbox → retrieval generation → conversational review with optional follow-up → FSRS rating update → progress dashboard).
+   - Monitor for Residual Risk **R1** (`422`/`502` strict-validator rejections or prompt/UX friction on live `gpt-6-luna`); open focused follow-up issues only if live usage reveals concrete defects or tuning needs.
+4. **Formal Decision Record Updates (owner-gated):**
+   - Update decision tables in `spec/deployment-and-operations.md` (§7 `D1`–`D5`) and `spec/provider-activation-readiness.md` (§6 `O4`–`O5`) once Stage 1/Stage 2 sign-offs are recorded.
 
-The Orchestrator should re-evaluate the backlog as Milestone 12 tasks merge or Stage 2 live verification surfaces new priorities; do not mark a blocked item ready.
+The Orchestrator should re-evaluate the backlog once live Stage 2 verification completes and surfaces concrete follow-up priorities.
 
 ## Technical and safety boundaries
 
@@ -264,10 +259,9 @@ The Orchestrator should re-evaluate the backlog as Milestone 12 tasks merge or S
 - CI runs backend restore, format, build, and tests with disposable PostgreSQL,
   plus frontend lint, tests, and build. Use fakes and deterministic fixtures;
   ordinary tests must not require paid inference or production credentials.
-- A2UI v1.0 retirement was approved by the owner on 2026-12-05 (Decision D1);
-  until `#134` merges, the existing allowlisted catalog and React fallback
-  remain intact, and afterward the review workflow uses ordinary typed
-  React/MUI components.
+- A2UI v1.0 was retired from the MVP review flow in `#134` (PR #142) per Owner
+  Decision D1 (2026-12-05); the review workflow uses ordinary typed React/MUI
+  components.
 - Provider, hosting, data handling, and recurring cost decisions require
   explicit owner approval where specified by the architecture and `AGENTS.md`.
   Never treat a planning issue or fake provider as that approval.
