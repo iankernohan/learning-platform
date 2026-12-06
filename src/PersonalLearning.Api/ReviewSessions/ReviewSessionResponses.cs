@@ -1,4 +1,3 @@
-using System.Text.Json;
 using PersonalLearning.Application.ReviewSessions;
 
 namespace PersonalLearning.Api.ReviewSessions;
@@ -8,8 +7,7 @@ public sealed record ReviewSessionResponse(
     DateTimeOffset StartedAt,
     DateTimeOffset? CompletedAt,
     ReviewSessionCurrentItemResponse? CurrentItem,
-    ReviewSessionProgressResponse Progress,
-    IReadOnlyList<JsonElement> A2ui);
+    ReviewSessionProgressResponse Progress);
 
 public sealed record ReviewSessionCurrentItemResponse(
     Guid SessionItemId,

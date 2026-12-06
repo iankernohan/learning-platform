@@ -295,39 +295,12 @@ public static class ReviewSessionEndpoints
             current is null ? null : current.Order + 1,
             orderedItems.Count(item => item.CompletedAt is not null),
             orderedItems.Length);
-        var response = new ReviewSessionResponse(
+        return new ReviewSessionResponse(
             session.Id,
             session.StartedAt,
             session.CompletedAt,
             currentItem,
-            progress,
-            []);
-        var evaluation = currentItem?.Evaluation;
-        var presentation = new A2uiReviewPresentation(
-            session.Id,
-            currentItem?.Prompt,
-            currentItem?.ExerciseType,
-            progress.CurrentItemNumber,
-            progress.CompletedItems,
-            progress.TotalItems,
-            currentItem?.Answer,
-            currentItem?.FollowUpAnswer,
-            evaluation?.FollowUpQuestion,
-            evaluation?.Feedback,
-            evaluation?.EvidenceUsed ?? [],
-            evaluation?.Omissions.Select(finding => finding.Description).ToArray() ?? [],
-            evaluation?.Misconceptions
-                .Select(finding => new A2uiReviewMisconception(finding.Description, finding.LearnerAnswerQuote))
-                .ToArray() ?? [],
-            evaluation?.SuggestedRating.ToString(),
-            evaluation?.Correctness.ToString(),
-            evaluation?.Completeness?.ToString(),
-            evaluation?.ConceptualUnderstanding?.ToString(),
-            evaluation?.Relevance?.ToString());
-        return response with
-        {
-            A2ui = [A2uiReviewPresentationBuilder.Build(presentation)]
-        };
+            progress);
     }
 
     private static AnswerEvaluationResponse ToResponse(AnswerEvaluationResult evaluation)

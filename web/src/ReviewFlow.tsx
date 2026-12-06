@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   Alert,
   Box,
   Button,
+  Chip,
+  Collapse,
   FormControl,
   FormControlLabel,
+  LinearProgress,
+  Paper,
   Radio,
   RadioGroup,
   Stack,
   TextField,
   Typography,
 } from '@mui/material'
-import { A2uiReview } from './A2uiReview'
-import { validateA2uiReview } from './a2uiReviewProtocol'
-import type { A2uiReviewSurface } from './a2uiReviewProtocol'
 import {
   confirmReviewRating,
   getReviewHistory,
@@ -28,7 +29,18 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
 }
 
-const ratings: ReviewRating[] = ['Again', 'Hard', 'Good', 'Easy']
+interface RatingOption {
+  value: ReviewRating
+  shortcut: string
+  description: string
+}
+
+const ratingOptions: RatingOption[] = [
+  { value: 'Again', shortcut: '1', description: 'Failed recall' },
+  { value: 'Hard', shortcut: '2', description: 'Recalled with significant difficulty' },
+  { value: 'Good', shortcut: '3', description: 'Recalled with reasonable effort' },
+  { value: 'Easy', shortcut: '4', description: 'Recalled effortlessly' },
+]
 
 export function ReviewFlow({
   token,
@@ -43,11 +55,11 @@ export function ReviewFlow({
 }) {
   const [initialToken] = useState(token)
   const [session, setSession] = useState<ReviewSession | null>(null)
-  const [a2uiSurface, setA2uiSurface] = useState<A2uiReviewSurface | null>(null)
-  const [a2uiRevision, setA2uiRevision] = useState(0)
   const [answer, setAnswer] = useState('')
   const [rating, setRating] = useState<ReviewRating | ''>('')
+  const [evidenceOpen, setEvidenceOpen] = useState(false)
   const [history, setHistory] = useState<ReviewHistoryItem[]>([])
+  const [historyLoaded, setHistoryLoaded] = useState(false)
   const [loading, setLoading] = useState(autoStart)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -64,9 +76,12 @@ export function ReviewFlow({
   const readyToConfirm = Boolean(evaluation && !awaitingFollowUp)
 
   const applySession = useCallback((next: ReviewSession | null) => {
-    setSession(next)
-    setA2uiSurface(next ? validateA2uiReview(next.a2ui) : null)
-    setA2uiRevision((revision) => revision + 1)
+    setSession((prev) => {
+      if (prev?.currentItem?.sessionItemId !== next?.currentItem?.sessionItemId) {
+        setEvidenceOpen(false)
+      }
+      return next
+    })
     const item = next?.currentItem
     const needsFollowUp = Boolean(item?.evaluation?.followUpQuestion && !item.followUpAnswer)
     setAnswer(needsFollowUp ? item?.followUpAnswer ?? '' : item?.answer ?? '')
@@ -104,6 +119,30 @@ export function ReviewFlow({
     return () => { active = false }
   }, [autoStart, applySession, conceptId, initialToken])
 
+  useEffect(() => {
+    if (!readyToConfirm || busy) return
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target) {
+        const tag = target.tagName
+        const isRadio = tag === 'INPUT' && (target as HTMLInputElement).type === 'radio'
+        if ((tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && !isRadio) || target.isContentEditable)) {
+          return
+        }
+      }
+      const matched = ratingOptions.find((option) => option.shortcut === event.key)
+      if (matched) {
+        event.preventDefault()
+        setRating(matched.value)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [readyToConfirm, busy])
+
   async function sendAnswer(submittedAnswer: string) {
     if (!session || !current || !submittedAnswer.trim()) {
       setError('Enter an answer before submitting.')
@@ -131,6 +170,15 @@ export function ReviewFlow({
     await sendAnswer(answer)
   }
 
+  function handleComposerKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault()
+      if (!busy && answer.trim()) {
+        void sendAnswer(answer)
+      }
+    }
+  }
+
   async function confirmRating(selectedRating = rating) {
     if (!session || !current || !selectedRating) return
     setBusy(true)
@@ -148,121 +196,355 @@ export function ReviewFlow({
     setHistoryError('')
     try {
       setHistory((await getReviewHistory(token)).items)
+      setHistoryLoaded(true)
     } catch (reason) {
       setHistoryError(message(reason))
     }
   }
 
+  const progressPercent = session && session.progress.totalItems > 0
+    ? Math.round((session.progress.completedItems / session.progress.totalItems) * 100)
+    : 0
+
   return (
-    <Stack spacing={2.5}>
-      <Box>
-        <Typography component="h2" variant="h5">Daily review</Typography>
+    <Stack spacing={2.5} sx={{ maxWidth: 760 }}>
+      <Stack spacing={1}>
+        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+          <Typography component="h2" variant="h5">Daily review</Typography>
+          {session && (
+            <Typography role="status" variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+              {session.progress.completedItems} of {session.progress.totalItems} items complete
+            </Typography>
+          )}
+        </Stack>
+        {session && session.progress.totalItems > 0 && (
+          <LinearProgress
+            variant="determinate"
+            value={progressPercent}
+            aria-label="Session progress"
+            sx={{ height: 6, borderRadius: 3, bgcolor: 'divider' }}
+          />
+        )}
         <ProviderTransmissionNotice workflow="evaluation" />
-      </Box>
+      </Stack>
+
       {error && <Alert severity="error">{error}</Alert>}
-      {!session && <Box>
-        <Button variant="contained" onClick={() => void loadSession()} disabled={loading}>
-          {loading ? 'Loading review…' : 'Start or resume review'}
-        </Button>
-      </Box>}
-      {session && a2uiSurface && <A2uiReview
-        key={a2uiRevision}
-        surface={a2uiSurface}
-        disabled={busy}
-        onSubmitAnswer={(submittedAnswer) => void sendAnswer(submittedAnswer)}
-        onConfirmRating={(selectedRating) => void confirmRating(selectedRating)}
-      />}
-      {session && !a2uiSurface && <Box>
-        <Typography role="status">
-          {session.progress.completedItems} of {session.progress.totalItems} items complete
-        </Typography>
-        {!current && <Typography sx={{ mt: 2 }}>Review session complete. No due items remain.</Typography>}
-        {current && <Stack spacing={2} sx={{ mt: 2 }}>
-          <Typography variant="subtitle2">
-            Question {session.progress.currentItemNumber} · {current.exerciseType}
-          </Typography>
-          <Typography component="h3" variant="h6">{current.prompt}</Typography>
-          {evaluation && current.answer && (
-            <Typography sx={{ whiteSpace: 'pre-wrap' }}>Your answer: {current.answer}</Typography>
-          )}
-          {evaluation && current.followUpAnswer && (
-            <Typography sx={{ whiteSpace: 'pre-wrap' }}>Your follow-up: {current.followUpAnswer}</Typography>
-          )}
-          {!readyToConfirm && <Box component="form" onSubmit={(event: FormEvent) => void submitAnswer(event)}>
-            <Stack spacing={2}>
-              {awaitingFollowUp && <Typography>{evaluation?.followUpQuestion}</Typography>}
-              <TextField
-                label={awaitingFollowUp ? 'Follow-up answer' : 'Your answer'}
-                multiline
-                minRows={3}
-                disabled={busy}
-                value={answer}
-                onChange={(event) => setAnswer(event.target.value)}
-              />
-              <Box>
-                <Button type="submit" variant="contained" disabled={busy || !answer.trim()}>
-                  {busy ? 'Evaluating…' : awaitingFollowUp ? 'Submit follow-up' : 'Submit answer'}
-                </Button>
-              </Box>
-            </Stack>
-          </Box>}
-          {evaluation && <Stack spacing={1}>
-            <Alert severity="info">{evaluation.feedback}</Alert>
-            {evaluation.completeness && evaluation.conceptualUnderstanding && evaluation.relevance && (
-              <Typography variant="body2">
-                Correctness: {evaluation.correctness} · Completeness: {evaluation.completeness}
-                {' · '}Conceptual understanding: {evaluation.conceptualUnderstanding}
-                {' · '}Relevance: {evaluation.relevance}
+
+      {!session && (
+        <Paper variant="outlined" sx={{ p: 3, borderRadius: 3 }}>
+          <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+            <Typography variant="body1">
+              Practice due concepts through active recall, grounded feedback, and spaced repetition.
+            </Typography>
+            <Button variant="contained" onClick={() => void loadSession()} disabled={loading}>
+              {loading ? 'Loading review…' : 'Start or resume review'}
+            </Button>
+          </Stack>
+        </Paper>
+      )}
+
+      {session && !current && (
+        <Paper variant="outlined" sx={{ p: 3, borderRadius: 3 }}>
+          <Stack spacing={1}>
+            <Typography component="h3" variant="h6">Session complete</Typography>
+            <Typography variant="body1" color="text.secondary">
+              Review session complete. No due items remain.
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Completed {session.progress.completedItems} {session.progress.completedItems === 1 ? 'item' : 'items'} in this session.
+            </Typography>
+          </Stack>
+        </Paper>
+      )}
+
+      {session && current && (
+        <Stack spacing={2}>
+          {/* Tutor question bubble */}
+          <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+            <Stack spacing={1}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  Question {session.progress.currentItemNumber} · {current.exerciseType}
+                </Typography>
+                {current.isNew && <Chip size="small" label="New" variant="outlined" />}
+              </Stack>
+              <Typography component="h3" variant="h6" sx={{ lineHeight: 1.45 }}>
+                {current.prompt}
               </Typography>
-            )}
-            {evaluation.omissions.map((finding, index) => (
-              <Typography key={`omission-${index}`}>Omission: {finding.description}</Typography>
-            ))}
-            {evaluation.misconceptions.map((finding, index) => (
-              <Typography key={`misconception-${index}`}>Misconception: {finding.description}</Typography>
-            ))}
-            <Typography variant="body2">
-              Grounded in: {evaluation.evidenceUsed.join(' · ')}
-            </Typography>
-          </Stack>}
-          {readyToConfirm && evaluation && <Stack spacing={1}>
-            <Typography>
-              Suggested recall rating (advisory): <strong>{evaluation.suggestedRating}</strong>
-            </Typography>
-            <FormControl>
-              <Typography component="legend">Confirm or change your recall rating</Typography>
-              <RadioGroup
-                row
-                aria-label="Final rating"
-                value={rating}
-                onChange={(event) => setRating(event.target.value as ReviewRating)}
+            </Stack>
+          </Paper>
+
+          {/* Learner initial answer bubble */}
+          {evaluation && current.answer && (
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 2,
+                  borderRadius: 3,
+                  maxWidth: '88%',
+                  bgcolor: '#F1F5F9',
+                  borderColor: 'divider',
+                }}
               >
-                {ratings.map((option) => (
-                  <FormControlLabel key={option} value={option} control={<Radio />} label={option} />
-                ))}
-              </RadioGroup>
-            </FormControl>
-            <Box>
-              <Button variant="contained" disabled={busy || !rating} onClick={() => void confirmRating()}>
-                {busy ? 'Saving review…' : 'Confirm rating'}
-              </Button>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                  Your answer
+                </Typography>
+                <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
+                  {current.answer}
+                </Typography>
+              </Paper>
             </Box>
-          </Stack>}
-        </Stack>}
-      </Box>}
+          )}
+
+          {/* Tutor grounded evaluation bubble */}
+          {evaluation && (
+            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+              <Stack spacing={1.5}>
+                <Alert severity="info" sx={{ '& .MuiAlert-message': { width: '100%' } }}>
+                  {evaluation.feedback}
+                </Alert>
+
+                {evaluation.completeness && evaluation.conceptualUnderstanding && evaluation.relevance && (
+                  <Typography variant="body2" color="text.secondary">
+                    Correctness: {evaluation.correctness} · Completeness: {evaluation.completeness}
+                    {' · '}Conceptual understanding: {evaluation.conceptualUnderstanding}
+                    {' · '}Relevance: {evaluation.relevance}
+                  </Typography>
+                )}
+
+                {evaluation.omissions.length > 0 && (
+                  <Stack spacing={0.5}>
+                    {evaluation.omissions.map((finding, index) => (
+                      <Typography key={`omission-${index}`} variant="body2">
+                        Omission: {finding.description}
+                      </Typography>
+                    ))}
+                  </Stack>
+                )}
+
+                {evaluation.misconceptions.length > 0 && (
+                  <Stack spacing={0.5}>
+                    {evaluation.misconceptions.map((finding, index) => (
+                      <Box key={`misconception-${index}`}>
+                        {finding.learnerAnswerQuote && (
+                          <Typography variant="body2" color="text.secondary">
+                            You wrote: “{finding.learnerAnswerQuote}”.
+                          </Typography>
+                        )}
+                        <Typography variant="body2">
+                          Approved-material correction: {finding.description}
+                        </Typography>
+                      </Box>
+                    ))}
+                  </Stack>
+                )}
+
+                {evaluation.evidenceUsed.length > 0 && (
+                  <Box>
+                    <Button
+                      size="small"
+                      variant="text"
+                      aria-expanded={evidenceOpen}
+                      onClick={() => setEvidenceOpen((open) => !open)}
+                      sx={{ px: 0.5 }}
+                    >
+                      {evidenceOpen
+                        ? 'Hide source evidence'
+                        : `Source evidence (${evaluation.evidenceUsed.length})`}
+                    </Button>
+                    <Collapse in={evidenceOpen}>
+                      <Stack
+                        spacing={0.75}
+                        sx={{
+                          mt: 1,
+                          p: 1.5,
+                          borderRadius: 2,
+                          bgcolor: '#F8FAFC',
+                          border: '1px solid',
+                          borderColor: 'divider',
+                        }}
+                      >
+                        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                          Grounded in approved source excerpts
+                        </Typography>
+                        {evaluation.evidenceUsed.map((excerpt, index) => (
+                          <Typography key={`evidence-${index}`} variant="body2" color="text.secondary">
+                            “{excerpt}”
+                          </Typography>
+                        ))}
+                      </Stack>
+                    </Collapse>
+                  </Box>
+                )}
+              </Stack>
+            </Paper>
+          )}
+
+          {/* Optional conversational follow-up turn */}
+          {evaluation?.followUpQuestion && (
+            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                Follow-up question
+              </Typography>
+              <Typography variant="body1">{evaluation.followUpQuestion}</Typography>
+            </Paper>
+          )}
+
+          {evaluation && current.followUpAnswer && (
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 2,
+                  borderRadius: 3,
+                  maxWidth: '88%',
+                  bgcolor: '#F1F5F9',
+                  borderColor: 'divider',
+                }}
+              >
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                  Your follow-up
+                </Typography>
+                <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
+                  {current.followUpAnswer}
+                </Typography>
+              </Paper>
+            </Box>
+          )}
+
+          {/* Answer / follow-up composer */}
+          {!readyToConfirm && (
+            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+              <Box component="form" onSubmit={(event: FormEvent) => void submitAnswer(event)}>
+                <Stack spacing={1.5}>
+                  <TextField
+                    label={awaitingFollowUp ? 'Follow-up answer' : 'Your answer'}
+                    multiline
+                    minRows={3}
+                    fullWidth
+                    disabled={busy}
+                    value={answer}
+                    onChange={(event) => setAnswer(event.target.value)}
+                    onKeyDown={handleComposerKeyDown}
+                  />
+                  <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      Press Ctrl+Enter or Cmd+Enter to submit
+                    </Typography>
+                    <Button type="submit" variant="contained" disabled={busy || !answer.trim()}>
+                      {busy ? 'Evaluating…' : awaitingFollowUp ? 'Submit follow-up' : 'Submit answer'}
+                    </Button>
+                  </Stack>
+                </Stack>
+              </Box>
+            </Paper>
+          )}
+
+          {/* FSRS recall rating confirmation */}
+          {readyToConfirm && evaluation && (
+            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+              <Stack spacing={2}>
+                <Typography variant="body2">
+                  Suggested recall rating (advisory): <strong>{evaluation.suggestedRating}</strong>
+                </Typography>
+                <FormControl component="fieldset">
+                  <Typography component="legend" variant="subtitle2" sx={{ mb: 1 }}>
+                    Confirm or change your recall rating (keys 1–4)
+                  </Typography>
+                  <RadioGroup
+                    aria-label="Final rating"
+                    value={rating}
+                    onChange={(event) => setRating(event.target.value as ReviewRating)}
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                      gap: 1,
+                    }}
+                  >
+                    {ratingOptions.map((option) => {
+                      const selected = rating === option.value
+                      return (
+                        <Paper
+                          key={option.value}
+                          variant="outlined"
+                          onClick={() => {
+                            if (!busy) setRating(option.value)
+                          }}
+                          sx={{
+                            p: 1.25,
+                            borderRadius: 2,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 0.25,
+                            cursor: busy ? 'default' : 'pointer',
+                            borderColor: selected ? 'primary.main' : 'divider',
+                            bgcolor: selected ? 'rgba(30, 58, 95, 0.04)' : 'background.paper',
+                          }}
+                        >
+                          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                            <FormControlLabel
+                              value={option.value}
+                              disabled={busy}
+                              control={<Radio size="small" sx={{ p: 0.25, mr: 0.75 }} />}
+                              label={option.value}
+                              sx={{
+                                m: 0,
+                                '& .MuiFormControlLabel-label': {
+                                  fontWeight: 600,
+                                  fontSize: '0.875rem',
+                                },
+                              }}
+                            />
+                            <Chip
+                              size="small"
+                              label={option.shortcut}
+                              variant="outlined"
+                              sx={{ height: 20, fontSize: '0.7rem' }}
+                            />
+                          </Stack>
+                          <Typography variant="caption" color="text.secondary" sx={{ pl: 3.25 }}>
+                            {option.description}
+                          </Typography>
+                        </Paper>
+                      )
+                    })}
+                  </RadioGroup>
+                </FormControl>
+                <Box>
+                  <Button variant="contained" disabled={busy || !rating} onClick={() => void confirmRating()}>
+                    {busy ? 'Saving review…' : 'Confirm rating'}
+                  </Button>
+                </Box>
+              </Stack>
+            </Paper>
+          )}
+        </Stack>
+      )}
+
       <Box>
-        <Button onClick={() => void showHistory()}>Show review history</Button>
-        {historyError && <Alert severity="error">{historyError}</Alert>}
-        {history.length > 0 && <Stack component="ul" spacing={1}>
-          {history.map((item) => (
-            <Box component="li" key={item.id}>
-              <Typography>{item.prompt} — {item.confirmedRating}</Typography>
-              <Typography variant="body2">{item.evaluation.feedback}</Typography>
-            </Box>
-          ))}
-        </Stack>}
-        {history.length === 0 && !historyError && session && (
-          <Typography>No completed reviews yet.</Typography>
+        <Button size="small" onClick={() => void showHistory()}>
+          Show review history
+        </Button>
+        {historyError && <Alert severity="error" sx={{ mt: 1 }}>{historyError}</Alert>}
+        {history.length > 0 && (
+          <Stack component="ul" spacing={1} sx={{ mt: 1.5, pl: 2 }}>
+            {history.map((item) => (
+              <Box component="li" key={item.id}>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {item.prompt} — {item.confirmedRating}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {item.evaluation.feedback}
+                </Typography>
+              </Box>
+            ))}
+          </Stack>
+        )}
+        {historyLoaded && history.length === 0 && !historyError && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            No completed reviews yet.
+          </Typography>
         )}
       </Box>
     </Stack>
