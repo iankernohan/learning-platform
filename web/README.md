@@ -46,3 +46,26 @@ you can process the source, correct knowledge, accept or reject it, or request
 clarification. Concept application evidence must be an exact excerpt from the
 original source. The UI displays the API's 503 response when processing is
 unavailable; it does not send source text to an AI provider directly.
+
+## Design system and Impeccable dev-time checks
+
+Workspace UX principles and visual tokens are documented at the repository root
+in [PRODUCT.md](../PRODUCT.md) and [DESIGN.md](../DESIGN.md) (aligned with
+[src/theme.ts](src/theme.ts)).
+
+[Impeccable](https://impeccable.style/) is used strictly as a dev-time design
+guardrail with zero runtime bundle dependencies and no LLM API keys required.
+From the repository root, run the deterministic detector against the frontend
+source or built output:
+
+```sh
+npx impeccable detect web/src
+npx impeccable detect web/dist/index.html
+```
+
+To run full rendered-page checks (such as contrast and text-size rules) against
+a local Vite dev server:
+
+```sh
+npx impeccable detect http://localhost:5173
+```
