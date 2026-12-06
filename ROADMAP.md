@@ -7,25 +7,27 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-12-06, `main` (commit `80a8110`, CI run
-[47602681865](https://github.com/iankernohan/learning-platform/actions/runs/47602681865)
+As of 2026-12-06, `main` (commit `7616355`, CI run
+[47688866875](https://github.com/iankernohan/learning-platform/actions/runs/47688866875)
 passed `backend`, `frontend`, and `container`; most recent `Deploy Pages` run
-[47602701087](https://github.com/iankernohan/learning-platform/actions/runs/47602701087)
-succeeded on `80a8110`) contains the .NET modular monolith, React frontend,
-PostgreSQL migrations, API container build, deployment/operations runbooks,
-design system documentation (`PRODUCT.md`, `DESIGN.md`), and CI.
-Authentication, source capture (including auto-process capture and LLM-inferred
-metadata), selective auto-acceptance with a compact topic-grouped review inbox,
-source-grounded retrieval generation, retrieval-item editing/activation,
-conversational native React/MUI review sessions (with A2UI retired, due-topics
-summary, concept-filtered launch, retrievability-aware interleaved selection,
-natural pedagogical feedback, and optional 1–2 turn follow-ups), review and
-opt-in daily email digest settings, and a read-only progress dashboard are
-available in the browser. The backend preserves sources, validates extracted
-knowledge and generated items, persists FSRS state and review history, selects
-or resumes owner-scoped daily sessions, applies per-user workload and
-desired-retention preferences, and supports an idempotent, disabled-by-default
-daily email reminder dispatch endpoint.
+[47690422908](https://github.com/iankernohan/learning-platform/actions/runs/47690422908)
+succeeded on `7616355`) contains the .NET modular monolith, installable React
+PWA frontend, PostgreSQL migrations, API container build, deployment/operations
+runbooks, design system documentation (`PRODUCT.md`, `DESIGN.md`), scheduled
+reminder dispatch workflow, and CI. Authentication, source capture (including
+auto-process capture and LLM-inferred metadata), selective auto-acceptance with
+a compact topic-grouped review inbox, source-grounded retrieval generation,
+retrieval-item editing/activation, conversational native React/MUI review
+sessions (with A2UI retired, due-topics summary, concept-filtered launch,
+retrievability-aware interleaved selection, natural pedagogical feedback, and
+optional 1–2 turn follow-ups), review preferences, opt-in daily email digest
+and Web Push (VAPID) notification settings with device management, and a
+read-only progress dashboard are available in the browser. The backend
+preserves sources, validates extracted knowledge and generated items, persists
+FSRS state and review history, selects or resumes owner-scoped daily sessions,
+applies per-user workload and desired-retention preferences, manages
+owner-scoped push subscriptions, and supports an idempotent,
+disabled-by-default multi-channel (`email` / `push`) reminder dispatch endpoint.
 
 PRs #42–#45 added the knowledge and retrieval browser flows and gated OpenAI
 adapters for extraction, generation, and answer evaluation; PR #47 added
@@ -201,10 +203,20 @@ explicit owner approval. See `spec/deployment-and-operations.md`,
 `spec/provider-benchmark-holdout-v1.md`.
 
 All GitHub milestones 1–12 are closed after verifying their implementation and
-documentation deliverables and passing CI. On 2026-12-06, the owner approved
-**Option 1 — PWA + iOS Web Push Review Reminders** (Owner Decision D6), and
-**Milestone 13** (`#148`–`#152`) was planned with `#148` (`M13-1`) selected as
-`factory:ready`.
+documentation deliverables and passing CI. On 2026-12-06, all five issues in
+**Milestone 13 — PWA & iOS Web Push Review Reminders** (`#148`–`#152`) were
+implemented and merged across PRs `#154`–`#158` (`7616355`, CI run
+[47688866875](https://github.com/iankernohan/learning-platform/actions/runs/47688866875)
+passed; `Deploy Pages` run
+[47690422908](https://github.com/iankernohan/learning-platform/actions/runs/47690422908)
+succeeded; GitHub Milestone 13 has `0` open / `5` closed issues and is ready
+for owner closure).
+
+Following the owner's 2026-12-06 UI/UX revamp request (crisper modern sleek
+design, intuitive navigation with no out-of-place elements, mobile-first
+layout, Light/Dark mode toggle in Settings, and moving "Your sources" to its
+own dedicated page), **Milestone 14 — Mobile-First UI/UX Revamp & Dark Mode**
+(`#159`–`#162`) was planned with `#159` (`M14-1`) selected as `factory:ready`.
 
 ## Delivery sequence
 
@@ -224,19 +236,19 @@ capabilities or planned work outside those milestones.
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation merged in #59 and retired from the MVP review workflow in `#134` / PR #142 per Owner Decision D1 (2026-12-05). | Retired in `#134` (PR #142) |
 | 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), controlled activation readiness checklist (#67 / PR #117, `spec/provider-activation-readiness.md`), and owner `2026-11-29` OpenAI sign-offs (`O1`–`O3`, `O4` baseline bounds policy, `O6` residual-risk acceptance; PR #125) completed and verified. Owner waived further live Luna release-gate benchmarking on 2026-11-28 (#66 and #112 closed as `not planned`). Remaining: Render credential provisioning (`O4` secret entry) and explicit Stage 2 activation. | Deliverables verified; GitHub milestone closed; Stage 2 activation pending |
-| 11. Deployment & Operations Hardening | `#118`–`#121` (PRs #123, #124, #126, #127) and PRs #125, #128 merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30. Remaining: apply M12 migrations + RLS for `review_reminder_dispatches` and owner-gated Stage 2 OpenAI activation on Render. | Deliverables merged and Stage 1 verified live; GitHub milestone closed; Stage 2 AI activation remains owner-gated |
+| 11. Deployment & Operations Hardening | `#118`–`#121` (PRs #123, #124, #126, #127) and PRs #125, #128 merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30. Remaining: apply M12/M13 migrations + RLS and owner-gated Stage 2 OpenAI activation on Render. | Deliverables merged and Stage 1 verified live; GitHub milestone closed; Stage 2 AI activation remains owner-gated |
 | 12. Learning Experience & Workspace Overhaul | All 8 issues `#131`–`#138` merged and CI-verified across PRs #130 and #139–#146 (`80a8110`), with GitHub Pages deployed on `80a8110` (`47602701087`). Remaining operational steps: apply M12 EF Core migrations + Supabase RLS for `review_reminder_dispatches`, and run live end-to-end verification once Stage 2 AI is active. | Implemented and merged; GitHub milestone closed; production DB migration & live smoke test pending |
-| 13. PWA & iOS Web Push Review Reminders | Planned per Owner Decision D6 (2026-12-06): `#148` (M13-1 backend push subscription persistence/config/API, `factory:ready`), `#150` (M13-2 Web Push delivery & multi-channel dispatch), `#149` (M13-3 installable PWA shell, iOS safe-area layout & push Service Worker), `#151` (M13-4 frontend opt-in, device management & iOS install guidance), and `#152` (M13-5 GitHub Actions scheduled reminder dispatch workflow, operations runbook, Supabase RLS & iPhone verification checklist). | Planned (`#148` ready) |
+| 13. PWA & iOS Web Push Review Reminders | All 5 issues `#148`–`#152` merged and CI-verified across PRs `#154`–`#158` (`7616355`, CI `47688866875`, Deploy Pages `47690422908`). Remaining operational steps: apply M13 EF Core migration + Supabase RLS for `push_subscriptions`, provision VAPID & GitHub Actions secrets, and run the live iPhone smoke-test checklist. | Implemented and merged; ready to close GitHub milestone; operational setup pending |
+| 14. Mobile-First UI/UX Revamp & Dark Mode | Planned per owner 2026-12-06 UI/UX direction: `#159` (M14-1 design system overhaul, Light/Dark theme engine & Settings Appearance toggle, `factory:ready`), `#160` (M14-2 mobile-first app shell, bottom navigation & dedicated Sources page), `#161` (M14-3 Review, Knowledge & Retrieval mobile UX polish), and `#162` (M14-4 Progress Dashboard & Settings layout redesign + final verification). | Planned (`#159` ready) |
 
 ## Next work and dependencies
 
-### Engineering backlog — Milestone 13 (PWA & iOS Web Push Review Reminders)
+### Engineering backlog — Milestone 14 (Mobile-First UI/UX Revamp & Dark Mode)
 
-1. **`#148` — M13-1 (`factory:ready`, P1):** Backend push subscription persistence (`push_subscriptions`), `PushRemindersEnabled` preference, fail-closed `WebPush__*` config, and owner-scoped `/api/v1/push-subscriptions` endpoints.
-2. **`#150` — M13-2 (P1, depends on `#148`):** VAPID Web Push sender, privacy-safe payload formatting, multi-channel (`email` / `push`) idempotent dispatch integration, and automatic `404`/`410` subscription pruning.
-3. **`#149` — M13-3 (P1, independent frontend slice):** Base-path-aware Web App Manifest, icons, iOS standalone meta tags & safe-area insets, minimal push/`notificationclick` Service Worker, and `?tab=review` deep-linking.
-4. **`#151` — M13-4 (P1, depends on `#148`, `#149`):** Settings UI for push reminder opt-in, device subscribe/unsubscribe/removal, and iOS "Share → Add to Home Screen" guidance.
-5. **`#152` — M13-5 (P2, depends on `#148`–`#151`):** Owner-approved GitHub Actions scheduled reminder dispatch workflow (`.github/workflows/dispatch-review-reminders.yml`, cold-start-safe, skip-when-unconfigured), operations runbook (`spec/deployment-and-operations.md`), VAPID & GitHub secret provisioning, `public.push_subscriptions` Supabase RLS SQL, and live iPhone smoke-test checklist.
+1. **`#159` — M14-1 (`factory:ready`, P1):** Design system overhaul (`DESIGN.md`, `PRODUCT.md`), Light/Dark MUI theme engine (`localStorage` + dynamic `<meta name="theme-color">`), Settings Appearance toggle, and hardcoded light-color cleanup.
+2. **`#160` — M14-2 (P1, depends on `#159`):** Mobile-first app shell (compact top bar + safe-area fixed bottom nav on mobile, clean desktop header), moving "Your sources" off the main Capture screen onto its own dedicated `Sources` page, relocating `Sign out` to Settings Account, and `AuthForm` polish.
+3. **`#161` — M14-3 (P2, depends on `#159`, `#160`):** Polish `ReviewFlow` (remove nested bordered cards, thumb-friendly mobile FSRS rating grid), `KnowledgeReview` (clean back-to-Sources header, sleek inbox/sections), `RetrievalItems` (structured cards without raw bullets), and consistent `ProviderTransmissionNotice` styling.
+4. **`#162` — M14-4 (P2, depends on `#159`, `#160`):** Redesign `ProgressDashboard` (responsive KPI cards, weekly accuracy progress bars, missed-concepts badges) and `Settings` sections (`Appearance`, `Review session`, `Reminders`, `External AI & Privacy`, `Account`), plus final 375px/desktop Light & Dark verification.
 
 ### Operational verification and owner-gated activation (parallel / independent)
 
