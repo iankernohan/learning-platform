@@ -106,7 +106,7 @@ function ItemState({
   )
 }
 
-function ConceptCard({
+function ConceptEditor({
   concept,
   graph,
   draft,
@@ -128,16 +128,17 @@ function ConceptCard({
   onReview: (action: KnowledgeReviewAction) => void
 }) {
   return (
-    <Stack component="article" spacing={1.5} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
-      <Typography component="h4" variant="h6">{concept.name}</Typography>
-      <ItemState status={concept.reviewStatus} confidence={concept.confidence} flags={concept.reviewFlags} />
+    <Stack spacing={1.5} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
       <Typography variant="subtitle2">Source evidence</Typography>
-      <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{concept.evidence}</Typography>
-      <TextField label="Concept name" value={draft.name} disabled={busy} onChange={(event) => onDraftChange({ ...draft, name: event.target.value })} />
-      <TextField label="Definition" multiline minRows={2} value={draft.definition} disabled={busy} onChange={(event) => onDraftChange({ ...draft, definition: event.target.value })} />
-      <TextField label="Explanation (optional)" multiline minRows={2} value={draft.explanation} disabled={busy} onChange={(event) => onDraftChange({ ...draft, explanation: event.target.value })} />
+      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        {concept.evidence}
+      </Typography>
+      <TextField label="Concept name" size="small" value={draft.name} disabled={busy} onChange={(event) => onDraftChange({ ...draft, name: event.target.value })} />
+      <TextField label="Definition" size="small" multiline minRows={2} value={draft.definition} disabled={busy} onChange={(event) => onDraftChange({ ...draft, definition: event.target.value })} />
+      <TextField label="Explanation (optional)" size="small" multiline minRows={2} value={draft.explanation} disabled={busy} onChange={(event) => onDraftChange({ ...draft, explanation: event.target.value })} />
       <TextField
         label="Application evidence (optional exact source excerpt)"
+        size="small"
         multiline
         minRows={2}
         value={draft.applicationEvidence}
@@ -145,26 +146,110 @@ function ConceptCard({
         onChange={(event) => onDraftChange({ ...draft, applicationEvidence: event.target.value })}
       />
       {concept.applicationEvidence && (
-        <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           Current application evidence: {concept.applicationEvidence}
         </Typography>
       )}
-      <Box><Button disabled={busy} onClick={onCorrect}>Save concept correction</Button></Box>
-      <TextField label="Clarification note" value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
+      <Box>
+        <Button size="small" variant="outlined" disabled={busy} onClick={onCorrect}>
+          Save concept correction
+        </Button>
+      </Box>
+      <TextField label="Clarification note" size="small" value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        <Button disabled={busy} onClick={() => onReview('accept')}>Accept concept</Button>
-        <Button disabled={busy} onClick={() => onReview('reject')}>Reject concept</Button>
-        <Button disabled={busy || !note.trim()} onClick={() => onReview('clarify')}>Request concept clarification</Button>
+        <Button size="small" disabled={busy || !note.trim()} onClick={() => onReview('clarify')}>
+          Request concept clarification
+        </Button>
       </Stack>
       <ReviewHistory events={historyFor(graph.reviewHistory, concept.id, null)} />
     </Stack>
   )
 }
 
-function RelationshipCard({
+function ConceptRow({
+  concept,
+  graph,
+  draft,
+  note,
+  expanded,
+  busy,
+  onToggleExpand,
+  onDraftChange,
+  onNoteChange,
+  onCorrect,
+  onReview,
+}: {
+  concept: KnowledgeConcept
+  graph: KnowledgeGraph
+  draft: ConceptDraft
+  note: string
+  expanded: boolean
+  busy: boolean
+  onToggleExpand: () => void
+  onDraftChange: (draft: ConceptDraft) => void
+  onNoteChange: (note: string) => void
+  onCorrect: () => void
+  onReview: (action: KnowledgeReviewAction) => void
+}) {
+  const isNeedsReview = concept.reviewStatus === 'NeedsReview' || concept.reviewStatus === 'ClarificationRequested'
+
+  return (
+    <Stack component="article" spacing={1} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <Typography component="h4" variant="subtitle1" sx={{ fontWeight: 600 }}>
+            {concept.name}
+          </Typography>
+          <ItemState status={concept.reviewStatus} confidence={concept.confidence} flags={concept.reviewFlags} />
+        </Stack>
+        <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+          {concept.reviewStatus !== 'Accepted' && (
+            <Button size="small" variant={isNeedsReview ? 'contained' : 'text'} disabled={busy} onClick={() => onReview('accept')}>
+              Accept
+            </Button>
+          )}
+          <Button size="small" variant="text" disabled={busy} onClick={onToggleExpand}>
+            {expanded ? 'Hide details' : isNeedsReview ? 'Edit' : 'Inspect / edit'}
+          </Button>
+          {concept.reviewStatus !== 'Rejected' && (
+            <Button size="small" color="error" variant="text" disabled={busy} onClick={() => onReview('reject')}>
+              Reject
+            </Button>
+          )}
+        </Stack>
+      </Stack>
+      {isNeedsReview && (
+        <>
+          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {concept.definition}
+          </Typography>
+          {!expanded && (
+            <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              Evidence: {concept.evidence}
+            </Typography>
+          )}
+        </>
+      )}
+      {expanded && (
+        <ConceptEditor
+          concept={concept}
+          graph={graph}
+          draft={draft}
+          note={note}
+          busy={busy}
+          onDraftChange={onDraftChange}
+          onNoteChange={onNoteChange}
+          onCorrect={onCorrect}
+          onReview={onReview}
+        />
+      )}
+    </Stack>
+  )
+}
+
+function RelationshipEditor({
   relationship,
   graph,
-  labels,
   relationshipType,
   note,
   busy,
@@ -175,7 +260,6 @@ function RelationshipCard({
 }: {
   relationship: KnowledgeRelationship
   graph: KnowledgeGraph
-  labels: Map<string, string>
   relationshipType: string
   note: string
   busy: boolean
@@ -185,16 +269,15 @@ function RelationshipCard({
   onReview: (action: KnowledgeReviewAction) => void
 }) {
   return (
-    <Stack component="article" spacing={1.5} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
-      <Typography component="h4" variant="h6">
-        {labels.get(relationship.fromConceptId) ?? 'Unknown concept'} — {relationship.type} → {labels.get(relationship.toConceptId) ?? 'Unknown concept'}
-      </Typography>
-      <ItemState status={relationship.reviewStatus} confidence={relationship.confidence} flags={relationship.reviewFlags} />
+    <Stack spacing={1.5} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
       <Typography variant="subtitle2">Source evidence</Typography>
-      <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{relationship.evidence}</Typography>
+      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        {relationship.evidence}
+      </Typography>
       <TextField
         label="Relationship type"
         select
+        size="small"
         value={relationshipType}
         disabled={busy}
         onChange={(event) => onTypeChange(event.target.value)}
@@ -203,14 +286,95 @@ function RelationshipCard({
           <MenuItem key={type} value={type}>{type}</MenuItem>
         ))}
       </TextField>
-      <Box><Button disabled={busy} onClick={onCorrect}>Save relationship correction</Button></Box>
-      <TextField label="Clarification note" value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
+      <Box>
+        <Button size="small" variant="outlined" disabled={busy} onClick={onCorrect}>
+          Save relationship correction
+        </Button>
+      </Box>
+      <TextField label="Clarification note" size="small" value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        <Button disabled={busy} onClick={() => onReview('accept')}>Accept relationship</Button>
-        <Button disabled={busy} onClick={() => onReview('reject')}>Reject relationship</Button>
-        <Button disabled={busy || !note.trim()} onClick={() => onReview('clarify')}>Request relationship clarification</Button>
+        <Button size="small" disabled={busy || !note.trim()} onClick={() => onReview('clarify')}>
+          Request relationship clarification
+        </Button>
       </Stack>
       <ReviewHistory events={historyFor(graph.reviewHistory, null, relationship.id)} />
+    </Stack>
+  )
+}
+
+function RelationshipRow({
+  relationship,
+  graph,
+  labels,
+  relationshipType,
+  note,
+  expanded,
+  busy,
+  onToggleExpand,
+  onTypeChange,
+  onNoteChange,
+  onCorrect,
+  onReview,
+}: {
+  relationship: KnowledgeRelationship
+  graph: KnowledgeGraph
+  labels: Map<string, string>
+  relationshipType: string
+  note: string
+  expanded: boolean
+  busy: boolean
+  onToggleExpand: () => void
+  onTypeChange: (type: string) => void
+  onNoteChange: (note: string) => void
+  onCorrect: () => void
+  onReview: (action: KnowledgeReviewAction) => void
+}) {
+  const isNeedsReview = relationship.reviewStatus === 'NeedsReview' || relationship.reviewStatus === 'ClarificationRequested'
+  const title = `${labels.get(relationship.fromConceptId) ?? 'Unknown concept'} — ${relationship.type} → ${labels.get(relationship.toConceptId) ?? 'Unknown concept'}`
+
+  return (
+    <Stack component="article" spacing={1} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <Typography component="h4" variant="subtitle1" sx={{ fontWeight: 600 }}>
+            {title}
+          </Typography>
+          <ItemState status={relationship.reviewStatus} confidence={relationship.confidence} flags={relationship.reviewFlags} />
+        </Stack>
+        <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+          {relationship.reviewStatus !== 'Accepted' && (
+            <Button size="small" variant={isNeedsReview ? 'contained' : 'text'} disabled={busy} onClick={() => onReview('accept')}>
+              Accept
+            </Button>
+          )}
+          <Button size="small" variant="text" disabled={busy} onClick={onToggleExpand}>
+            {expanded ? 'Hide details' : isNeedsReview ? 'Edit' : 'Inspect / edit'}
+          </Button>
+          {relationship.reviewStatus !== 'Rejected' && (
+            <Button size="small" color="error" variant="text" disabled={busy} onClick={() => onReview('reject')}>
+              Reject
+            </Button>
+          )}
+        </Stack>
+      </Stack>
+      {isNeedsReview && !expanded && (
+        <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          Evidence: {relationship.evidence}
+        </Typography>
+      )}
+      {expanded && (
+        <RelationshipEditor
+          relationship={relationship}
+          graph={graph}
+          relationshipType={relationshipType}
+          note={note}
+          busy={busy}
+          onTypeChange={onTypeChange}
+          onNoteChange={onNoteChange}
+          onCorrect={onCorrect}
+          onReview={onReview}
+        />
+      )}
     </Stack>
   )
 }
@@ -229,6 +393,7 @@ export function KnowledgeReview({
   const [drafts, setDrafts] = useState<Record<string, ConceptDraft>>({})
   const [relationshipTypes, setRelationshipTypes] = useState<Record<string, string>>({})
   const [notes, setNotes] = useState<Record<string, string>>({})
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -315,6 +480,31 @@ export function KnowledgeReview({
     }
   }
 
+  async function acceptAllPending() {
+    if (!graph) return
+    const pendingConcepts = graph.concepts.filter((c) => c.reviewStatus === 'NeedsReview' || c.reviewStatus === 'ClarificationRequested')
+    const pendingRelationships = graph.relationships.filter((r) => r.reviewStatus === 'NeedsReview' || r.reviewStatus === 'ClarificationRequested')
+    if (pendingConcepts.length === 0 && pendingRelationships.length === 0) return
+
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      for (const concept of pendingConcepts) {
+        await reviewConcept(token, concept.id, 'accept')
+      }
+      for (const relationship of pendingRelationships) {
+        await reviewRelationship(token, relationship.id, 'accept')
+      }
+      if (await loadKnowledge()) setNotice('All pending knowledge items accepted.')
+    } catch (reason) {
+      setError(message(reason))
+      await loadKnowledge()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function process() {
     setBusy(true)
     setError('')
@@ -330,7 +520,85 @@ export function KnowledgeReview({
     }
   }
 
+  function toggleExpand(id: string) {
+    setExpandedIds((current) => ({ ...current, [id]: !current[id] }))
+  }
+
   const labels = new Map((graph?.concepts ?? []).map((concept) => [concept.id, concept.name]))
+  const topicLabel = source.topic || source.subject || 'General'
+
+  const isPending = (status: string) => status === 'NeedsReview' || status === 'ClarificationRequested'
+  const needsReviewConcepts = (graph?.concepts ?? []).filter((c) => isPending(c.reviewStatus))
+  const needsReviewRelationships = (graph?.relationships ?? []).filter((r) => isPending(r.reviewStatus))
+  const needsReviewCount = needsReviewConcepts.length + needsReviewRelationships.length
+
+  const acceptedConcepts = (graph?.concepts ?? []).filter((c) => c.reviewStatus === 'Accepted')
+  const acceptedRelationships = (graph?.relationships ?? []).filter((r) => r.reviewStatus === 'Accepted')
+  const acceptedCount = acceptedConcepts.length + acceptedRelationships.length
+
+  const rejectedConcepts = (graph?.concepts ?? []).filter((c) => c.reviewStatus === 'Rejected')
+  const rejectedRelationships = (graph?.relationships ?? []).filter((r) => r.reviewStatus === 'Rejected')
+  const rejectedCount = rejectedConcepts.length + rejectedRelationships.length
+
+  function renderConceptRow(concept: KnowledgeConcept) {
+    return (
+      <ConceptRow
+        key={concept.id}
+        concept={concept}
+        graph={graph!}
+        draft={drafts[concept.id] ?? conceptDraft(concept)}
+        note={notes[concept.id] ?? ''}
+        expanded={Boolean(expandedIds[concept.id])}
+        busy={busy}
+        onToggleExpand={() => toggleExpand(concept.id)}
+        onDraftChange={(draft) => setDrafts((current) => ({ ...current, [concept.id]: draft }))}
+        onNoteChange={(note) => setNotes((current) => ({ ...current, [concept.id]: note }))}
+        onCorrect={() => {
+          const draft = drafts[concept.id] ?? conceptDrafts([concept])[concept.id]
+          void runReview(async () => {
+            await correctConcept(token, concept.id, {
+              name: draft.name,
+              definition: draft.definition,
+              explanation: draft.explanation || null,
+              applicationEvidence: draft.applicationEvidence || null,
+            })
+          }, concept.id)
+        }}
+        onReview={(action) => void runReview(
+          () => reviewConcept(token, concept.id, action, notes[concept.id]),
+        )}
+      />
+    )
+  }
+
+  function renderRelationshipRow(relationship: KnowledgeRelationship) {
+    return (
+      <RelationshipRow
+        key={relationship.id}
+        relationship={relationship}
+        graph={graph!}
+        labels={labels}
+        relationshipType={relationshipTypes[relationship.id] ?? relationship.type}
+        note={notes[relationship.id] ?? ''}
+        expanded={Boolean(expandedIds[relationship.id])}
+        busy={busy}
+        onToggleExpand={() => toggleExpand(relationship.id)}
+        onTypeChange={(type) => setRelationshipTypes((current) => ({ ...current, [relationship.id]: type }))}
+        onNoteChange={(note) => setNotes((current) => ({ ...current, [relationship.id]: note }))}
+        onCorrect={() => void runReview(() => correctRelationship(
+          token,
+          relationship.id,
+          relationshipTypes[relationship.id] ?? relationship.type,
+        ), undefined, relationship.id)}
+        onReview={(action) => void runReview(() => reviewRelationship(
+          token,
+          relationship.id,
+          action,
+          notes[relationship.id],
+        ))}
+      />
+    )
+  }
 
   return (
     <Stack spacing={2} sx={{ mt: 2 }}>
@@ -353,66 +621,65 @@ export function KnowledgeReview({
         {graph.concepts.length === 0 && graph.relationships.length === 0 && (
           <Typography>No concepts or relationships are available for this source yet.</Typography>
         )}
-        {graph.concepts.length > 0 && <>
-          <Typography component="h3" variant="h6">Concepts</Typography>
-          {graph.concepts.map((concept) => (
-            <ConceptCard
-              key={concept.id}
-              concept={concept}
-              graph={graph}
-              draft={drafts[concept.id] ?? conceptDraft(concept)}
-              note={notes[concept.id] ?? ''}
-              busy={busy}
-              onDraftChange={(draft) => setDrafts((current) => ({ ...current, [concept.id]: draft }))}
-              onNoteChange={(note) => setNotes((current) => ({ ...current, [concept.id]: note }))}
-              onCorrect={() => {
-                const draft = drafts[concept.id] ?? conceptDrafts([concept])[concept.id]
-                void runReview(async () => {
-                  await correctConcept(token, concept.id, {
-                    name: draft.name,
-                    definition: draft.definition,
-                    explanation: draft.explanation || null,
-                    applicationEvidence: draft.applicationEvidence || null,
-                  })
-                }, concept.id)
-              }}
-              onReview={(action) => void runReview(
-                () => reviewConcept(token, concept.id, action, notes[concept.id]),
+
+        {(graph.concepts.length > 0 || graph.relationships.length > 0) && (
+          <Stack spacing={1.5} component="section" aria-label="Needs Review">
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <Typography component="h3" variant="h6">
+                Needs Review ({needsReviewCount})
+              </Typography>
+              {needsReviewCount > 0 && (
+                <Button size="small" variant="contained" disabled={busy} onClick={() => void acceptAllPending()}>
+                  Accept all
+                </Button>
               )}
-            />
-          ))}
-        </>}
-        {graph.relationships.length > 0 && <>
-          <Typography component="h3" variant="h6">Relationships</Typography>
-          {graph.relationships.map((relationship) => (
-            <RelationshipCard
-              key={relationship.id}
-              relationship={relationship}
-              graph={graph}
-              labels={labels}
-              relationshipType={relationshipTypes[relationship.id] ?? relationship.type}
-              note={notes[relationship.id] ?? ''}
-              busy={busy}
-              onTypeChange={(type) => setRelationshipTypes((current) => ({ ...current, [relationship.id]: type }))}
-              onNoteChange={(note) => setNotes((current) => ({ ...current, [relationship.id]: note }))}
-              onCorrect={() => void runReview(() => correctRelationship(
-                token,
-                relationship.id,
-                relationshipTypes[relationship.id] ?? relationship.type,
-              ), undefined, relationship.id)}
-              onReview={(action) => void runReview(() => reviewRelationship(
-                token,
-                relationship.id,
-                action,
-                notes[relationship.id],
-              ))}
-            />
-          ))}
-        </>}
+            </Stack>
+            {needsReviewCount === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                No flagged or low-confidence items need review.
+              </Typography>
+            ) : (
+              <Stack spacing={1}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  Topic: {topicLabel}
+                </Typography>
+                {needsReviewConcepts.map(renderConceptRow)}
+                {needsReviewRelationships.map(renderRelationshipRow)}
+              </Stack>
+            )}
+          </Stack>
+        )}
+
+        {acceptedCount > 0 && (
+          <Stack spacing={1} component="section" aria-label="Accepted knowledge">
+            <Typography component="h3" variant="h6">
+              Accepted ({acceptedCount})
+            </Typography>
+            <Typography variant="subtitle2" color="text.secondary">
+              Topic: {topicLabel}
+            </Typography>
+            {acceptedConcepts.map(renderConceptRow)}
+            {acceptedRelationships.map(renderRelationshipRow)}
+          </Stack>
+        )}
+
+        {rejectedCount > 0 && (
+          <Stack spacing={1} component="section" aria-label="Rejected knowledge">
+            <Typography component="h3" variant="h6">
+              Rejected ({rejectedCount})
+            </Typography>
+            <Typography variant="subtitle2" color="text.secondary">
+              Topic: {topicLabel}
+            </Typography>
+            {rejectedConcepts.map(renderConceptRow)}
+            {rejectedRelationships.map(renderRelationshipRow)}
+          </Stack>
+        )}
+
         <RetrievalItems
           token={token}
           sourceId={source.id}
-          approvedConceptCount={graph.concepts.filter((concept) => concept.reviewStatus === 'Accepted').length}
+          approvedConceptCount={acceptedConcepts.length}
         />
       </>}
     </Stack>

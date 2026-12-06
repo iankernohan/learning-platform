@@ -153,6 +153,71 @@ public sealed class CaptureAndProcessServiceTests
         Assert.Equal(0, fixture.Generator.CallCount);
     }
 
+    [Fact]
+    public async Task CaptureAndProcessAutoAcceptsSynthesizedConceptsAndGroundedRelationships()
+    {
+        var fixture = new Fixture();
+        fixture.Processor.CustomExtraction = new KnowledgeExtractionContract(
+            KnowledgeExtractionVersions.Current,
+            [
+                new ExtractedConcept(
+                    "c1",
+                    "Neural network",
+                    "A model composed of layers that learns patterns from data.",
+                    null,
+                    "Neural networks learn patterns.",
+                    0.82,
+                    []),
+                new ExtractedConcept(
+                    "c2",
+                    "Backpropagation",
+                    "An optimization algorithm that updates model weights.",
+                    null,
+                    "Backpropagation adjusts weights.",
+                    0.80,
+                    []),
+                new ExtractedConcept(
+                    "c3",
+                    "Ambiguous term",
+                    "Needs review.",
+                    null,
+                    "Backpropagation adjusts weights.",
+                    0.90,
+                    [KnowledgeReviewFlag.Ambiguous])
+            ],
+            [
+                new ExtractedRelationship(
+                    "c1",
+                    "c2",
+                    KnowledgeRelationshipType.Uses,
+                    "Backpropagation adjusts weights.",
+                    0.80,
+                    []),
+                new ExtractedRelationship(
+                    "c2",
+                    "c3",
+                    KnowledgeRelationshipType.DependsOn,
+                    "Backpropagation adjusts weights.",
+                    0.75,
+                    [])
+            ]);
+
+        var result = await fixture.CreateService().CaptureAndProcessAsync(
+            OriginalText, null, null, null, null, CancellationToken.None);
+
+        Assert.True(result.Extracted);
+        Assert.Equal(1, result.NeedsReviewCount);
+
+        var graph = await fixture.GetKnowledgeAsync(result.Source.Id);
+        Assert.Equal(2, graph.Concepts.Count(c => c.ReviewStatus == KnowledgeReviewStatus.Accepted));
+        Assert.Equal(1, graph.Concepts.Count(c => c.ReviewStatus == KnowledgeReviewStatus.NeedsReview));
+        Assert.Single(graph.Relationships, r => r.ReviewStatus == KnowledgeReviewStatus.Accepted);
+        Assert.Single(graph.Relationships, r => r.ReviewStatus == KnowledgeReviewStatus.NeedsReview);
+
+        Assert.Equal(2, graph.ReviewHistory.Count(e => e.ConceptId is not null && e.Action == KnowledgeReviewAction.AutoAccept && e.Actor == KnowledgeReviewActor.System));
+        Assert.Single(graph.ReviewHistory, e => e.RelationshipId is not null && e.Action == KnowledgeReviewAction.AutoAccept && e.Actor == KnowledgeReviewActor.System);
+    }
+
     private sealed class Fixture
     {
         private readonly InMemoryStore _store = new();
@@ -160,6 +225,9 @@ public sealed class CaptureAndProcessServiceTests
         public FakeConsentGate ConsentGate { get; } = new();
         public FakeProcessor Processor { get; } = new();
         public FakeGenerator Generator { get; } = new();
+
+        public Task<KnowledgeGraph> GetKnowledgeAsync(Guid sourceId) =>
+            ((IKnowledgeRepository)_store).GetBySourceAndUserAsync(sourceId, _currentUser.Subject, CancellationToken.None);
 
         public CaptureAndProcessService CreateService()
         {
@@ -215,6 +283,7 @@ public sealed class CaptureAndProcessServiceTests
         public bool OnlyNeedsReview { get; set; }
         public bool InvalidEvidence { get; set; }
         public bool ThrowUnavailable { get; set; }
+        public KnowledgeExtractionContract? CustomExtraction { get; set; }
 
         public Task<KnowledgeExtractionContract> ExtractAsync(
             KnowledgeExtractionRequest request,
@@ -224,6 +293,11 @@ public sealed class CaptureAndProcessServiceTests
             if (ThrowUnavailable)
             {
                 throw new KnowledgeProcessorUnavailableException();
+            }
+
+            if (CustomExtraction is not null)
+            {
+                return Task.FromResult(CustomExtraction);
             }
 
             if (InvalidEvidence)
