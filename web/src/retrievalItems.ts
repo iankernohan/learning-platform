@@ -81,6 +81,10 @@ export function listRetrievalItems(token: string, sourceId: string): Promise<Ret
   return request(token, `/api/v1/sources/${sourceId}/retrieval-items`)
 }
 
+export function getRetrievalItem(token: string, itemId: string): Promise<RetrievalItem> {
+  return request(token, `/api/v1/retrieval-items/${itemId}`)
+}
+
 export function generateRetrievalItems(token: string, sourceId: string): Promise<RetrievalItem[]> {
   return request(token, `/api/v1/sources/${sourceId}/retrieval-items`, 'POST')
 }

@@ -108,19 +108,40 @@ public sealed class KnowledgeProcessingService(
                 },
                 StringComparer.Ordinal);
             concepts = conceptsByExtractionId.Values.ToArray();
-            reviewHistory = reviewEvents.ToArray();
             relationships = extraction.Relationships
-                .Select(relationship => new KnowledgeRelationship(
-                    currentUser.Subject,
-                    source.Id,
-                    conceptsByExtractionId[relationship.FromConceptId].Id,
-                    conceptsByExtractionId[relationship.ToConceptId].Id,
-                    relationship.Type,
-                    relationship.Evidence,
-                    relationship.Confidence,
-                    relationship.ReviewFlags.ToArray(),
-                    now))
+                .Select(relationship =>
+                {
+                    var knowledgeRelationship = new KnowledgeRelationship(
+                        currentUser.Subject,
+                        source.Id,
+                        conceptsByExtractionId[relationship.FromConceptId].Id,
+                        conceptsByExtractionId[relationship.ToConceptId].Id,
+                        relationship.Type,
+                        relationship.Evidence,
+                        relationship.Confidence,
+                        relationship.ReviewFlags.ToArray(),
+                        now);
+
+                    if (autoAcceptancePolicy.IsEligible(relationship, source.OriginalContent))
+                    {
+                        knowledgeRelationship.SetReviewStatus(KnowledgeReviewStatus.Accepted, now);
+                        reviewEvents.Add(new KnowledgeReviewEvent(
+                            knowledgeRelationship.UserId,
+                            knowledgeRelationship.SourceId,
+                            null,
+                            knowledgeRelationship.Id,
+                            KnowledgeReviewAction.AutoAccept,
+                            KnowledgeReviewActor.System,
+                            KnowledgeReviewStatus.NeedsReview.ToString(),
+                            KnowledgeReviewStatus.Accepted.ToString(),
+                            null,
+                            now));
+                    }
+
+                    return knowledgeRelationship;
+                })
                 .ToArray();
+            reviewHistory = reviewEvents.ToArray();
         }
         catch (KnowledgeExtractionValidationException)
         {
@@ -179,7 +200,7 @@ public sealed class KnowledgeProcessingService(
         return new KnowledgeGraph(
             concepts.OrderBy(concept => concept.CreatedAt).ThenBy(concept => concept.Id).ToArray(),
             relationships.OrderBy(relationship => relationship.CreatedAt).ThenBy(relationship => relationship.Id).ToArray(),
-            reviewHistory);
+            reviewHistory.OrderBy(reviewEvent => reviewEvent.CreatedAt).ThenBy(reviewEvent => reviewEvent.Id).ToArray());
     }
 
     private Task FailAsync(Guid sourceId, Guid attemptId, string errorCode)

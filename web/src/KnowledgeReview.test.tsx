@@ -88,10 +88,15 @@ describe('source-linked knowledge review', () => {
     expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Process source' }))
 
-    expect(await screen.findByText('Neural network')).toBeTruthy()
-    expect(screen.getByText('A neural network learns from examples.')).toBeTruthy()
+    expect(await screen.findByText('Needs Review (2)')).toBeTruthy()
+    expect(screen.getByText('Topic: Knowledge')).toBeTruthy()
+    expect(screen.getByText('Neural network')).toBeTruthy()
+    expect(screen.getByText(/A neural network learns from examples\./)).toBeTruthy()
     expect(screen.getByText('LowConfidence')).toBeTruthy()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
     expect(screen.getByText(/^AutoAccept · System/)).toBeTruthy()
+
     expect(fetchMock).toHaveBeenNthCalledWith(1, `/api/v1/sources/${source.id}/knowledge`, {
       method: 'GET',
       cache: 'no-store',
@@ -103,6 +108,91 @@ describe('source-linked knowledge review', () => {
       headers: { Authorization: 'Bearer ' + 'test-token' },
     })
     expect(document.querySelector('script')).toBeNull()
+  })
+
+  it('keeps accepted items collapsed into summary rows until expanded to inspect provenance or edit', async () => {
+    const acceptedConcept = {
+      ...concept,
+      id: 'concept-accepted',
+      name: 'Gradient descent',
+      definition: 'An optimization algorithm.',
+      evidence: 'Gradient descent minimizes loss.',
+      confidence: 0.94,
+      reviewFlags: [],
+      reviewStatus: 'Accepted',
+    }
+    const acceptedRelationship = {
+      ...relationship,
+      id: 'relationship-accepted',
+      fromConceptId: acceptedConcept.id,
+      toConceptId: concept.id,
+      evidence: 'Gradient descent trains a neural network.',
+      confidence: 0.91,
+      reviewFlags: [],
+      reviewStatus: 'Accepted',
+    }
+    const mixedGraph: KnowledgeGraph = {
+      concepts: [concept, acceptedConcept],
+      relationships: [acceptedRelationship],
+      reviewHistory: [{
+        id: 'review-accepted',
+        conceptId: acceptedConcept.id,
+        relationshipId: null,
+        action: 'AutoAccept',
+        actor: 'System',
+        oldValue: 'NeedsReview',
+        newValue: 'Accepted',
+        note: null,
+        userId: 'owner',
+        createdAt: '2026-01-01T00:00:00Z',
+      }],
+    }
+
+    fetchMock.mockResolvedValueOnce(response(mixedGraph))
+    render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
+
+    expect(await screen.findByText('Needs Review (1)')).toBeTruthy()
+    expect(screen.getByText('Accepted (2)')).toBeTruthy()
+    expect(screen.getByText('Gradient descent')).toBeTruthy()
+    expect(screen.queryByText('Gradient descent minimizes loss.')).toBeNull()
+    expect(screen.queryByLabelText('Concept name')).toBeNull()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Inspect / edit' })[0])
+    expect(screen.getByText('Gradient descent minimizes loss.')).toBeTruthy()
+    expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Gradient descent')
+    expect(screen.getByText(/^AutoAccept · System/)).toBeTruthy()
+  })
+
+  it('supports bulk Accept all for Needs Review items', async () => {
+    const allAcceptedGraph: KnowledgeGraph = {
+      ...graph,
+      concepts: [{ ...concept, reviewStatus: 'Accepted' }],
+      relationships: [{ ...relationship, reviewStatus: 'Accepted' }],
+    }
+    fetchMock
+      .mockResolvedValueOnce(response(graph))
+      .mockResolvedValueOnce(response(null, 204))
+      .mockResolvedValueOnce(response(null, 204))
+      .mockResolvedValueOnce(response(allAcceptedGraph))
+
+    render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
+    expect(await screen.findByText('Needs Review (2)')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Accept all' }))
+
+    expect(await screen.findByText('All pending knowledge items accepted.')).toBeTruthy()
+    expect(screen.getByText('Needs Review (0)')).toBeTruthy()
+    expect(screen.getByText('Accepted (2)')).toBeTruthy()
+    expect(fetchMock).toHaveBeenNthCalledWith(2, `/api/v1/knowledge/concepts/${concept.id}/accept`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + 'test-token' },
+    })
+    expect(fetchMock).toHaveBeenNthCalledWith(3, `/api/v1/knowledge/relationships/${relationship.id}/accept`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + 'test-token' },
+    })
   })
 
   it('keeps unsaved concept text after validation failure and refreshes after correction and review', async () => {
@@ -117,6 +207,7 @@ describe('source-linked knowledge review', () => {
     fetchMock.mockResolvedValueOnce(response(graph))
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     await screen.findByText('Neural network')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
 
     fireEvent.change(screen.getByLabelText('Concept name'), { target: { value: 'Corrected name' } })
     fireEvent.change(screen.getByLabelText('Definition'), { target: { value: 'Corrected definition.' } })
@@ -147,7 +238,7 @@ describe('source-linked knowledge review', () => {
 
     fireEvent.change(screen.getByLabelText('Definition'), { target: { value: 'Unsaved text stays here.' } })
     fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(acceptedGraph))
-    fireEvent.click(screen.getByRole('button', { name: 'Accept concept' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Accept' })[0])
     expect(await screen.findByText('Accepted')).toBeTruthy()
     expect((screen.getByLabelText('Definition') as HTMLInputElement).value).toBe('Unsaved text stays here.')
   })
@@ -158,6 +249,8 @@ describe('source-linked knowledge review', () => {
     fetchMock.mockResolvedValueOnce(response(graph))
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     await screen.findByText(/Neural network — Uses/)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
 
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
     fireEvent.click(screen.getByRole('option', { name: 'DependsOn' }))
@@ -185,7 +278,7 @@ describe('source-linked knowledge review', () => {
     })
 
     fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(revisedGraph))
-    fireEvent.click(screen.getByRole('button', { name: 'Reject relationship' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reject' })[1])
     await screen.findByText('Knowledge updated.')
     expect(fetchMock).toHaveBeenNthCalledWith(6, `/api/v1/knowledge/relationships/${relationship.id}/reject`, {
       method: 'POST',
@@ -194,7 +287,7 @@ describe('source-linked knowledge review', () => {
     })
 
     fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(revisedGraph))
-    fireEvent.click(screen.getByRole('button', { name: 'Accept relationship' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Accept' })[1])
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(9))
     expect(fetchMock).toHaveBeenNthCalledWith(8, `/api/v1/knowledge/relationships/${relationship.id}/accept`, {
       method: 'POST',
@@ -216,7 +309,7 @@ describe('source-linked knowledge review', () => {
     })
 
     fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(revisedGraph))
-    fireEvent.click(screen.getByRole('button', { name: 'Reject concept' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reject' })[0])
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(13))
     expect(fetchMock).toHaveBeenNthCalledWith(12, `/api/v1/knowledge/concepts/${concept.id}/reject`, {
       method: 'POST',
@@ -228,6 +321,8 @@ describe('source-linked knowledge review', () => {
   it('shows a relationship draft selection and retains it after a failed save', async () => {
     fetchMock.mockResolvedValueOnce(response(graph))
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
+    await screen.findByText(/Neural network — Uses/)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1])
     await screen.findByRole('combobox', { name: 'Relationship type' })
 
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
@@ -260,6 +355,9 @@ describe('source-linked knowledge review', () => {
     fetchMock.mockResolvedValueOnce(response(multiGraph))
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     await screen.findByText('Backpropagation')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
 
     const conceptNames = screen.getAllByLabelText('Concept name')
     fireEvent.change(conceptNames[0], { target: { value: 'Unsubmitted neural network' } })
@@ -285,6 +383,8 @@ describe('source-linked knowledge review', () => {
     fetchMock.mockResolvedValueOnce(response(graph))
     const { rerender } = render(<KnowledgeReview token="old-token" source={source} onClose={() => undefined} />)
     await screen.findByText('Neural network')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
 
     fireEvent.change(screen.getByLabelText('Concept name'), { target: { value: 'Unsaved across refresh' } })
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
@@ -306,6 +406,7 @@ describe('source-linked knowledge review', () => {
     fetchMock.mockResolvedValueOnce(response(graph))
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     await screen.findByText('Neural network')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
     fireEvent.change(screen.getByLabelText('Concept name'), { target: { value: 'Keep my correction' } })
 
     fetchMock.mockResolvedValueOnce(response({ detail: 'Knowledge processing is not configured.' }, 503))

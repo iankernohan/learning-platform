@@ -33,7 +33,6 @@ public sealed class KnowledgeReviewEvent
         }
 
         if (!Enum.IsDefined(actor) ||
-            (action == KnowledgeReviewAction.AutoAccept && conceptId is null) ||
             (action == KnowledgeReviewAction.AutoAccept) != (actor == KnowledgeReviewActor.System))
         {
             throw new ArgumentOutOfRangeException(nameof(actor));

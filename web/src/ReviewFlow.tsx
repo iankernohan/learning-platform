@@ -23,6 +23,13 @@ import {
   submitReviewAnswer,
 } from './reviewSessions'
 import type { ReviewHistoryItem, ReviewRating, ReviewSession } from './reviewSessions'
+import {
+  deactivateRetrievalItem,
+  getRetrievalItem,
+  reactivateRetrievalItem,
+  updateRetrievalItem,
+} from './retrievalItems'
+import type { RetrievalItem } from './retrievalItems'
 import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
 
 function message(error: unknown) {
@@ -65,6 +72,18 @@ export function ReviewFlow({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [historyError, setHistoryError] = useState('')
+  const [itemEditorOpen, setItemEditorOpen] = useState(false)
+  const [editingItem, setEditingItem] = useState<RetrievalItem | null>(null)
+  const [itemDraft, setItemDraft] = useState({
+    prompt: '',
+    exerciseType: 'Recall',
+    referenceAnswer: '',
+    evaluationRubric: '',
+  })
+  const [itemLoading, setItemLoading] = useState(false)
+  const [itemBusy, setItemBusy] = useState(false)
+  const [itemError, setItemError] = useState('')
+  const [itemNotice, setItemNotice] = useState('')
   const onSessionCompleteRef = useRef(onSessionComplete)
 
   useEffect(() => {
@@ -204,6 +223,66 @@ export function ReviewFlow({
     }
   }
 
+  async function openItemEditor(retrievalItemId: string) {
+    setItemEditorOpen(true)
+    setItemLoading(true)
+    setItemError('')
+    setItemNotice('')
+    try {
+      const loaded = await getRetrievalItem(token, retrievalItemId)
+      setEditingItem(loaded)
+      setItemDraft({
+        prompt: loaded.prompt,
+        exerciseType: loaded.exerciseType,
+        referenceAnswer: loaded.referenceAnswer,
+        evaluationRubric: loaded.evaluationRubric,
+      })
+    } catch (reason) {
+      setEditingItem(null)
+      setItemError(message(reason))
+    } finally {
+      setItemLoading(false)
+    }
+  }
+
+  async function saveItemEdit() {
+    if (!editingItem) return
+    setItemBusy(true)
+    setItemError('')
+    setItemNotice('')
+    try {
+      await updateRetrievalItem(token, editingItem.id, itemDraft)
+      setEditingItem((prev) => (prev ? { ...prev, ...itemDraft } : prev))
+      setItemNotice('Retrieval item updated.')
+    } catch (reason) {
+      setItemError(message(reason))
+    } finally {
+      setItemBusy(false)
+    }
+  }
+
+  async function toggleItemActive() {
+    if (!editingItem) return
+    setItemBusy(true)
+    setItemError('')
+    setItemNotice('')
+    try {
+      if (editingItem.isActive) {
+        await deactivateRetrievalItem(token, editingItem.id)
+        setEditingItem((prev) => (prev ? { ...prev, isActive: false } : prev))
+        setItemNotice('Retrieval item deactivated.')
+      } else {
+        await reactivateRetrievalItem(token, editingItem.id)
+        setEditingItem((prev) => (prev ? { ...prev, isActive: true } : prev))
+        setItemNotice('Retrieval item reactivated.')
+      }
+    } catch (reason) {
+      setItemError(message(reason))
+    } finally {
+      setItemBusy(false)
+    }
+  }
+
   const progressPercent = session && session.progress.totalItems > 0
     ? Math.round((session.progress.completedItems / session.progress.totalItems) * 100)
     : 0
@@ -264,11 +343,21 @@ export function ReviewFlow({
           {/* Tutor question bubble */}
           <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
             <Stack spacing={1}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Typography variant="subtitle2" color="text.secondary">
-                  Question {session.progress.currentItemNumber} · {current.exerciseType}
-                </Typography>
-                {current.isNew && <Chip size="small" label="New" variant="outlined" />}
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Question {session.progress.currentItemNumber} · {current.exerciseType}
+                  </Typography>
+                  {current.isNew && <Chip size="small" label="New" variant="outlined" />}
+                </Stack>
+                <Button
+                  size="small"
+                  variant="text"
+                  disabled={busy || itemLoading}
+                  onClick={() => void openItemEditor(current.retrievalItemId)}
+                >
+                  Edit / deactivate item
+                </Button>
               </Stack>
               <Typography component="h3" variant="h6" sx={{ lineHeight: 1.45 }}>
                 {current.prompt}
@@ -574,6 +663,67 @@ export function ReviewFlow({
         </Stack>
       )}
 
+      {itemEditorOpen && (
+        <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+          <Stack spacing={1.5}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+              <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
+                Edit or deactivate retrieval item
+              </Typography>
+              <Button size="small" onClick={() => setItemEditorOpen(false)}>Close item editor</Button>
+            </Stack>
+            {itemLoading && <Typography role="status" variant="body2">Loading retrieval item…</Typography>}
+            {itemError && <Alert severity="error">{itemError}</Alert>}
+            {itemNotice && <Alert severity="success">{itemNotice}</Alert>}
+            {editingItem && !itemLoading && (
+              <>
+                <TextField
+                  label="Item prompt"
+                  size="small"
+                  multiline
+                  minRows={2}
+                  disabled={itemBusy}
+                  value={itemDraft.prompt}
+                  onChange={(event) => setItemDraft((prev) => ({ ...prev, prompt: event.target.value }))}
+                />
+                <TextField
+                  label="Reference answer"
+                  size="small"
+                  multiline
+                  minRows={2}
+                  disabled={itemBusy}
+                  value={itemDraft.referenceAnswer}
+                  onChange={(event) => setItemDraft((prev) => ({ ...prev, referenceAnswer: event.target.value }))}
+                />
+                <TextField
+                  label="Evaluation rubric"
+                  size="small"
+                  multiline
+                  minRows={2}
+                  disabled={itemBusy}
+                  value={itemDraft.evaluationRubric}
+                  onChange={(event) => setItemDraft((prev) => ({ ...prev, evaluationRubric: event.target.value }))}
+                />
+                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  <Button size="small" variant="contained" disabled={itemBusy} onClick={() => void saveItemEdit()}>
+                    Save item
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color={editingItem.isActive ? 'warning' : 'primary'}
+                    disabled={itemBusy}
+                    onClick={() => void toggleItemActive()}
+                  >
+                    {editingItem.isActive ? 'Deactivate item' : 'Reactivate item'}
+                  </Button>
+                </Stack>
+              </>
+            )}
+          </Stack>
+        </Paper>
+      )}
+
       <Box>
         <Button size="small" onClick={() => void showHistory()}>
           Show review history
@@ -583,9 +733,14 @@ export function ReviewFlow({
           <Stack component="ul" spacing={1} sx={{ mt: 1.5, pl: 2 }}>
             {history.map((item) => (
               <Box component="li" key={item.id}>
-                <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  {item.prompt} — {item.confirmedRating}
-                </Typography>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                    {item.prompt} — {item.confirmedRating}
+                  </Typography>
+                  <Button size="small" variant="text" onClick={() => void openItemEditor(item.retrievalItemId)}>
+                    Edit / deactivate
+                  </Button>
+                </Stack>
                 <Typography variant="body2" color="text.secondary">
                   {item.evaluation.feedback}
                 </Typography>

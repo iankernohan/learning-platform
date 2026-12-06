@@ -304,4 +304,69 @@ describe('review flow', () => {
     expect(await screen.findByRole('button', { name: 'Confirm rating' })).toBeTruthy()
     expect(screen.getByText('Reply 2')).toBeTruthy()
   })
+
+  it('supports post-hoc editing and deactivating a questionable retrieval item during review', async () => {
+    fetchMock
+      .mockResolvedValueOnce(response({
+        items: [{
+          id: 'review-1',
+          retrievalItemId: 'retrieval-1',
+          reviewedAt: '2026-01-01T00:00:00Z',
+          prompt: 'What does a neural network learn?',
+          exerciseType: 'Recall',
+          answer: 'Patterns.',
+          followUpAnswer: null,
+          evaluation: evaluation(),
+          confirmedRating: 'Good',
+        }],
+      }))
+      .mockResolvedValueOnce(response({
+        id: 'retrieval-1',
+        sourceId: 'source-1',
+        prompt: 'What does a neural network learn?',
+        exerciseType: 'Recall',
+        referenceAnswer: 'Patterns from training examples.',
+        evaluationRubric: 'Must mention patterns.',
+        concepts: [],
+        relationship: null,
+        isActive: true,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      }))
+      .mockResolvedValueOnce(response(null, 204))
+      .mockResolvedValueOnce(response(null, 204))
+
+    render(<ReviewFlow token="access" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show review history' }))
+    expect(await screen.findByText(/What does a neural network learn\? — Good/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit / deactivate' }))
+    expect(await screen.findByDisplayValue('Patterns from training examples.')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Reference answer'), {
+      target: { value: 'Updated reference answer.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save item' }))
+    expect(await screen.findByText('Retrieval item updated.')).toBeTruthy()
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/v1/retrieval-items/retrieval-1', {
+      method: 'PATCH',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer access', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: 'What does a neural network learn?',
+        exerciseType: 'Recall',
+        referenceAnswer: 'Updated reference answer.',
+        evaluationRubric: 'Must mention patterns.',
+      }),
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate item' }))
+    expect(await screen.findByText('Retrieval item deactivated.')).toBeTruthy()
+    expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/v1/retrieval-items/retrieval-1/deactivate', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer access' },
+    })
+  })
 })
