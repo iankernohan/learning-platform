@@ -373,11 +373,11 @@ Document endpoints with OpenAPI.
 Keep initial background processing simple.
 
 Use a scheduled job only where independent execution is required. Potential tasks:
-- **Proactive Daily Email Digest reminders (Owner Decision D4, 2026-12-05, `#137`):** An external scheduled trigger (Render Cron or GitHub Actions schedule) calls an idempotent, authenticated API endpoint once daily to send opt-in email reminders when `dueCount > 0` (surviving container sleep; never including raw learning notes or answers in email bodies).
+- **Proactive Daily Email Digest & Web Push reminders (Owner Decisions D4, 2026-12-05, `#137`; D6, 2026-12-06, `#148`–`#152`):** An external scheduled trigger (Render Cron or GitHub Actions schedule) calls an idempotent, authenticated API endpoint to send opt-in daily email digests and/or W3C Web Push (VAPID) notifications when `dueCount > 0` (surviving container sleep; independently idempotent per channel per user/day; never including raw learning notes or answers in email or push payloads).
 - Retry of queued source processing.
 - Cleanup of expired transient data.
 
-Jobs must be idempotent. Duplicate execution must not create duplicate retrieval items, sessions, or reminder emails.
+Jobs must be idempotent. Duplicate execution must not create duplicate retrieval items, sessions, reminder emails, or push notifications.
 
 The daily review list continues to be selected on demand from persisted FSRS states; do not add a scheduled LLM call merely to produce a daily list.
 

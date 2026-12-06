@@ -201,9 +201,10 @@ explicit owner approval. See `spec/deployment-and-operations.md`,
 `spec/provider-benchmark-holdout-v1.md`.
 
 All GitHub milestones 1–12 are closed after verifying their implementation and
-documentation deliverables and passing CI, with `0` open issues, `0` open PRs,
-and stale `factory:ready` labels removed from closed issues (`#118`, `#132`,
-`#134`).
+documentation deliverables and passing CI. On 2026-12-06, the owner approved
+**Option 1 — PWA + iOS Web Push Review Reminders** (Owner Decision D6), and
+**Milestone 13** (`#148`–`#152`) was planned with `#148` (`M13-1`) selected as
+`factory:ready`.
 
 ## Delivery sequence
 
@@ -225,25 +226,32 @@ capabilities or planned work outside those milestones.
 | 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), controlled activation readiness checklist (#67 / PR #117, `spec/provider-activation-readiness.md`), and owner `2026-11-29` OpenAI sign-offs (`O1`–`O3`, `O4` baseline bounds policy, `O6` residual-risk acceptance; PR #125) completed and verified. Owner waived further live Luna release-gate benchmarking on 2026-11-28 (#66 and #112 closed as `not planned`). Remaining: Render credential provisioning (`O4` secret entry) and explicit Stage 2 activation. | Deliverables verified; GitHub milestone closed; Stage 2 activation pending |
 | 11. Deployment & Operations Hardening | `#118`–`#121` (PRs #123, #124, #126, #127) and PRs #125, #128 merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30. Remaining: apply M12 migrations + RLS for `review_reminder_dispatches` and owner-gated Stage 2 OpenAI activation on Render. | Deliverables merged and Stage 1 verified live; GitHub milestone closed; Stage 2 AI activation remains owner-gated |
 | 12. Learning Experience & Workspace Overhaul | All 8 issues `#131`–`#138` merged and CI-verified across PRs #130 and #139–#146 (`80a8110`), with GitHub Pages deployed on `80a8110` (`47602701087`). Remaining operational steps: apply M12 EF Core migrations + Supabase RLS for `review_reminder_dispatches`, and run live end-to-end verification once Stage 2 AI is active. | Implemented and merged; GitHub milestone closed; production DB migration & live smoke test pending |
+| 13. PWA & iOS Web Push Review Reminders | Planned per Owner Decision D6 (2026-12-06): `#148` (M13-1 backend push subscription persistence/config/API, `factory:ready`), `#150` (M13-2 Web Push delivery & multi-channel dispatch), `#149` (M13-3 installable PWA shell, iOS safe-area layout & push Service Worker), `#151` (M13-4 frontend opt-in, device management & iOS install guidance), and `#152` (M13-5 GitHub Actions scheduled reminder dispatch workflow, operations runbook, Supabase RLS & iPhone verification checklist). | Planned (`#148` ready) |
 
 ## Next work and dependencies
 
-All planned MVP and Milestone 12 engineering issues are complete. Remaining work is **operational verification and owner-gated activation** before planning any new engineering milestone:
+### Engineering backlog — Milestone 13 (PWA & iOS Web Push Review Reminders)
 
-1. **Production Database Migrations & Supabase RLS (Required before using M12 backend on Render):**
-   - Apply the two additive M12 EF Core migrations (`20261206005517_AddReviewSessionItemFollowUpTurns` and `20261206025913_AddReviewReminders`) to Supabase PostgreSQL after confirming a backup (`spec/deployment-and-operations.md` §4.1).
-   - Enable default-deny RLS and revoke `anon`/`authenticated` privileges on the new `public.review_reminder_dispatches` table (`spec/deployment-and-operations.md` §4.2).
+1. **`#148` — M13-1 (`factory:ready`, P1):** Backend push subscription persistence (`push_subscriptions`), `PushRemindersEnabled` preference, fail-closed `WebPush__*` config, and owner-scoped `/api/v1/push-subscriptions` endpoints.
+2. **`#150` — M13-2 (P1, depends on `#148`):** VAPID Web Push sender, privacy-safe payload formatting, multi-channel (`email` / `push`) idempotent dispatch integration, and automatic `404`/`410` subscription pruning.
+3. **`#149` — M13-3 (P1, independent frontend slice):** Base-path-aware Web App Manifest, icons, iOS standalone meta tags & safe-area insets, minimal push/`notificationclick` Service Worker, and `?tab=review` deep-linking.
+4. **`#151` — M13-4 (P1, depends on `#148`, `#149`):** Settings UI for push reminder opt-in, device subscribe/unsubscribe/removal, and iOS "Share → Add to Home Screen" guidance.
+5. **`#152` — M13-5 (P2, depends on `#148`–`#151`):** Owner-approved GitHub Actions scheduled reminder dispatch workflow (`.github/workflows/dispatch-review-reminders.yml`, cold-start-safe, skip-when-unconfigured), operations runbook (`spec/deployment-and-operations.md`), VAPID & GitHub secret provisioning, `public.push_subscriptions` Supabase RLS SQL, and live iPhone smoke-test checklist.
+
+### Operational verification and owner-gated activation (parallel / independent)
+
+1. **Production Database Migrations & Supabase RLS (Required before using M12/M13 backend on Render):**
+   - Apply additive EF Core migrations (`20261206005517_AddReviewSessionItemFollowUpTurns`, `20261206025913_AddReviewReminders`, and upcoming M13 migrations) to Supabase PostgreSQL after confirming a backup (`spec/deployment-and-operations.md` §4.1).
+   - Enable default-deny RLS and revoke `anon`/`authenticated` privileges on `public.review_reminder_dispatches` (and `public.push_subscriptions` once M13-1 is applied) (`spec/deployment-and-operations.md` §4.2).
 2. **Stage 2 — Controlled OpenAI Activation on Render (`spec/deployment-and-operations.md` `D5`, `spec/provider-activation-readiness.md` `O4`):**
    - Provision OpenAI environment variables (`<Workflow>__OpenAI__ApiKey`, `Enabled=true`, `DataTransmissionApproved=true`, `ProviderControlsVerified=true`, and the owner-confirmed baseline bounds) in **Render** secret environment variables (not Supabase) for `KnowledgeProcessing`, `RetrievalItemGeneration`, and `ReviewEvaluation`.
    - Confirm Render startup logs show `Enabled=True, Provider=OpenAI, Model=gpt-6-luna` for each enabled workflow.
-   - *(Optional)* Provision `ReviewReminders__*` SMTP/dispatch secrets on Render and configure an external daily/hourly trigger when ready to enable Daily Email Digest reminders (`#137`).
+   - *(Optional)* Provision `ReviewReminders__*` / `WebPush__*` secrets on Render and configure an external hourly/daily trigger when ready to enable proactive reminders (`#137`, `#148`–`#152`).
 3. **Live End-to-End MVP Smoke Test (owner-gated):**
    - Grant AI provider consent in the UI (`ProviderConsentModal` / Settings, avoiding HTTP `428`) and exercise the full path in `spec/product-specification.md` §13 (capture → auto-process + selective auto-accept / review inbox → retrieval generation → conversational review with optional follow-up → FSRS rating update → progress dashboard).
    - Monitor for Residual Risk **R1** (`422`/`502` strict-validator rejections or prompt/UX friction on live `gpt-6-luna`); open focused follow-up issues only if live usage reveals concrete defects or tuning needs.
 4. **Formal Decision Record Updates (owner-gated):**
    - Update decision tables in `spec/deployment-and-operations.md` (§7 `D1`–`D5`) and `spec/provider-activation-readiness.md` (§6 `O4`–`O5`) once Stage 1/Stage 2 sign-offs are recorded.
-
-The Orchestrator should re-evaluate the backlog once live Stage 2 verification completes and surfaces concrete follow-up priorities.
 
 ## Technical and safety boundaries
 
