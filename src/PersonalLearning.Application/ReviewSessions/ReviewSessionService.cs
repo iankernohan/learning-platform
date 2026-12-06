@@ -28,9 +28,18 @@ public sealed class ReviewSessionService(
         CancellationToken cancellationToken)
     {
         var utcNow = now.ToUniversalTime();
-        var startOfUtcDay = new DateTimeOffset(utcNow.UtcDateTime.Date, TimeSpan.Zero);
         var preferences = await GetPreferencesAsync(cancellationToken);
         var context = await repository.GetSelectionContextAsync(currentUser.Subject, utcNow, cancellationToken);
+        return BuildDueSummary(context, preferences, utcNow, schedulingEngine);
+    }
+
+    internal static DueReviewsSummary BuildDueSummary(
+        ReviewSelectionContext context,
+        ReviewPreferencesRecord preferences,
+        DateTimeOffset utcNow,
+        ISchedulingEngine schedulingEngine)
+    {
+        var startOfUtcDay = new DateTimeOffset(utcNow.UtcDateTime.Date, TimeSpan.Zero);
 
         var activeDueCandidates = context.Candidates
             .Where(candidate => candidate.IsActive && candidate.SchedulingState.Due <= utcNow)

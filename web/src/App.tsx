@@ -414,11 +414,20 @@ function Sources({
   )
 }
 
+function initialViewFromUrl(): WorkspaceView {
+  if (typeof window === 'undefined') return 'workspace'
+  const param = new URLSearchParams(window.location.search).get('view')
+  if (param === 'review' || param === 'progress' || param === 'settings' || param === 'workspace') {
+    return param
+  }
+  return 'workspace'
+}
+
 function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(Boolean(auth))
   const [error, setError] = useState('')
-  const [view, setView] = useState<WorkspaceView>('workspace')
+  const [view, setView] = useState<WorkspaceView>(() => initialViewFromUrl())
   const [autoStartReview, setAutoStartReview] = useState(false)
   const [selectedConceptId, setSelectedConceptId] = useState<string | null>(null)
   const [consent, setConsent] = useState<ProviderConsent | null>(null)
@@ -458,8 +467,9 @@ function App() {
   useEffect(() => {
     if (!auth) return
     const { data: { subscription } } = auth.onAuthStateChange((_event, nextSession) => {
+      const previousUserId = activeUserIdRef.current
       const nextUserId = nextSession?.user.id ?? null
-      const userChanged = nextUserId !== activeUserIdRef.current
+      const userChanged = nextUserId !== previousUserId
       activeUserIdRef.current = nextUserId
       setSession(nextSession)
       setLoading(false)
@@ -470,7 +480,9 @@ function App() {
         setConsent(null)
         setConsentDismissed(false)
         setDueSummary(null)
-        setView('workspace')
+        if (previousUserId !== null) {
+          setView('workspace')
+        }
         setAutoStartReview(false)
         setSelectedConceptId(null)
       }

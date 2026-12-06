@@ -32,6 +32,8 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
 
     public DbSet<ReviewPreferencesRecord> ReviewPreferences => Set<ReviewPreferencesRecord>();
 
+    public DbSet<ReviewReminderDispatch> ReviewReminderDispatches => Set<ReviewReminderDispatch>();
+
     public DbSet<ProviderConsentRecord> ProviderConsents => Set<ProviderConsentRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -47,6 +49,7 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
         modelBuilder.ApplyConfiguration(new ReviewSessionItemConfiguration());
         modelBuilder.ApplyConfiguration(new ReviewLogConfiguration());
         modelBuilder.ApplyConfiguration(new ReviewPreferencesConfiguration());
+        modelBuilder.ApplyConfiguration(new ReviewReminderDispatchConfiguration());
         modelBuilder.ApplyConfiguration(new ProviderConsentConfiguration());
     }
 }

@@ -22,6 +22,9 @@ public sealed class ReviewPreferencesConfiguration : IEntityTypeConfiguration<Re
             table.HasCheckConstraint(
                 "CK_review_preferences_desired_retention",
                 "\"DesiredRetention\" BETWEEN 0.7 AND 0.99");
+            table.HasCheckConstraint(
+                "CK_review_preferences_reminder_hour_local",
+                "\"ReminderHourLocal\" BETWEEN 0 AND 23");
         });
         builder.HasKey(preferences => preferences.UserId);
         builder.Property(preferences => preferences.UserId).IsRequired();
@@ -29,5 +32,17 @@ public sealed class ReviewPreferencesConfiguration : IEntityTypeConfiguration<Re
         builder.Property(preferences => preferences.MaximumDueItemsPerSession).IsRequired();
         builder.Property(preferences => preferences.MaximumNewItemsPerUtcDay).IsRequired();
         builder.Property(preferences => preferences.DesiredRetention).IsRequired();
+        builder.Property(preferences => preferences.EmailRemindersEnabled)
+            .IsRequired()
+            .HasDefaultValue(false);
+        builder.Property(preferences => preferences.ReminderEmail)
+            .HasMaxLength(320);
+        builder.Property(preferences => preferences.ReminderTimeZone)
+            .IsRequired()
+            .HasMaxLength(100)
+            .HasDefaultValue(ReviewPreferencesRecord.DefaultReminderTimeZone);
+        builder.Property(preferences => preferences.ReminderHourLocal)
+            .IsRequired()
+            .HasDefaultValue(ReviewPreferencesRecord.DefaultReminderHourLocal);
     }
 }

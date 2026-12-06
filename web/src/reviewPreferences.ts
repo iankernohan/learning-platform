@@ -5,6 +5,10 @@ export interface ReviewPreferences {
   maximumDueItemsPerSession: number
   maximumNewItemsPerUtcDay: number
   desiredRetention: number
+  emailRemindersEnabled?: boolean
+  reminderEmail?: string | null
+  reminderTimeZone?: string
+  reminderHourLocal?: number
 }
 
 async function request(
