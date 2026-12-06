@@ -26,7 +26,7 @@ The MVP must support:
 9. AI-assisted answer evaluation.
 10. User-confirmed recall ratings.
 11. Basic progress and review history.
-12. A2UI support as a controlled presentation layer, introduced after core workflows are stable.
+12. ~~A2UI support as a controlled presentation layer~~ **Retired (Owner Decision D1, 2026-12-05):** The conversational review interface uses ordinary, deterministic React/MUI components driven by typed JSON API contracts rather than A2UI.
 
 ## 3. Out of scope
 
@@ -51,10 +51,10 @@ Extract:
 - Learning objectives
 - Suggested subject/topic classification
 
-Use selective approval:
-- Automatically accept straightforward, high-confidence extractions when validation passes.
+Use selective approval (**Owner Decision D3, 2026-12-05**):
+- Automatically accept high-confidence, unflagged, source-grounded concepts (without requiring the synthesized definition to be a verbatim substring of the source excerpt) and high-confidence, unflagged, source-grounded relationships when validation passes.
 - Flag ambiguity, contradictions, unsupported claims, or insufficient source material.
-- Require clarification/correction for low-confidence or consequential uncertainty.
+- Surface only flagged or low-confidence items for user review in a compact, topic-grouped review inbox while keeping edit, reject, and provenance controls available on all concepts and relationships.
 
 Confidence is a signal, not proof. The user can edit, accept, reject, or clarify extracted knowledge. Persist corrections and provenance.
 
@@ -129,6 +129,8 @@ FSRS grades:
 
 Ask a follow-up when it helps clarify partial understanding, expose a misconception, connect concepts, or explore an application.
 
+**Owner Decision D2 (2026-12-05):** Preserve strict verbatim source-evidence citations for grounding, while allowing the LLM to author genuine source-grounded retrieval questions (`Recall`, `Explanation`, `Application`, `Connection`), concise natural-language pedagogical feedback, and purposeful, optional/skippable conversational follow-up questions (bounded to 1–2 turns per item) instead of rigid deterministic string templates.
+
 Do not prolong every question unnecessarily. A conversational follow-up does not automatically create another scheduled retrieval item. New retrieval items must be explicitly generated and persisted.
 
 ## 11. Progress
@@ -178,3 +180,13 @@ The MVP is successful when the user can complete this full path:
 - Keep AI advisory where deterministic logic or user judgment is better.
 - Avoid overwhelming the user with review debt.
 - Build the smallest useful product first.
+
+## 15. Owner decisions record (2026-12-05 — Milestone 12)
+
+On **2026-12-05**, the human owner approved the following five product and engineering decisions (accepting the orchestrator's recommendations):
+
+- **D1 — Retire A2UI from the MVP review flow:** Replace the deterministic A2UI layer in the review workflow with ordinary, deterministic React/MUI components for the conversational review experience (`#134`).
+- **D2 — Grounded pedagogical generation, feedback, and optional multi-turn follow-ups:** Retain strict verbatim source-evidence citations and fail-closed schema validation while allowing the LLM to author source-grounded retrieval questions, natural pedagogical feedback, and optional/skippable 1–2 turn follow-ups (`#135`).
+- **D3 — Selective auto-acceptance & compact review inbox:** Auto-accept high-confidence, unflagged, source-grounded concepts (without requiring verbatim `Definition` inside `Evidence`) and relationships by default; surface only flagged/low-confidence items in a compact topic-grouped review inbox while keeping edit/reject controls accessible everywhere (`#136`).
+- **D4 — Proactive review reminders (Tier 1 in-app + Tier 2 Daily Email Digest):** Pair in-app due indicators and tab badges (Tier 1) with an opt-in Daily Email Digest triggered by an idempotent external schedule (Tier 2) rather than Web Push first (`#137`). Payloads must include only due counts, topic titles (or generic reminder), and a direct link into review—never raw notes or answers. Specific transactional email provider provisioning remains subject to standard operational setup.
+- **D5 — Adopt Impeccable (dev-time only):** Author `PRODUCT.md` and `DESIGN.md` and use [Impeccable](https://impeccable.style/) as a dev-time frontend design guardrail with zero runtime dependency (`#138`).

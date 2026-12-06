@@ -20,7 +20,7 @@ Primary goals:
 3. Separate AI interpretation from deterministic application logic.
 4. Schedule individual retrieval items with FSRS.
 5. Keep provider and infrastructure choices replaceable.
-6. Support safe server-driven UI through A2UI without executing arbitrary generated code.
+6. ~~Support safe server-driven UI through A2UI~~ **Updated (Owner Decision D1, 2026-12-05):** Deliver the conversational review interface through ordinary, deterministic React/MUI components driven by typed JSON API contracts (retiring A2UI from the MVP).
 7. Avoid premature distributed-system complexity.
 
 ## 2. High-level architecture
@@ -34,7 +34,6 @@ flowchart TD
     API --> AI[AI Provider Adapter]
     AI --> LLM[Cloud LLM API]
     API --> FSRS[FSRS Scheduling Adapter]
-    API --> A2UI[A2UI Message Builder and Validator]
     JOB[Scheduled Worker / Cron] --> API
     API --> DB
 ```
@@ -48,8 +47,9 @@ The MVP is a modular monolith. The API owns domain logic, authorization, orchest
 - React
 - Vite
 - TypeScript
-- MUI as the initial component implementation
-- A2UI v1.0 protocol integration, introduced after the core user flows work
+- MUI as the component implementation
+- ~~A2UI v1.0 protocol integration~~ **Retired (Owner Decision D1, 2026-12-05):** Conversational review UI is implemented with ordinary React/MUI components driven by typed JSON DTOs.
+- **Dev-time design guardrail (Owner Decision D5, 2026-12-05):** `PRODUCT.md` / `DESIGN.md` and [Impeccable](https://impeccable.style/) deterministic checks (dev-time only; zero runtime dependency).
 
 Keep the frontend small. It should provide authentication, source capture, knowledge approval, review sessions, and basic progress.
 
@@ -334,38 +334,16 @@ Do not silently reschedule unfinished items. Persist session progress so the use
 
 Avoid a rigid promise that every due item must fit into one session. The system should communicate remaining backlog honestly.
 
-## 9. A2UI architecture
+## 9. A2UI architecture — Retired (Owner Decision D1, 2026-12-05)
 
-Target A2UI v1.0.
+**Status:** **Retired from MVP** (pending removal in `#134`).
 
-A2UI is an optional presentation layer for agent-driven interactions. It must not own domain logic or authorization.
-
-The backend emits protocol-compliant declarative UI messages. The frontend renders only components from a versioned, allowlisted catalog.
-
-Initial catalog candidates:
-- Text
-- Card
-- Row / Column
-- List
-- Divider
-- Button
-- Text input
-- Choice picker
-- Checkbox
-- Progress indicator
-- Question/answer presentation
-- Rating selector
-
-Map catalog components to MUI where practical.
-
-Security requirements:
-- Validate messages against protocol and catalog schemas.
-- Reject unsupported components, properties, and actions.
-- Actions must map to explicitly authorized application operations.
-- Never execute arbitrary generated HTML, JavaScript, CSS, or code.
-- Provide ordinary React fallback UI if A2UI rendering fails.
-
-Implement A2UI after core capture and review workflows are functional. Do not block the MVP on advanced dynamic UI.
+### Decision record (per §15)
+- **Context / problem:** A2UI v1.0 was implemented in Milestone 9 (`PR #59`) to explore declarative server-driven UI for the review flow. Inspection showed that the LLM never generates A2UI: `A2uiReviewPresentationBuilder` (457 LOC) deterministically serializes the exact same `ReviewSessionResponse` DTO into 6 flat MUI primitives (`Card`, `Column`, `Text`, `TextField`, `ChoicePicker`, `Button`) with 2 hardcoded actions, while `ReviewFlow.tsx` still maintains a duplicate React fallback (~750+ LOC total across backend and frontend). This added maintenance friction and degraded conversational UI quality without delivering dynamic agent-composed interfaces.
+- **Options considered:** (1) Keep A2UI across the review flow; (2) Hybrid A2UI + React; (3) Retire A2UI from the MVP and build the conversational review interface in ordinary, typed React/MUI components.
+- **Recommendation & owner decision (2026-12-05):** **Option 3 — Retire A2UI from the MVP.** Re-evaluate only if a future post-MVP workflow genuinely requires LLM-selected dynamic interactive widgets.
+- **Cost / complexity / security impact:** Reduces code complexity (~750+ LOC removed), eliminates dual-UI maintenance and protocol serialization overhead, and preserves security boundaries because typed React components never execute arbitrary generated HTML/JS/CSS.
+- **Approval:** **Approved by human owner on 2026-12-05 (Decision D1).**
 
 ## 10. API conventions
 
@@ -395,13 +373,13 @@ Document endpoints with OpenAPI.
 Keep initial background processing simple.
 
 Use a scheduled job only where independent execution is required. Potential tasks:
-- Daily review/session preparation.
+- **Proactive Daily Email Digest reminders (Owner Decision D4, 2026-12-05, `#137`):** An external scheduled trigger (Render Cron or GitHub Actions schedule) calls an idempotent, authenticated API endpoint once daily to send opt-in email reminders when `dueCount > 0` (surviving container sleep; never including raw learning notes or answers in email bodies).
 - Retry of queued source processing.
 - Cleanup of expired transient data.
 
-Jobs must be idempotent. Duplicate execution must not create duplicate retrieval items or sessions.
+Jobs must be idempotent. Duplicate execution must not create duplicate retrieval items, sessions, or reminder emails.
 
-The daily review list can generally be selected on demand from persisted FSRS states; do not add a scheduled LLM call merely to produce a daily list unless implementation demonstrates a real need.
+The daily review list continues to be selected on demand from persisted FSRS states; do not add a scheduled LLM call merely to produce a daily list.
 
 ## 12. Security
 
