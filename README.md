@@ -43,6 +43,7 @@ and for Antigravity in `.agents/agents/` (with `.agents/skills.json` exposing
 - `src/PersonalLearning.Infrastructure`: external and persistence adapters.
 - `tests/`: backend unit and integration test projects.
 - `web/`: React frontend; see [web/README.md](web/README.md).
+- `PRODUCT.md` & `DESIGN.md`: workspace product principles and MUI design system tokens aligned with `web/src/theme.ts` (used by dev-time [Impeccable](https://impeccable.style/) checks; see [web/README.md](web/README.md)).
 - `spec/`: product and architecture specifications (including [spec/deployment-and-operations.md](spec/deployment-and-operations.md) for the pre-deployment runbook and owner approval gates).
 
 ## Environment setup
