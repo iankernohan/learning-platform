@@ -59,8 +59,12 @@ public sealed class CaptureAndProcessService(
         }
         catch (KnowledgeProcessorUnavailableException)
         {
+            var currentSource = await sourceRepository.FindByIdAndUserAsync(
+                savedSource.Id,
+                currentUser.Subject,
+                cancellationToken) ?? savedSource;
             return new CaptureAndProcessResult(
-                savedSource,
+                currentSource,
                 Saved: true,
                 Extracted: false,
                 ItemsGenerated: 0,

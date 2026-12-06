@@ -1,3 +1,4 @@
+using PersonalLearning.Api.Operations;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Domain.LearningSources;
 
@@ -51,6 +52,8 @@ public static class LearningSourcesEndpoints
     private static async Task<IResult> CaptureAndProcessAsync(
         CreateLearningSourceRequest? request,
         CaptureAndProcessService service,
+        HttpContext httpContext,
+        ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
         if (request is null || string.IsNullOrWhiteSpace(request.OriginalText))
@@ -68,6 +71,35 @@ public static class LearningSourcesEndpoints
             request.Source,
             request.Tags,
             cancellationToken);
+
+        var workflow = result.Extracted ? "RetrievalItemGeneration" : "KnowledgeProcessing";
+        if (result.ConsentRequired)
+        {
+            OperationalLogging.LogWorkflowWarning(
+                loggerFactory.CreateLogger(OperationalLogging.CategoryName),
+                workflow,
+                "ConsentRequired",
+                StatusCodes.Status200OK,
+                httpContext.TraceIdentifier);
+        }
+        else if (result.AiUnavailable)
+        {
+            OperationalLogging.LogWorkflowWarning(
+                loggerFactory.CreateLogger(OperationalLogging.CategoryName),
+                workflow,
+                "ProviderUnavailable",
+                StatusCodes.Status200OK,
+                httpContext.TraceIdentifier);
+        }
+        else if (result.ProcessingError is not null)
+        {
+            OperationalLogging.LogWorkflowError(
+                loggerFactory.CreateLogger(OperationalLogging.CategoryName),
+                workflow,
+                "WorkflowFailed",
+                StatusCodes.Status200OK,
+                httpContext.TraceIdentifier);
+        }
 
         return TypedResults.Ok(new CaptureAndProcessResponse(
             ToResponse(result.Source),

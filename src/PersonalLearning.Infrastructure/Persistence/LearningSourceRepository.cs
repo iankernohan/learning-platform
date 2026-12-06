@@ -10,6 +10,7 @@ public sealed class LearningSourceRepository(LearningDbContext dbContext) : ILea
     {
         await dbContext.LearningSources.AddAsync(learningSource, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
+        dbContext.Entry(learningSource).State = EntityState.Detached;
     }
 
     public Task<LearningSource?> FindByIdAndUserAsync(
@@ -17,9 +18,11 @@ public sealed class LearningSourceRepository(LearningDbContext dbContext) : ILea
         string userId,
         CancellationToken cancellationToken)
     {
-        return dbContext.LearningSources.SingleOrDefaultAsync(
-            source => source.Id == sourceId && source.UserId == userId,
-            cancellationToken);
+        return dbContext.LearningSources
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                source => source.Id == sourceId && source.UserId == userId,
+                cancellationToken);
     }
 
     public async Task<LearningSource?> TryStartProcessingAsync(
@@ -52,11 +55,11 @@ public sealed class LearningSourceRepository(LearningDbContext dbContext) : ILea
             return null;
         }
 
-        var source = await dbContext.LearningSources.SingleAsync(
-            source => source.Id == sourceId && source.UserId == userId,
-            cancellationToken);
-        await dbContext.Entry(source).ReloadAsync(cancellationToken);
-        return source;
+        return await dbContext.LearningSources
+            .AsNoTracking()
+            .SingleAsync(
+                source => source.Id == sourceId && source.UserId == userId,
+                cancellationToken);
     }
 
     public async Task FailProcessingAsync(

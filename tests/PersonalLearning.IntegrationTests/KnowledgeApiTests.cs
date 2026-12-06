@@ -1342,6 +1342,8 @@ public sealed class KnowledgeApiTests
         var sourceElement = root.GetProperty("source");
         var sourceId = sourceElement.GetProperty("id").GetGuid();
         Assert.Equal(OriginalText, sourceElement.GetProperty("originalText").GetString());
+        Assert.Equal("Completed", sourceElement.GetProperty("processingStatus").GetString());
+        Assert.Null(sourceElement.GetProperty("processingErrorCode").GetString());
         Assert.Equal("Machine Learning", sourceElement.GetProperty("subject").GetString());
         Assert.Equal("Neural Networks", sourceElement.GetProperty("topic").GetString());
         Assert.Equal(
@@ -1352,6 +1354,7 @@ public sealed class KnowledgeApiTests
         Assert.Equal(HttpStatusCode.OK, sourcesResponse.StatusCode);
         using var sourcesDoc = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync());
         var listedSource = sourcesDoc.RootElement.GetProperty("items")[0];
+        Assert.Equal("Completed", listedSource.GetProperty("processingStatus").GetString());
         Assert.Equal("Machine Learning", listedSource.GetProperty("subject").GetString());
         Assert.Equal("Neural Networks", listedSource.GetProperty("topic").GetString());
 
@@ -1386,6 +1389,7 @@ public sealed class KnowledgeApiTests
 
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var sourceElement = body.RootElement.GetProperty("source");
+        Assert.Equal("Completed", sourceElement.GetProperty("processingStatus").GetString());
         Assert.Equal("Biology", sourceElement.GetProperty("subject").GetString());
         Assert.Equal("Cells", sourceElement.GetProperty("topic").GetString());
         Assert.Equal(
@@ -1394,7 +1398,7 @@ public sealed class KnowledgeApiTests
     }
 
     [PostgresFact]
-    public async Task CaptureAndProcessPreservesSavedSourceWhenConsentMissingOrProviderUnavailable()
+    public async Task CaptureAndProcessPreservesSavedSourceWhenConsentMissingOrProviderUnavailableOrInvalid()
     {
         await using var consentFactory = new KnowledgeApiFactory(enforceProviderConsent: true);
         using var consentClient = await consentFactory.CreateDatabaseClientAsync();
@@ -1412,6 +1416,8 @@ public sealed class KnowledgeApiTests
         Assert.True(unconsentedBody.RootElement.GetProperty("consentRequired").GetBoolean());
         Assert.Equal(0, unconsentedBody.RootElement.GetProperty("itemsGenerated").GetInt32());
         Assert.Equal(0, consentFactory.Processor.CallCount);
+        Assert.Equal("Pending", unconsentedBody.RootElement.GetProperty("source").GetProperty("processingStatus").GetString());
+        Assert.Null(unconsentedBody.RootElement.GetProperty("source").GetProperty("processingErrorCode").GetString());
 
         await using var unavailableFactory = new KnowledgeApiFactory(replaceKnowledgeProcessor: false);
         using var unavailableClient = await unavailableFactory.CreateDatabaseClientAsync();
@@ -1429,6 +1435,79 @@ public sealed class KnowledgeApiTests
         Assert.True(unavailableBody.RootElement.GetProperty("aiUnavailable").GetBoolean());
         Assert.Equal(0, unavailableBody.RootElement.GetProperty("itemsGenerated").GetInt32());
         Assert.Equal(OriginalText, unavailableBody.RootElement.GetProperty("source").GetProperty("originalText").GetString());
+        Assert.Equal("Failed", unavailableBody.RootElement.GetProperty("source").GetProperty("processingStatus").GetString());
+        Assert.Equal("processor_unavailable", unavailableBody.RootElement.GetProperty("source").GetProperty("processingErrorCode").GetString());
+
+        await using var invalidFactory = new KnowledgeApiFactory(invalidOutput: true);
+        using var invalidClient = await invalidFactory.CreateDatabaseClientAsync();
+        invalidClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            invalidFactory.CreateToken("invalid-capture-user"));
+
+        using var invalidResponse = await invalidClient.PostAsync(
+            "/api/v1/sources/capture-and-process",
+            JsonContent("originalText", OriginalText));
+        Assert.Equal(HttpStatusCode.OK, invalidResponse.StatusCode);
+        using var invalidBody = JsonDocument.Parse(await invalidResponse.Content.ReadAsStringAsync());
+        Assert.True(invalidBody.RootElement.GetProperty("saved").GetBoolean());
+        Assert.False(invalidBody.RootElement.GetProperty("extracted").GetBoolean());
+        Assert.False(invalidBody.RootElement.GetProperty("aiUnavailable").GetBoolean());
+        Assert.False(invalidBody.RootElement.GetProperty("consentRequired").GetBoolean());
+        Assert.NotNull(invalidBody.RootElement.GetProperty("processingError").GetString());
+        Assert.Equal("Failed", invalidBody.RootElement.GetProperty("source").GetProperty("processingStatus").GetString());
+        Assert.Equal("invalid_extraction", invalidBody.RootElement.GetProperty("source").GetProperty("processingErrorCode").GetString());
+    }
+
+    [PostgresFact]
+    public async Task CaptureAndProcessIsIdempotentOnReprocessAndSupportsRetryAfterConsent()
+    {
+        await using var factory = new KnowledgeApiFactory(enforceProviderConsent: true);
+        factory.Processor.SuggestedSubject = "Computer Science";
+        using var client = await factory.CreateDatabaseClientAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken("idempotent-capture-user"));
+
+        using var initialResponse = await client.PostAsync(
+            "/api/v1/sources/capture-and-process",
+            JsonContent("originalText", OriginalText));
+        Assert.Equal(HttpStatusCode.OK, initialResponse.StatusCode);
+        using var initialDoc = JsonDocument.Parse(await initialResponse.Content.ReadAsStringAsync());
+        var sourceId = initialDoc.RootElement.GetProperty("source").GetProperty("id").GetGuid();
+        Assert.True(initialDoc.RootElement.GetProperty("consentRequired").GetBoolean());
+        Assert.Equal("Pending", initialDoc.RootElement.GetProperty("source").GetProperty("processingStatus").GetString());
+
+        using var grantResponse = await client.PostAsync(
+            "/api/v1/provider-consent",
+            JsonContent(new
+            {
+                accepted = true,
+                disclosureVersion = ProviderConsentService.CurrentDisclosureVersion
+            }));
+        Assert.Equal(HttpStatusCode.OK, grantResponse.StatusCode);
+
+        using var retryProcessResponse = await client.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        Assert.Equal(HttpStatusCode.OK, retryProcessResponse.StatusCode);
+        using var retryGenerateResponse = await client.PostAsync($"/api/v1/sources/{sourceId}/retrieval-items", null);
+        Assert.Equal(HttpStatusCode.OK, retryGenerateResponse.StatusCode);
+        Assert.Equal(1, factory.Processor.CallCount);
+        Assert.Equal(1, factory.RetrievalGenerator.CallCount);
+
+        using var duplicateProcessResponse = await client.PostAsync($"/api/v1/sources/{sourceId}/process", null);
+        Assert.Equal(HttpStatusCode.OK, duplicateProcessResponse.StatusCode);
+        using var duplicateGenerateResponse = await client.PostAsync($"/api/v1/sources/{sourceId}/retrieval-items", null);
+        Assert.Equal(HttpStatusCode.OK, duplicateGenerateResponse.StatusCode);
+        Assert.Equal(1, factory.Processor.CallCount);
+        Assert.Equal(1, factory.RetrievalGenerator.CallCount);
+
+        using var knowledgeResponse = await client.GetAsync($"/api/v1/sources/{sourceId}/knowledge");
+        using var knowledgeDoc = JsonDocument.Parse(await knowledgeResponse.Content.ReadAsStringAsync());
+        Assert.Equal(2, knowledgeDoc.RootElement.GetProperty("concepts").GetArrayLength());
+        Assert.Single(knowledgeDoc.RootElement.GetProperty("relationships").EnumerateArray());
+
+        using var itemsResponse = await client.GetAsync($"/api/v1/sources/{sourceId}/retrieval-items");
+        using var itemsDoc = JsonDocument.Parse(await itemsResponse.Content.ReadAsStringAsync());
+        Assert.Single(itemsDoc.RootElement.EnumerateArray());
     }
 
     private sealed class KnowledgeApiFactory(
