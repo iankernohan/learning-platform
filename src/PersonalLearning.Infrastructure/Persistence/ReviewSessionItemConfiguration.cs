@@ -17,6 +17,7 @@ public sealed class ReviewSessionItemConfiguration : IEntityTypeConfiguration<Re
         builder.Property(item => item.IsNew).IsRequired();
         builder.Property(item => item.Answer).HasMaxLength(ReviewSessionItem.MaximumAnswerLength);
         builder.Property(item => item.FollowUpAnswer).HasMaxLength(ReviewSessionItem.MaximumAnswerLength);
+        builder.Property(item => item.FollowUpTurnsJson);
         builder.Property(item => item.EvaluationJson);
         builder.HasIndex(item => new { item.SessionId, item.Order }).IsUnique();
         builder.HasIndex(item => new { item.SessionId, item.RetrievalItemId }).IsUnique();

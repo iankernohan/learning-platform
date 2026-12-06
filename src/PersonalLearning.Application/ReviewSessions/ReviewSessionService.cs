@@ -161,9 +161,10 @@ public sealed class ReviewSessionService(
 
         var previousEvaluation = Deserialize(context.EvaluationJson);
         var followUpQuestion = AnswerEvaluationFollowUpFormatter.Format(previousEvaluation);
+        var priorTurns = DeserializeTurns(context.FollowUpTurnsJson, context.FollowUpAnswer);
         if (!isFollowUp && context.Answer is not null)
         {
-            if (context.Answer != answer)
+            if (context.Answer != answer || priorTurns.Count > 0)
             {
                 throw new ReviewSessionConflictException();
             }
@@ -171,21 +172,29 @@ public sealed class ReviewSessionService(
             return await GetAsync(sessionId, cancellationToken);
         }
 
-        if (isFollowUp &&
-            (followUpQuestion is null || context.Answer is null))
+        if (isFollowUp && context.Answer is null)
         {
             throw new ReviewSessionConflictException();
         }
 
-        if (isFollowUp && context.FollowUpAnswer is not null)
+        if (isFollowUp &&
+            followUpQuestion is null &&
+            priorTurns.Count > 0 &&
+            priorTurns[^1].Answer == answer)
         {
-            if (context.FollowUpAnswer != answer)
-            {
-                throw new ReviewSessionConflictException();
-            }
-
             return await GetAsync(sessionId, cancellationToken);
         }
+
+        if (isFollowUp &&
+            (followUpQuestion is null || priorTurns.Count >= ReviewSessionItem.MaxFollowUpTurns))
+        {
+            throw new ReviewSessionConflictException();
+        }
+
+        var updatedTurns = isFollowUp
+            ? priorTurns.Append(new ReviewFollowUpTurn(followUpQuestion!, answer)).ToArray()
+            : priorTurns;
+        var allowFollowUp = updatedTurns.Count < ReviewSessionItem.MaxFollowUpTurns;
 
         var input = new AnswerEvaluationInput(
             context.Prompt,
@@ -194,13 +203,18 @@ public sealed class ReviewSessionService(
             context.EvaluationRubric,
             context.SourceEvidence,
             isFollowUp ? followUpQuestion : null,
-            isFollowUp ? answer : null);
+            isFollowUp ? answer : null,
+            isFollowUp && priorTurns.Count > 0 ? priorTurns : null);
         await providerConsent.EnsureGrantedAsync(cancellationToken);
         var evaluated = await answerEvaluator.EvaluateAsync(
             input,
-            allowFollowUp: !isFollowUp,
+            allowFollowUp,
             cancellationToken);
-        var result = evaluationValidator.Validate(evaluated, input, allowFollowUp: !isFollowUp);
+        ArgumentNullException.ThrowIfNull(evaluationValidator);
+        var result = new PedagogicalAnswerEvaluationValidator().Validate(evaluated, input, allowFollowUp);
+        var updatedTurnsJson = updatedTurns.Count > 0
+            ? JsonSerializer.Serialize(updatedTurns, JsonOptions)
+            : null;
         var saved = await repository.SaveEvaluationAsync(
             sessionId,
             currentUser.Subject,
@@ -208,7 +222,8 @@ public sealed class ReviewSessionService(
             isFollowUp ? context.Answer! : answer,
             isFollowUp ? answer : null,
             JsonSerializer.Serialize(result, JsonOptions),
-            cancellationToken);
+            cancellationToken,
+            updatedTurnsJson);
         if (!saved)
         {
             var latest = await repository.GetCurrentAnswerContextAsync(
@@ -256,6 +271,20 @@ public sealed class ReviewSessionService(
 
     private static AnswerEvaluationResult? Deserialize(string? json) =>
         json is null ? null : JsonSerializer.Deserialize<AnswerEvaluationResult>(json, JsonOptions);
+
+    private static IReadOnlyList<ReviewFollowUpTurn> DeserializeTurns(
+        string? turnsJson,
+        string? legacyFollowUpAnswer)
+    {
+        if (!string.IsNullOrWhiteSpace(turnsJson))
+        {
+            return JsonSerializer.Deserialize<ReviewFollowUpTurn[]>(turnsJson, JsonOptions) ?? [];
+        }
+
+        return string.IsNullOrWhiteSpace(legacyFollowUpAnswer)
+            ? []
+            : [new ReviewFollowUpTurn(string.Empty, legacyFollowUpAnswer)];
+    }
 
     private static void ValidateAnswer(string answer)
     {

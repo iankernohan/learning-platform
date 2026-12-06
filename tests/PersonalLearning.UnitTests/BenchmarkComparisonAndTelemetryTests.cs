@@ -144,7 +144,7 @@ public sealed class BenchmarkComparisonAndTelemetryTests
             "provider_plus_envelope_workflow_comparison",
             comparison.EnvelopeAndParity.ComparisonClassification);
 
-        // Option A stripped constraints explicitly recorded per workflow (18, 4, 15).
+        // Option A stripped constraints explicitly recorded per workflow (18, 13, 16).
         Assert.Collection(
             comparison.EnvelopeAndParity.WorkflowSchemaDifferences,
             ext =>
@@ -159,14 +159,14 @@ public sealed class BenchmarkComparisonAndTelemetryTests
                 Assert.Equal("retrieval", ret.Workflow);
                 Assert.False(ret.ProviderSchemasIdentical);
                 Assert.Equal(0, ret.LeftStrippedConstraintCount);
-                Assert.Equal(4, ret.RightStrippedConstraintCount);
+                Assert.Equal(13, ret.RightStrippedConstraintCount);
             },
             eval =>
             {
                 Assert.Equal("evaluation", eval.Workflow);
                 Assert.False(eval.ProviderSchemasIdentical);
                 Assert.Equal(0, eval.LeftStrippedConstraintCount);
-                Assert.Equal(15, eval.RightStrippedConstraintCount);
+                Assert.Equal(16, eval.RightStrippedConstraintCount);
             });
 
         Assert.Contains(

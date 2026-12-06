@@ -516,6 +516,9 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                         .HasMaxLength(10000)
                         .HasColumnType("character varying(10000)");
 
+                    b.Property<string>("FollowUpTurnsJson")
+                        .HasColumnType("text");
+
                     b.Property<bool>("IsNew")
                         .HasColumnType("boolean");
 

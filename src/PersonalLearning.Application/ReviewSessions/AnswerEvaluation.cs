@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using PersonalLearning.Application.Scheduling;
 
 namespace PersonalLearning.Application.ReviewSessions;
@@ -31,6 +32,10 @@ public enum AnswerRelevance
     Irrelevant
 }
 
+public sealed record ReviewFollowUpTurn(
+    string Question,
+    string Answer);
+
 public sealed record AnswerEvaluationFinding(
     string Description,
     string Evidence,
@@ -49,7 +54,9 @@ public sealed record AnswerEvaluationResult(
     bool FollowUpPurposeful,
     AnswerCompleteness? Completeness = null,
     ConceptualUnderstanding? ConceptualUnderstanding = null,
-    AnswerRelevance? Relevance = null);
+    AnswerRelevance? Relevance = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? FollowUpQuestion = null);
 
 public sealed record AnswerEvaluationInput(
     string Prompt,
@@ -58,7 +65,9 @@ public sealed record AnswerEvaluationInput(
     string EvaluationRubric,
     IReadOnlyList<string> SourceEvidence,
     string? FollowUpQuestion = null,
-    string? FollowUpAnswer = null);
+    string? FollowUpAnswer = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<ReviewFollowUpTurn>? FollowUpHistory = null);
 
 public interface IAnswerEvaluator
 {

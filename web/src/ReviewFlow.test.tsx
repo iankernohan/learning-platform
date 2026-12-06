@@ -240,4 +240,68 @@ describe('review flow', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect((screen.getByLabelText('Your answer') as HTMLInputElement).value).toBe('Draft in progress')
   })
+
+  it('allows skipping an optional follow-up to confirm the FSRS rating directly', async () => {
+    const evaluated = session({ answer: 'A model that learns.', evaluation: evaluation('Why does it use examples?') })
+    const completed = session(null, { completedItems: 1, totalItems: 1 })
+    fetchMock.mockResolvedValueOnce(response(session(undefined, { totalItems: 1 })))
+      .mockResolvedValueOnce(response(evaluated))
+      .mockResolvedValueOnce(response(completed))
+    render(<ReviewFlow token="access" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    await screen.findByText('What does a neural network learn?')
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'A model that learns.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit answer' }))
+
+    expect(await screen.findByText('Why does it use examples?')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Confirm rating' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip follow-up' }))
+    expect(await screen.findByRole('button', { name: 'Confirm rating' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rating' }))
+
+    expect(await screen.findByText('Session complete')).toBeTruthy()
+  })
+
+  it('supports two conversational follow-up turns before rating confirmation', async () => {
+    const turn1Eval = session({ answer: 'Initial answer', evaluation: evaluation('Follow-up 1?') })
+    const turn2Eval = session({
+      answer: 'Initial answer',
+      followUpAnswer: 'Reply 1',
+      followUpTurns: [{ question: 'Follow-up 1?', answer: 'Reply 1' }],
+      evaluation: evaluation('Follow-up 2?'),
+    })
+    const finalEval = session({
+      answer: 'Initial answer',
+      followUpAnswer: 'Reply 2',
+      followUpTurns: [
+        { question: 'Follow-up 1?', answer: 'Reply 1' },
+        { question: 'Follow-up 2?', answer: 'Reply 2' },
+      ],
+      evaluation: evaluation(null),
+    })
+    fetchMock.mockResolvedValueOnce(response(session()))
+      .mockResolvedValueOnce(response(turn1Eval))
+      .mockResolvedValueOnce(response(turn2Eval))
+      .mockResolvedValueOnce(response(finalEval))
+    render(<ReviewFlow token="access" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    await screen.findByText('What does a neural network learn?')
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Initial answer' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit answer' }))
+
+    expect(await screen.findByText('Follow-up 1?')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Follow-up answer'), { target: { value: 'Reply 1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit follow-up' }))
+
+    expect(await screen.findByText('Follow-up 2?')).toBeTruthy()
+    expect(screen.getByText('Reply 1')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Follow-up answer'), { target: { value: 'Reply 2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit follow-up' }))
+
+    expect(await screen.findByRole('button', { name: 'Confirm rating' })).toBeTruthy()
+    expect(screen.getByText('Reply 2')).toBeTruthy()
+  })
 })

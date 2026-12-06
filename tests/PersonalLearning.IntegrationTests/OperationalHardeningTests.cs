@@ -828,7 +828,7 @@ public sealed class OperationalHardeningTests
         public Task<ReviewAnswerContext?> GetCurrentAnswerContextAsync(Guid sessionId, string userId, CancellationToken cancellationToken) =>
             Task.FromResult<ReviewAnswerContext?>(context);
 
-        public Task<bool> SaveEvaluationAsync(Guid sessionId, string userId, Guid sessionItemId, string answer, string? followUpAnswer, string evaluationJson, CancellationToken cancellationToken) =>
+        public Task<bool> SaveEvaluationAsync(Guid sessionId, string userId, Guid sessionItemId, string answer, string? followUpAnswer, string evaluationJson, CancellationToken cancellationToken, string? followUpTurnsJson = null) =>
             Task.FromResult(false);
 
         public Task<ReviewConfirmationResult> ConfirmCurrentItemAsync(Guid sessionId, string userId, Guid sessionItemId, SchedulingRating rating, DateTimeOffset reviewedAt, Func<SchedulingState, SchedulingState> review, CancellationToken cancellationToken) =>

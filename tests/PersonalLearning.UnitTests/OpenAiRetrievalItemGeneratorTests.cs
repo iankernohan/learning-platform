@@ -57,11 +57,11 @@ public sealed class OpenAiRetrievalItemGeneratorTests
         Assert.Equal(2_048, root.GetProperty("max_output_tokens").GetInt32());
         Assert.True(root.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean());
         var systemPrompt = root.GetProperty("input")[0].GetProperty("content").GetString()!;
-        Assert.Equal("retrieval-generation-v2", OpenAiRetrievalItemGenerator.PromptVersion);
+        Assert.Equal("retrieval-generation-v3", OpenAiRetrievalItemGenerator.PromptVersion);
         Assert.Equal(
             OpenAiRetrievalItemGenerator.PromptVersion,
             systemPrompt.Split('.')[0].Split(' ').Last());
-        Assert.Contains("Select Application ONLY when that single concept has a non-null applicationEvidence", systemPrompt, StringComparison.Ordinal);
+        Assert.Contains("Author genuine, source-grounded retrieval exercises", systemPrompt, StringComparison.Ordinal);
         Assert.Contains("Select Connection ONLY for a supplied approved relationship", systemPrompt, StringComparison.Ordinal);
 
         using var projection = JsonDocument.Parse(root.GetProperty("input")[1].GetProperty("content").GetString()!);

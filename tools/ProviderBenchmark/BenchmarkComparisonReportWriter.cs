@@ -28,10 +28,12 @@ public static class BenchmarkTelemetrySerializer
         "retrieval-generation-v2",
         "retrieval-generation-v2+luna-instructions-v1",
         "retrieval-generation-v2+luna-minimal-context-v1",
+        "retrieval-generation-v3",
         "answer-evaluation-v3",
         "answer-evaluation-v3+luna-instructions-v1",
         "answer-evaluation-v4",
-        "answer-evaluation-v4+luna-instructions-v1"
+        "answer-evaluation-v4+luna-instructions-v1",
+        "answer-evaluation-v5"
     };
 
     private static readonly HashSet<string> AllowedDatasetVersions = new(StringComparer.Ordinal)
@@ -57,13 +59,16 @@ public static class BenchmarkTelemetrySerializer
         "knowledge_extraction_v1",
         "knowledge_extraction_v3",
         "retrieval_generation_v1",
-        "answer_evaluation_v3"
+        "retrieval_generation_v3",
+        "answer_evaluation_v3",
+        "answer_evaluation_v5"
     };
 
     private static readonly HashSet<string> AllowedSchemaVersions = new(StringComparer.Ordinal)
     {
         "1.0",
         "1.2",
+        "1.3",
         "1.4"
     };
 
@@ -1011,10 +1016,10 @@ public static class BenchmarkComparisonReportWriter
                 return sd with
                 {
                     Workflow = BenchmarkTelemetrySerializer.SafeWorkflow(sd.Workflow),
-                    SchemaName = sd.SchemaName is "knowledge_extraction_v1" or "knowledge_extraction_v3" or "retrieval_generation_v1" or "answer_evaluation_v3"
+                    SchemaName = sd.SchemaName is "knowledge_extraction_v1" or "knowledge_extraction_v3" or "retrieval_generation_v1" or "retrieval_generation_v3" or "answer_evaluation_v3" or "answer_evaluation_v5"
                         ? sd.SchemaName
                         : BenchmarkTelemetryVersions.UnknownValue,
-                    SchemaVersion = sd.SchemaVersion is "1.0" or "1.2" or "1.4"
+                    SchemaVersion = sd.SchemaVersion is "1.0" or "1.2" or "1.3" or "1.4"
                         ? sd.SchemaVersion
                         : BenchmarkTelemetryVersions.UnknownValue,
                     CanonicalSchemaHash = BenchmarkTelemetrySerializer.SafeHash(sd.CanonicalSchemaHash),

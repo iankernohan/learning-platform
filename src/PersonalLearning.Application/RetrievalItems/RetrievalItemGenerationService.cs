@@ -89,7 +89,9 @@ public sealed class RetrievalItemGenerationService(
                 relationship.Type,
                 relationship.Evidence))
             .ToArray();
-        validator.ValidateKnowledge(source.OriginalContent, approvedConcepts, approvedConnections);
+        ArgumentNullException.ThrowIfNull(validator);
+        var pedagogicalValidator = new PedagogicalRetrievalItemGenerationValidator();
+        pedagogicalValidator.ValidateKnowledge(source.OriginalContent, approvedConcepts, approvedConnections);
         var contract = await generator.GenerateAsync(
             new RetrievalItemGenerationRequest(
                 source.Id,
@@ -97,7 +99,7 @@ public sealed class RetrievalItemGenerationService(
                 approvedConcepts,
                 approvedConnections),
             cancellationToken);
-        validator.Validate(contract, source.OriginalContent, approvedConcepts, approvedConnections);
+        pedagogicalValidator.Validate(contract, source.OriginalContent, approvedConcepts, approvedConnections);
 
         var now = DateTimeOffset.UtcNow;
         var conceptsById = approvedConcepts.ToDictionary(concept => concept.Id);
@@ -112,10 +114,10 @@ public sealed class RetrievalItemGenerationService(
                 return new RetrievalItem(
                     currentUser.Subject,
                     source.Id,
-                    RetrievalItemGenerationValidator.CreatePrompt(type, selectedConcepts, selectedConnection),
+                    item.Prompt ?? RetrievalItemGenerationValidator.CreatePrompt(type, selectedConcepts, selectedConnection),
                     type,
-                    RetrievalItemGenerationValidator.CreateReferenceAnswer(type, selectedConcepts, selectedConnection),
-                    RetrievalItemGenerationValidator.CreateEvaluationRubric(type, selectedConcepts),
+                    item.ReferenceAnswer ?? RetrievalItemGenerationValidator.CreateReferenceAnswer(type, selectedConcepts, selectedConnection),
+                    item.EvaluationRubric ?? RetrievalItemGenerationValidator.CreateEvaluationRubric(type, selectedConcepts),
                     fingerprint,
                     index,
                     selectedConcepts

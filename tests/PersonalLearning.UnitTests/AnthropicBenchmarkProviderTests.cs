@@ -34,8 +34,8 @@ public sealed class AnthropicBenchmarkProviderTests
         var evaluation = AnthropicAnswerEvaluator.AdaptedSchema;
 
         Assert.Equal(18, extraction.StrippedConstraints.Count);
-        Assert.Equal(4, retrieval.StrippedConstraints.Count);
-        Assert.Equal(15, evaluation.StrippedConstraints.Count);
+        Assert.Equal(13, retrieval.StrippedConstraints.Count);
+        Assert.Equal(16, evaluation.StrippedConstraints.Count);
 
         // Canonical schemas remain completely unchanged for OpenAI.
         Assert.Equal(100, KnowledgeExtractionWorkflowSpec.CanonicalSchema

@@ -183,7 +183,8 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             current.FollowUpAnswer,
             current.EvaluationJson,
             current.CompletedAt,
-            session.CompletedAt);
+            session.CompletedAt,
+            current.FollowUpTurnsJson);
     }
 
     public async Task<bool> SaveEvaluationAsync(
@@ -193,7 +194,8 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
         string answer,
         string? followUpAnswer,
         string evaluationJson,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? followUpTurnsJson = null)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
@@ -216,21 +218,30 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             if (current.EvaluationJson is not null)
             {
                 var sameAnswer = current.Answer == answer;
-                if (sameAnswer && followUpAnswer is not null && current.FollowUpAnswer is null)
+                if (sameAnswer && followUpAnswer is not null)
                 {
-                    current.SetEvaluation(answer, followUpAnswer, evaluationJson);
-                    await dbContext.SaveChangesAsync(cancellationToken);
+                    if (current.FollowUpTurnsJson != followUpTurnsJson || current.FollowUpAnswer is null)
+                    {
+                        current.SetEvaluation(answer, followUpAnswer, evaluationJson, followUpTurnsJson);
+                        await dbContext.SaveChangesAsync(cancellationToken);
+                        await transaction.CommitAsync(cancellationToken);
+                        return true;
+                    }
+
+                    var sameFollowUp = current.FollowUpAnswer == followUpAnswer &&
+                        current.FollowUpTurnsJson == followUpTurnsJson;
                     await transaction.CommitAsync(cancellationToken);
-                    return true;
+                    return sameFollowUp;
                 }
 
                 var sameSubmission = sameAnswer &&
-                    (followUpAnswer is null || current.FollowUpAnswer == followUpAnswer);
+                    followUpAnswer is null &&
+                    current.FollowUpAnswer is null;
                 await transaction.CommitAsync(cancellationToken);
                 return sameSubmission;
             }
 
-            current.SetEvaluation(answer, followUpAnswer, evaluationJson);
+            current.SetEvaluation(answer, followUpAnswer, evaluationJson, followUpTurnsJson);
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return true;
@@ -298,8 +309,7 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             var evaluation = System.Text.Json.JsonSerializer.Deserialize<AnswerEvaluationResult>(
                 item.EvaluationJson,
                 JsonOptions);
-            if (evaluation is null ||
-                (AnswerEvaluationFollowUpFormatter.Format(evaluation) is not null && item.FollowUpAnswer is null))
+            if (evaluation is null)
             {
                 await transaction.CommitAsync(cancellationToken);
                 return ReviewConfirmationResult.Conflict;

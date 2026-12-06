@@ -18,7 +18,8 @@ public sealed record ReviewSessionCurrentItemResponse(
     int Position,
     string? Answer,
     string? FollowUpAnswer,
-    AnswerEvaluationResponse? Evaluation);
+    AnswerEvaluationResponse? Evaluation,
+    IReadOnlyList<ReviewFollowUpTurn>? FollowUpTurns = null);
 
 public sealed record AnswerEvaluationResponse(
     string Correctness,
