@@ -46,7 +46,8 @@ public sealed class ReviewPreferencesService(
             reminderEmail: null,
             reminderTimeZone: ReviewPreferencesRecord.DefaultReminderTimeZone,
             reminderHourLocal: ReviewPreferencesRecord.DefaultReminderHourLocal,
-            cancellationToken);
+            cancellationToken,
+            pushRemindersEnabled: false);
 
     public async Task<ReviewPreferencesRecord> UpdateAsync(
         int targetDurationMinutes,
@@ -57,7 +58,8 @@ public sealed class ReviewPreferencesService(
         string? reminderEmail,
         string? reminderTimeZone,
         int reminderHourLocal,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool pushRemindersEnabled = false)
     {
         if (targetDurationMinutes is < MinimumTargetDurationMinutes or > MaximumTargetDurationMinutes ||
             maximumDueItemsPerSession is < MinimumDueItemsPerSession or > MaximumDueItemsPerSession ||
@@ -81,7 +83,8 @@ public sealed class ReviewPreferencesService(
             emailRemindersEnabled,
             normalizedEmail,
             normalizedTimeZone,
-            reminderHourLocal);
+            reminderHourLocal,
+            pushRemindersEnabled);
         await repository.UpsertAsync(preferences, cancellationToken);
         return preferences;
     }

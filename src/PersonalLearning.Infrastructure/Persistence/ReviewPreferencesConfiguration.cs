@@ -44,5 +44,8 @@ public sealed class ReviewPreferencesConfiguration : IEntityTypeConfiguration<Re
         builder.Property(preferences => preferences.ReminderHourLocal)
             .IsRequired()
             .HasDefaultValue(ReviewPreferencesRecord.DefaultReminderHourLocal);
+        builder.Property(preferences => preferences.PushRemindersEnabled)
+            .IsRequired()
+            .HasDefaultValue(false);
     }
 }

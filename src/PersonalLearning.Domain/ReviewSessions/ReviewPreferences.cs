@@ -16,7 +16,8 @@ public sealed class ReviewPreferencesRecord
         bool emailRemindersEnabled = false,
         string? reminderEmail = null,
         string reminderTimeZone = DefaultReminderTimeZone,
-        int reminderHourLocal = DefaultReminderHourLocal)
+        int reminderHourLocal = DefaultReminderHourLocal,
+        bool pushRemindersEnabled = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         UserId = userId;
@@ -28,6 +29,7 @@ public sealed class ReviewPreferencesRecord
         ReminderEmail = reminderEmail;
         ReminderTimeZone = reminderTimeZone;
         ReminderHourLocal = reminderHourLocal;
+        PushRemindersEnabled = pushRemindersEnabled;
     }
 
     public const int DefaultTargetDurationMinutes = 10;
@@ -54,4 +56,6 @@ public sealed class ReviewPreferencesRecord
     public string ReminderTimeZone { get; private set; }
 
     public int ReminderHourLocal { get; private set; }
+
+    public bool PushRemindersEnabled { get; private set; }
 }

@@ -21,6 +21,7 @@ public sealed class ReviewPreferencesServiceTests
         Assert.Null(preferences.ReminderEmail);
         Assert.Equal("UTC", preferences.ReminderTimeZone);
         Assert.Equal(9, preferences.ReminderHourLocal);
+        Assert.False(preferences.PushRemindersEnabled);
         Assert.Null(repository.Saved);
     }
 
@@ -66,12 +67,14 @@ public sealed class ReviewPreferencesServiceTests
             reminderEmail: "  learner@example.com ",
             reminderTimeZone: " UTC ",
             reminderHourLocal: 7,
-            CancellationToken.None);
+            CancellationToken.None,
+            pushRemindersEnabled: true);
 
         Assert.True(preferences.EmailRemindersEnabled);
         Assert.Equal("learner@example.com", preferences.ReminderEmail);
         Assert.Equal("UTC", preferences.ReminderTimeZone);
         Assert.Equal(7, preferences.ReminderHourLocal);
+        Assert.True(preferences.PushRemindersEnabled);
         Assert.Same(preferences, repository.Saved);
     }
 

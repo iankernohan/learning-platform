@@ -336,6 +336,17 @@ else
     builder.Services.AddSingleton<IReviewReminderSender, UnavailableReviewReminderSender>();
 }
 
+var webPushSection = builder.Configuration.GetSection("WebPush");
+var webPushOptions = new WebPushOptions(
+    webPushSection.GetValue<bool>("Enabled"),
+    webPushSection["Subject"],
+    webPushSection["PublicKey"],
+    webPushSection["PrivateKey"]);
+webPushOptions.Validate();
+builder.Services.AddSingleton(webPushOptions);
+builder.Services.AddScoped<IPushSubscriptionRepository, PushSubscriptionRepository>();
+builder.Services.AddScoped<PushSubscriptionService>();
+
 var app = builder.Build();
 
 var operationalLogger = app.Services.GetRequiredService<ILoggerFactory>()
@@ -403,6 +414,7 @@ api.MapRetrievalItems();
 api.MapReviewSessions();
 api.MapReviewPreferences();
 api.MapReviewReminders();
+api.MapPushSubscriptions();
 api.MapProviderConsent();
 api.MapDashboard();
 
