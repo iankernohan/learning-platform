@@ -50,6 +50,19 @@ public sealed class PushSubscriptionRepository(LearningDbContext dbContext) : IP
                 cancellationToken);
     }
 
+    public async Task MarkUsedAsync(
+        string userId,
+        Guid id,
+        DateTimeOffset usedAt,
+        CancellationToken cancellationToken)
+    {
+        await dbContext.PushSubscriptions
+            .Where(existing => existing.Id == id && existing.UserId == userId)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(existing => existing.LastUsedAt, usedAt),
+                cancellationToken);
+    }
+
     public async Task<bool> DeleteAsync(string userId, Guid id, CancellationToken cancellationToken)
     {
         var deleted = await dbContext.PushSubscriptions

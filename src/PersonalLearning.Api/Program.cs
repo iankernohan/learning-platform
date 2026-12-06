@@ -346,6 +346,25 @@ webPushOptions.Validate();
 builder.Services.AddSingleton(webPushOptions);
 builder.Services.AddScoped<IPushSubscriptionRepository, PushSubscriptionRepository>();
 builder.Services.AddScoped<PushSubscriptionService>();
+if (webPushOptions.IsConfigured)
+{
+    builder.Services.AddHttpClient("WebPush", client =>
+    {
+        client.Timeout = LibWebPushReminderSender.DefaultTimeout;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false
+    });
+    builder.Services.AddSingleton<IWebPushReminderSender>(serviceProvider =>
+        new LibWebPushReminderSender(
+            serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient("WebPush"),
+            webPushOptions));
+}
+else
+{
+    builder.Services.AddSingleton<IWebPushReminderSender, UnavailableWebPushReminderSender>();
+}
 
 var app = builder.Build();
 

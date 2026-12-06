@@ -231,6 +231,13 @@ public sealed class PushSubscriptionTests
         public Task UpdateAsync(PushSubscriptionRecord subscription, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
+        public Task MarkUsedAsync(string userId, Guid id, DateTimeOffset usedAt, CancellationToken cancellationToken)
+        {
+            var match = Records.SingleOrDefault(record => record.UserId == userId && record.Id == id);
+            match?.MarkUsed(usedAt);
+            return Task.CompletedTask;
+        }
+
         public Task<bool> DeleteAsync(string userId, Guid id, CancellationToken cancellationToken)
         {
             var removed = Records.RemoveAll(record => record.UserId == userId && record.Id == id);

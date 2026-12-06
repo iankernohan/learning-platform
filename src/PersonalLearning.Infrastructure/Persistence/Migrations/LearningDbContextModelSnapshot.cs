@@ -546,6 +546,13 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("email");
+
                     b.Property<DateOnly>("DispatchDate")
                         .HasColumnType("date");
 
@@ -567,7 +574,7 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "DispatchDate")
+                    b.HasIndex("UserId", "DispatchDate", "Channel")
                         .IsUnique();
 
                     b.ToTable("review_reminder_dispatches", (string)null);

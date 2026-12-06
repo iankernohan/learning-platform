@@ -129,6 +129,121 @@ public sealed class ReviewRemindersApiTests
         Assert.Single(factory.FakeSender.SentMessages);
     }
 
+    [PostgresFact]
+    public async Task DispatchesWebPushIndependentlyPrunesGoneSubscriptionsAndUpdatesLastUsedAt()
+    {
+        const string secret = "integration-push-dispatch-secret-12345";
+        await using var factory = new ReminderApiFactory(
+            dispatchSecret: secret,
+            useUnavailableSender: true,
+            useFakePushSender: true);
+        using var client = await factory.CreateDatabaseClientAsync();
+
+        var pushUser = "user-push-due";
+        var zeroUser = "user-push-zero";
+
+        await SetPreferencesAsync(
+            client,
+            factory,
+            pushUser,
+            enabled: false,
+            email: null,
+            timeZone: "UTC",
+            hourLocal: 9,
+            pushRemindersEnabled: true);
+        await SetPreferencesAsync(
+            client,
+            factory,
+            zeroUser,
+            enabled: false,
+            email: null,
+            timeZone: "UTC",
+            hourLocal: 9,
+            pushRemindersEnabled: true);
+
+        await SeedDueRetrievalItemAsync(
+            factory.Services,
+            pushUser,
+            conceptName: "Spaced Repetition",
+            secretNoteText: "RAW_PUSH_SECRET_NOTE",
+            secretAnswerText: "RAW_PUSH_SECRET_ANSWER");
+
+        var okSubId = await SeedPushSubscriptionAsync(factory.Services, pushUser, "https://web.push.apple.com/active-1");
+        var goneSubId = await SeedPushSubscriptionAsync(factory.Services, pushUser, "https://web.push.apple.com/gone-1");
+        factory.FakePushSender.ResultsByEndpoint["https://web.push.apple.com/gone-1"] =
+            new WebPushDeliveryResult(WebPushDeliveryStatus.SubscriptionGone, 410);
+
+        using var firstRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/internal/reminders/dispatch");
+        firstRequest.Headers.Add(ReviewReminderEndpoints.DispatchSecretHeaderName, secret);
+        using var firstResponse = await client.SendAsync(firstRequest);
+        var firstJson = await firstResponse.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+        using (var doc = JsonDocument.Parse(firstJson))
+        {
+            Assert.Equal(2, doc.RootElement.GetProperty("optedInUsersChecked").GetInt32());
+            Assert.Equal(0, doc.RootElement.GetProperty("sentCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("skippedZeroDueCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("pushSentCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("pushPrunedCount").GetInt32());
+            Assert.Equal(0, doc.RootElement.GetProperty("pushFailedCount").GetInt32());
+        }
+
+        var sentPush = Assert.Single(factory.FakePushSender.SentPayloads);
+        Assert.Equal(1, sentPush.Payload.DueCount);
+        Assert.DoesNotContain("RAW_PUSH_SECRET_NOTE", sentPush.Payload.ToJson());
+        Assert.DoesNotContain("RAW_PUSH_SECRET_ANSWER", sentPush.Payload.ToJson());
+        Assert.DoesNotContain("Spaced Repetition", sentPush.Payload.ToJson());
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var remaining = await dbContext.PushSubscriptions
+                .AsNoTracking()
+                .Where(s => s.UserId == pushUser)
+                .ToListAsync();
+            var surviving = Assert.Single(remaining);
+            Assert.Equal(okSubId, surviving.Id);
+            Assert.Equal(FixedUtcNow, surviving.LastUsedAt);
+            Assert.DoesNotContain(remaining, s => s.Id == goneSubId);
+        }
+
+        // Repeat call on same day must be idempotent for push.
+        using var secondRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/internal/reminders/dispatch");
+        secondRequest.Headers.Add(ReviewReminderEndpoints.DispatchSecretHeaderName, secret);
+        using var secondResponse = await client.SendAsync(secondRequest);
+        Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
+
+        using (var doc = JsonDocument.Parse(await secondResponse.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(0, doc.RootElement.GetProperty("pushSentCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("skippedAlreadyDispatchedCount").GetInt32());
+        }
+
+        Assert.Single(factory.FakePushSender.SentPayloads);
+    }
+
+    private static async Task<Guid> SeedPushSubscriptionAsync(
+        IServiceProvider services,
+        string userId,
+        string endpoint)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var record = new PersonalLearning.Domain.Notifications.PushSubscriptionRecord(
+            Guid.NewGuid(),
+            userId,
+            endpoint,
+            "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U",
+            "tBHItJI5svbpez7KI4CCXg",
+            "Integration Device",
+            FixedUtcNow,
+            FixedUtcNow);
+        dbContext.PushSubscriptions.Add(record);
+        await dbContext.SaveChangesAsync();
+        return record.Id;
+    }
+
     private static async Task SetPreferencesAsync(
         HttpClient client,
         ReminderApiFactory factory,
@@ -136,7 +251,8 @@ public sealed class ReviewRemindersApiTests
         bool enabled,
         string? email,
         string timeZone,
-        int hourLocal)
+        int hourLocal,
+        bool pushRemindersEnabled = false)
     {
         using var request = new HttpRequestMessage(HttpMethod.Put, "/api/v1/review-preferences")
         {
@@ -150,7 +266,8 @@ public sealed class ReviewRemindersApiTests
                     emailRemindersEnabled = enabled,
                     reminderEmail = email,
                     reminderTimeZone = timeZone,
-                    reminderHourLocal = hourLocal
+                    reminderHourLocal = hourLocal,
+                    pushRemindersEnabled
                 }),
                 Encoding.UTF8,
                 "application/json")
@@ -203,7 +320,10 @@ public sealed class ReviewRemindersApiTests
         await dbContext.SaveChangesAsync();
     }
 
-    private sealed class ReminderApiFactory(string? dispatchSecret, bool useUnavailableSender) :
+    private sealed class ReminderApiFactory(
+        string? dispatchSecret,
+        bool useUnavailableSender,
+        bool useFakePushSender = false) :
         WebApplicationFactory<Program>,
         IAsyncDisposable
     {
@@ -216,6 +336,8 @@ public sealed class ReviewRemindersApiTests
         private string? _testConnectionString;
 
         public FakeReminderSender FakeSender { get; } = new();
+
+        public FakeWebPushSender FakePushSender { get; } = new();
 
         public async Task<HttpClient> CreateDatabaseClientAsync()
         {
@@ -282,6 +404,12 @@ public sealed class ReviewRemindersApiTests
                     services.RemoveAll<IReviewReminderSender>();
                     services.AddSingleton<IReviewReminderSender>(FakeSender);
                 }
+
+                if (useFakePushSender)
+                {
+                    services.RemoveAll<IWebPushReminderSender>();
+                    services.AddSingleton<IWebPushReminderSender>(FakePushSender);
+                }
             });
         }
 
@@ -314,6 +442,27 @@ public sealed class ReviewRemindersApiTests
         {
             SentMessages.Add(message);
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeWebPushSender : IWebPushReminderSender
+    {
+        public Dictionary<string, WebPushDeliveryResult> ResultsByEndpoint { get; } = [];
+
+        public List<(PersonalLearning.Domain.Notifications.PushSubscriptionRecord Subscription, WebPushReminderPayload Payload)> SentPayloads { get; } = [];
+
+        public Task<WebPushDeliveryResult> SendAsync(
+            PersonalLearning.Domain.Notifications.PushSubscriptionRecord subscription,
+            WebPushReminderPayload payload,
+            CancellationToken cancellationToken)
+        {
+            if (ResultsByEndpoint.TryGetValue(subscription.Endpoint, out var configuredResult))
+            {
+                return Task.FromResult(configuredResult);
+            }
+
+            SentPayloads.Add((subscription, payload));
+            return Task.FromResult(new WebPushDeliveryResult(WebPushDeliveryStatus.Sent, 201));
         }
     }
 }

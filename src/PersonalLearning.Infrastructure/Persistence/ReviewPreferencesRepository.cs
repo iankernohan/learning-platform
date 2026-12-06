@@ -38,8 +38,8 @@ public sealed class ReviewPreferencesRepository(LearningDbContext dbContext) : I
         await dbContext.Set<ReviewPreferencesRecord>()
             .AsNoTracking()
             .Where(preferences =>
-                preferences.EmailRemindersEnabled &&
-                preferences.ReminderEmail != null)
+                (preferences.EmailRemindersEnabled && preferences.ReminderEmail != null) ||
+                preferences.PushRemindersEnabled)
             .OrderBy(preferences => preferences.UserId)
             .ToArrayAsync(cancellationToken);
 }

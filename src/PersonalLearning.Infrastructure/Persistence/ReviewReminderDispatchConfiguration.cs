@@ -13,11 +13,15 @@ public sealed class ReviewReminderDispatchConfiguration : IEntityTypeConfigurati
         builder.Property(dispatch => dispatch.Id).ValueGeneratedNever();
         builder.Property(dispatch => dispatch.UserId).IsRequired();
         builder.Property(dispatch => dispatch.DispatchDate).IsRequired();
+        builder.Property(dispatch => dispatch.Channel)
+            .IsRequired()
+            .HasMaxLength(ReviewReminderDispatch.MaxChannelLength)
+            .HasDefaultValue(ReviewReminderDispatch.EmailChannel);
         builder.Property(dispatch => dispatch.DueCount).IsRequired();
         builder.Property(dispatch => dispatch.OverdueCount).IsRequired();
         builder.Property(dispatch => dispatch.TopicCount).IsRequired();
         builder.Property(dispatch => dispatch.DispatchedAt).IsRequired();
-        builder.HasIndex(dispatch => new { dispatch.UserId, dispatch.DispatchDate })
+        builder.HasIndex(dispatch => new { dispatch.UserId, dispatch.DispatchDate, dispatch.Channel })
             .IsUnique();
     }
 }

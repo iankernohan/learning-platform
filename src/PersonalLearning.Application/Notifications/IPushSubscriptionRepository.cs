@@ -14,5 +14,7 @@ public interface IPushSubscriptionRepository
 
     Task UpdateAsync(PushSubscriptionRecord subscription, CancellationToken cancellationToken);
 
+    Task MarkUsedAsync(string userId, Guid id, DateTimeOffset usedAt, CancellationToken cancellationToken);
+
     Task<bool> DeleteAsync(string userId, Guid id, CancellationToken cancellationToken);
 }
