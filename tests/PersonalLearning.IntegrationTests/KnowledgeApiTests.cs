@@ -287,8 +287,9 @@ public sealed class KnowledgeApiTests
         Assert.Equal("AutoAccept", relationshipAutoAcceptEvent.GetProperty("action").GetString());
         Assert.Equal("System", relationshipAutoAcceptEvent.GetProperty("actor").GetString());
         Assert.Equal(
-            initialReviewHistory[0].GetProperty("id").GetGuid(),
-            retryGraph.RootElement.GetProperty("reviewHistory")[0].GetProperty("id").GetGuid());
+            initialReviewHistory.EnumerateArray().Select(reviewEvent => reviewEvent.GetProperty("id").GetGuid()),
+            retryGraph.RootElement.GetProperty("reviewHistory").EnumerateArray()
+                .Select(reviewEvent => reviewEvent.GetProperty("id").GetGuid()));
 
         var conceptId = backprop.GetProperty("id").GetGuid();
         var relationship = firstGraph.RootElement.GetProperty("relationships")[0];

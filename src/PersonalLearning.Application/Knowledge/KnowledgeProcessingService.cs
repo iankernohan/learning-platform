@@ -200,7 +200,7 @@ public sealed class KnowledgeProcessingService(
         return new KnowledgeGraph(
             concepts.OrderBy(concept => concept.CreatedAt).ThenBy(concept => concept.Id).ToArray(),
             relationships.OrderBy(relationship => relationship.CreatedAt).ThenBy(relationship => relationship.Id).ToArray(),
-            reviewHistory);
+            reviewHistory.OrderBy(reviewEvent => reviewEvent.CreatedAt).ThenBy(reviewEvent => reviewEvent.Id).ToArray());
     }
 
     private Task FailAsync(Guid sourceId, Guid attemptId, string errorCode)
