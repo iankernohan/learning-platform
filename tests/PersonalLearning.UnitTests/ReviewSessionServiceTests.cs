@@ -534,6 +534,10 @@ public sealed class ReviewSessionServiceTests
 
         public Task UpsertAsync(ReviewPreferencesRecord value, CancellationToken cancellationToken) =>
             Task.CompletedTask;
+
+        public Task<IReadOnlyList<ReviewPreferencesRecord>> GetOptedInPreferencesAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ReviewPreferencesRecord>>(
+                preferences is { EmailRemindersEnabled: true, ReminderEmail: not null } ? [preferences] : []);
     }
 
     private sealed class FakeReviewSessionRepository : IReviewSessionRepository

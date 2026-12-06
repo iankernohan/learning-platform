@@ -443,11 +443,32 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.Property<double>("DesiredRetention")
                         .HasColumnType("double precision");
 
+                    b.Property<bool>("EmailRemindersEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<int>("MaximumDueItemsPerSession")
                         .HasColumnType("integer");
 
                     b.Property<int>("MaximumNewItemsPerUtcDay")
                         .HasColumnType("integer");
+
+                    b.Property<string>("ReminderEmail")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<int>("ReminderHourLocal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(9);
+
+                    b.Property<string>("ReminderTimeZone")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasDefaultValue("UTC");
 
                     b.Property<int>("TargetDurationMinutes")
                         .HasColumnType("integer");
@@ -462,8 +483,42 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_review_preferences_maximum_new_items", "\"MaximumNewItemsPerUtcDay\" BETWEEN 0 AND 50");
 
+                            t.HasCheckConstraint("CK_review_preferences_reminder_hour_local", "\"ReminderHourLocal\" BETWEEN 0 AND 23");
+
                             t.HasCheckConstraint("CK_review_preferences_target_duration", "\"TargetDurationMinutes\" BETWEEN 1 AND 120");
                         });
+                });
+
+            modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewReminderDispatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("DispatchDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("DispatchedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DueCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OverdueCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TopicCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "DispatchDate")
+                        .IsUnique();
+
+                    b.ToTable("review_reminder_dispatches", (string)null);
                 });
 
             modelBuilder.Entity("PersonalLearning.Domain.ReviewSessions.ReviewSession", b =>

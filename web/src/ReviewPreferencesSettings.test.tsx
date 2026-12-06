@@ -13,6 +13,10 @@ const defaults = {
   maximumDueItemsPerSession: 20,
   maximumNewItemsPerUtcDay: 5,
   desiredRetention: 0.9,
+  emailRemindersEnabled: false,
+  reminderEmail: null,
+  reminderTimeZone: 'UTC',
+  reminderHourLocal: 9,
 }
 const fetchMock = vi.fn()
 
@@ -33,6 +37,10 @@ describe('review preference settings', () => {
       maximumDueItemsPerSession: 12,
       maximumNewItemsPerUtcDay: 2,
       desiredRetention: 0.85,
+      emailRemindersEnabled: true,
+      reminderEmail: 'learner@example.com',
+      reminderTimeZone: 'America/New_York',
+      reminderHourLocal: 8,
     }))
     render(<ReviewPreferencesSettings token="access" />)
 
@@ -41,6 +49,10 @@ describe('review preference settings', () => {
     fireEvent.change(screen.getByLabelText(/Maximum due items per session/), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText(/Maximum new items per UTC day/), { target: { value: '2' } })
     fireEvent.change(screen.getByLabelText(/Desired retention/), { target: { value: '85' } })
+    fireEvent.click(screen.getByRole('switch', { name: /Enable daily email digest/ }))
+    fireEvent.change(screen.getByLabelText(/Reminder email address/), { target: { value: 'learner@example.com' } })
+    fireEvent.change(screen.getByLabelText(/Reminder timezone/), { target: { value: 'America/New_York' } })
+    fireEvent.change(screen.getByLabelText(/Preferred reminder hour/), { target: { value: '8' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save review settings' }))
 
     expect(await screen.findByText('Review preferences saved.')).toBeTruthy()
@@ -57,9 +69,25 @@ describe('review preference settings', () => {
         maximumDueItemsPerSession: 12,
         maximumNewItemsPerUtcDay: 2,
         desiredRetention: 0.85,
+        emailRemindersEnabled: true,
+        reminderEmail: 'learner@example.com',
+        reminderTimeZone: 'America/New_York',
+        reminderHourLocal: 8,
       }),
     })
     expect(fetchMock.mock.calls[1][1].headers).toHaveProperty('Authorization')
+  })
+
+  it('requires an email address when daily email digest is enabled', async () => {
+    fetchMock.mockResolvedValueOnce(response(defaults))
+    render(<ReviewPreferencesSettings token="access" />)
+
+    expect(await screen.findByDisplayValue('10')).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: /Enable daily email digest/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save review settings' }))
+
+    expect(await screen.findByText(/Enter a reminder email address/)).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('reports load failures and preserves edits through retry and save failures', async () => {

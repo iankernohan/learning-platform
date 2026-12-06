@@ -16,15 +16,29 @@ public sealed class ReviewPreferencesRepository(LearningDbContext dbContext) : I
         await dbContext.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO review_preferences
-                ("UserId", "TargetDurationMinutes", "MaximumDueItemsPerSession", "MaximumNewItemsPerUtcDay", "DesiredRetention")
+                ("UserId", "TargetDurationMinutes", "MaximumDueItemsPerSession", "MaximumNewItemsPerUtcDay", "DesiredRetention", "EmailRemindersEnabled", "ReminderEmail", "ReminderTimeZone", "ReminderHourLocal")
             VALUES
-                ({preferences.UserId}, {preferences.TargetDurationMinutes}, {preferences.MaximumDueItemsPerSession}, {preferences.MaximumNewItemsPerUtcDay}, {preferences.DesiredRetention})
+                ({preferences.UserId}, {preferences.TargetDurationMinutes}, {preferences.MaximumDueItemsPerSession}, {preferences.MaximumNewItemsPerUtcDay}, {preferences.DesiredRetention}, {preferences.EmailRemindersEnabled}, {preferences.ReminderEmail}, {preferences.ReminderTimeZone}, {preferences.ReminderHourLocal})
             ON CONFLICT ("UserId") DO UPDATE SET
                 "TargetDurationMinutes" = EXCLUDED."TargetDurationMinutes",
                 "MaximumDueItemsPerSession" = EXCLUDED."MaximumDueItemsPerSession",
                 "MaximumNewItemsPerUtcDay" = EXCLUDED."MaximumNewItemsPerUtcDay",
-                "DesiredRetention" = EXCLUDED."DesiredRetention"
+                "DesiredRetention" = EXCLUDED."DesiredRetention",
+                "EmailRemindersEnabled" = EXCLUDED."EmailRemindersEnabled",
+                "ReminderEmail" = EXCLUDED."ReminderEmail",
+                "ReminderTimeZone" = EXCLUDED."ReminderTimeZone",
+                "ReminderHourLocal" = EXCLUDED."ReminderHourLocal"
             """,
             cancellationToken);
     }
+
+    public async Task<IReadOnlyList<ReviewPreferencesRecord>> GetOptedInPreferencesAsync(
+        CancellationToken cancellationToken) =>
+        await dbContext.Set<ReviewPreferencesRecord>()
+            .AsNoTracking()
+            .Where(preferences =>
+                preferences.EmailRemindersEnabled &&
+                preferences.ReminderEmail != null)
+            .OrderBy(preferences => preferences.UserId)
+            .ToArrayAsync(cancellationToken);
 }

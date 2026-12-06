@@ -5,6 +5,7 @@ using PersonalLearning.Api.Identity;
 using PersonalLearning.Api.AiConsent;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Api.LearningSources;
+using PersonalLearning.Api.Notifications;
 using PersonalLearning.Api.Operations;
 using PersonalLearning.Api.RetrievalItems;
 using PersonalLearning.Api.Dashboard;
@@ -14,12 +15,14 @@ using PersonalLearning.Application.Identity;
 using PersonalLearning.Application.AiConsent;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
+using PersonalLearning.Application.Notifications;
 using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.Dashboard;
 using PersonalLearning.Application.ReviewPreferences;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Infrastructure.Knowledge;
+using PersonalLearning.Infrastructure.Notifications;
 using PersonalLearning.Infrastructure.Persistence;
 using PersonalLearning.Infrastructure.ReviewSessions;
 using PersonalLearning.Infrastructure.RetrievalItems;
@@ -289,6 +292,50 @@ else
     workflowSummaries.Add(new WorkflowStartupSummary("RetrievalItemGeneration", false, "Unavailable", "none"));
 }
 
+builder.Services.AddScoped<IReviewReminderDispatchRepository, ReviewReminderDispatchRepository>();
+builder.Services.AddScoped<ReviewReminderDispatchService>();
+var remindersSection = builder.Configuration.GetSection("ReviewReminders");
+var remindersEnabled = remindersSection.GetValue<bool>("Enabled");
+var reminderReviewUrlText = remindersSection["ReviewAppUrl"];
+Uri reminderReviewUrl;
+if (string.IsNullOrWhiteSpace(reminderReviewUrlText))
+{
+    if (remindersEnabled)
+    {
+        throw new InvalidOperationException(
+            "ReviewReminders:ReviewAppUrl must be configured when ReviewReminders:Enabled is true.");
+    }
+
+    reminderReviewUrl = new Uri("https://localhost/?view=review");
+}
+else if (!Uri.TryCreate(reminderReviewUrlText, UriKind.Absolute, out reminderReviewUrl!) ||
+    (reminderReviewUrl.Scheme != Uri.UriSchemeHttps &&
+     (!builder.Environment.IsDevelopment() || reminderReviewUrl.Scheme != Uri.UriSchemeHttp)))
+{
+    throw new InvalidOperationException(
+        "ReviewReminders:ReviewAppUrl must be an absolute HTTPS URL (HTTP allowed only in Development).");
+}
+
+builder.Services.AddSingleton(new ReviewReminderDispatchOptions(reminderReviewUrl));
+if (remindersEnabled)
+{
+    var smtpSection = remindersSection.GetSection("Smtp");
+    var smtpOptions = new SmtpReviewReminderOptions(
+        smtpSection["Host"] ?? string.Empty,
+        smtpSection.GetValue<int?>("Port") ?? 587,
+        smtpSection["FromAddress"] ?? string.Empty,
+        smtpSection["Username"],
+        smtpSection["Password"],
+        smtpSection.GetValue<bool?>("EnableSsl") ?? true,
+        smtpSection.GetValue<int?>("TimeoutMilliseconds") ?? 15_000);
+    smtpOptions.Validate();
+    builder.Services.AddSingleton<IReviewReminderSender>(new SmtpReviewReminderSender(smtpOptions));
+}
+else
+{
+    builder.Services.AddSingleton<IReviewReminderSender, UnavailableReviewReminderSender>();
+}
+
 var app = builder.Build();
 
 var operationalLogger = app.Services.GetRequiredService<ILoggerFactory>()
@@ -355,6 +402,7 @@ api.MapKnowledge();
 api.MapRetrievalItems();
 api.MapReviewSessions();
 api.MapReviewPreferences();
+api.MapReviewReminders();
 api.MapProviderConsent();
 api.MapDashboard();
 

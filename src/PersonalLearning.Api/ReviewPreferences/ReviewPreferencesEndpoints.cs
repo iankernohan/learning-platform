@@ -41,14 +41,20 @@ public static class ReviewPreferencesEndpoints
                 request.MaximumDueItemsPerSession,
                 request.MaximumNewItemsPerUtcDay,
                 request.DesiredRetention,
+                request.EmailRemindersEnabled,
+                request.ReminderEmail,
+                request.ReminderTimeZone,
+                request.ReminderHourLocal,
                 cancellationToken);
             return TypedResults.Ok(ToResponse(preferences));
         }
-        catch (InvalidReviewPreferencesException)
+        catch (InvalidReviewPreferencesException exception)
         {
             return TypedResults.BadRequest(new
             {
-                message = $"Target duration must be {ReviewPreferencesService.MinimumTargetDurationMinutes}-{ReviewPreferencesService.MaximumTargetDurationMinutes} minutes, due items {ReviewPreferencesService.MinimumDueItemsPerSession}-{ReviewPreferencesService.MaximumDueItemsPerSession}, new items {ReviewPreferencesService.MinimumNewItemsPerUtcDay}-{ReviewPreferencesService.MaximumNewItemsPerUtcDay}, and desired retention 70%-99%."
+                message = exception.Message == "Review preferences are outside the supported ranges."
+                    ? $"Target duration must be {ReviewPreferencesService.MinimumTargetDurationMinutes}-{ReviewPreferencesService.MaximumTargetDurationMinutes} minutes, due items {ReviewPreferencesService.MinimumDueItemsPerSession}-{ReviewPreferencesService.MaximumDueItemsPerSession}, new items {ReviewPreferencesService.MinimumNewItemsPerUtcDay}-{ReviewPreferencesService.MaximumNewItemsPerUtcDay}, desired retention 70%-99%, and reminder hour {ReviewPreferencesService.MinimumReminderHourLocal}-{ReviewPreferencesService.MaximumReminderHourLocal}."
+                    : exception.Message
             });
         }
     }
@@ -58,17 +64,29 @@ public static class ReviewPreferencesEndpoints
             preferences.TargetDurationMinutes,
             preferences.MaximumDueItemsPerSession,
             preferences.MaximumNewItemsPerUtcDay,
-            preferences.DesiredRetention);
+            preferences.DesiredRetention,
+            preferences.EmailRemindersEnabled,
+            preferences.ReminderEmail,
+            preferences.ReminderTimeZone,
+            preferences.ReminderHourLocal);
 }
 
 public sealed record UpdateReviewPreferencesRequest(
     int TargetDurationMinutes,
     int MaximumDueItemsPerSession,
     int MaximumNewItemsPerUtcDay,
-    double DesiredRetention);
+    double DesiredRetention,
+    bool EmailRemindersEnabled = false,
+    string? ReminderEmail = null,
+    string? ReminderTimeZone = ReviewPreferencesRecord.DefaultReminderTimeZone,
+    int ReminderHourLocal = ReviewPreferencesRecord.DefaultReminderHourLocal);
 
 public sealed record ReviewPreferencesResponse(
     int TargetDurationMinutes,
     int MaximumDueItemsPerSession,
     int MaximumNewItemsPerUtcDay,
-    double DesiredRetention);
+    double DesiredRetention,
+    bool EmailRemindersEnabled,
+    string? ReminderEmail,
+    string ReminderTimeZone,
+    int ReminderHourLocal);

@@ -87,4 +87,17 @@ internal static partial class OperationalLogging
         string httpMethod,
         string route,
         string traceId);
+
+    [LoggerMessage(
+        EventId = 1007,
+        Level = LogLevel.Information,
+        Message = "Review reminder dispatch completed: OptedInUsersChecked={OptedInUsersChecked}, SentCount={SentCount}, SkippedZeroDueCount={SkippedZeroDueCount}, SkippedOutsideWindowCount={SkippedOutsideWindowCount}, SkippedAlreadyDispatchedCount={SkippedAlreadyDispatchedCount}, FailedCount={FailedCount}")]
+    public static partial void LogReminderDispatchCompleted(
+        ILogger logger,
+        int optedInUsersChecked,
+        int sentCount,
+        int skippedZeroDueCount,
+        int skippedOutsideWindowCount,
+        int skippedAlreadyDispatchedCount,
+        int failedCount);
 }

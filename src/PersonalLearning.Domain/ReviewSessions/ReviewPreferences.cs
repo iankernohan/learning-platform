@@ -12,7 +12,11 @@ public sealed class ReviewPreferencesRecord
         int targetDurationMinutes = DefaultTargetDurationMinutes,
         int maximumDueItemsPerSession = DefaultMaximumDueItemsPerSession,
         int maximumNewItemsPerUtcDay = DefaultMaximumNewItemsPerUtcDay,
-        double desiredRetention = DefaultDesiredRetention)
+        double desiredRetention = DefaultDesiredRetention,
+        bool emailRemindersEnabled = false,
+        string? reminderEmail = null,
+        string reminderTimeZone = DefaultReminderTimeZone,
+        int reminderHourLocal = DefaultReminderHourLocal)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         UserId = userId;
@@ -20,12 +24,18 @@ public sealed class ReviewPreferencesRecord
         MaximumDueItemsPerSession = maximumDueItemsPerSession;
         MaximumNewItemsPerUtcDay = maximumNewItemsPerUtcDay;
         DesiredRetention = desiredRetention;
+        EmailRemindersEnabled = emailRemindersEnabled;
+        ReminderEmail = reminderEmail;
+        ReminderTimeZone = reminderTimeZone;
+        ReminderHourLocal = reminderHourLocal;
     }
 
     public const int DefaultTargetDurationMinutes = 10;
     public const int DefaultMaximumDueItemsPerSession = 20;
     public const int DefaultMaximumNewItemsPerUtcDay = 5;
     public const double DefaultDesiredRetention = 0.9;
+    public const string DefaultReminderTimeZone = "UTC";
+    public const int DefaultReminderHourLocal = 9;
 
     public string UserId { get; private set; }
 
@@ -36,4 +46,12 @@ public sealed class ReviewPreferencesRecord
     public int MaximumNewItemsPerUtcDay { get; private set; }
 
     public double DesiredRetention { get; private set; }
+
+    public bool EmailRemindersEnabled { get; private set; }
+
+    public string? ReminderEmail { get; private set; }
+
+    public string ReminderTimeZone { get; private set; }
+
+    public int ReminderHourLocal { get; private set; }
 }

@@ -63,9 +63,9 @@ Rationale verified in the current codebase:
 **Concrete future triggers that would justify adding an idempotent scheduled job later:**
 - **Asynchronous/queued source processing retries:** If source processing moves from synchronous request-driven execution to automatic background retries without user interaction.
 - **Periodic cleanup of expired transient data:** If transient session or operational records accumulate and require scheduled pruning.
-- **Proactive user notifications/digests:** If the product later introduces scheduled daily review reminders outside user-initiated sessions.
+- **Proactive user notifications/digests (Owner Decision D4, `#137`):** Opt-in Daily Email Digest reminders are supported via `POST /api/v1/internal/reminders/dispatch` (authenticated with `X-Reminder-Dispatch-Secret` against `ReviewReminders__DispatchSecret`). The endpoint is disabled by default (`ReviewReminders__Enabled=false`) and strictly idempotent per user/local day (`review_reminder_dispatches`). When enabled and provisioned by the owner, an external scheduled trigger (Render Cron or GitHub Actions schedule) may invoke it without storing raw notes or answers in reminder payloads.
 
-Any future scheduled job must remain idempotent (`spec/architecture.md` §11) so duplicate execution never creates duplicate retrieval items or review sessions.
+Any scheduled job must remain idempotent (`spec/architecture.md` §11) so duplicate execution never creates duplicate retrieval items, review sessions, or reminder emails.
 
 ---
 
@@ -108,6 +108,10 @@ Verified against `src/PersonalLearning.Api/Program.cs`, `src/PersonalLearning.Ap
 | `<Workflow>__OpenAI__ProviderControlsVerified` | **Non-secret config** | `false` (Stage 1) | Operator assertion; must be `true` to enable Stage 2. |
 | `<Workflow>__OpenAI__ApiKey` | **Server-only secret** | **Unset in Stage 1** | Provisioned in Render secret env **only** when Stage 2 is separately authorized (`spec/provider-activation-readiness.md`). Never expose to frontend or logs. |
 | `<Workflow>__OpenAI__MaxInputBytes` / `MaxOutputTokens` / `MaxRequestBytes` / `MaxResponseBytes` / `MaxRequestsPerProcess` / `MaxRetries` / `RequestTimeoutSeconds` | **Non-secret config** | Unset in Stage 1; required in Stage 2 | Required bounded limits when `Enabled=true` (see `spec/provider-activation-readiness.md` G11 for owner-confirmed Stage 2 baseline values). |
+| `ReviewReminders__Enabled` | **Non-secret config** | `false` | Enables `SmtpReviewReminderSender` for `POST /api/v1/internal/reminders/dispatch`. When `false`, dispatch returns HTTP `503`. |
+| `ReviewReminders__DispatchSecret` | **Server-only secret** | Unset by default | Shared secret required in `X-Reminder-Dispatch-Secret` for `POST /api/v1/internal/reminders/dispatch`. Unset/mismatched rejects with HTTP `401`. |
+| `ReviewReminders__ReviewAppUrl` | **Non-secret config** | Required when `Enabled=true` | Absolute HTTPS URL to the review view (e.g., `https://<host>/?view=review`). |
+| `ReviewReminders__Smtp__Host` / `Port` / `FromAddress` / `Username` / `Password` / `EnableSsl` | **Server-only config/secret** | Unset by default | Transactional SMTP provider credentials (`Password` is server-only secret). Provisioning remains owner-gated. |
 
 ---
 
@@ -132,7 +136,7 @@ Before applying migrations to a production Supabase PostgreSQL database (only af
      --startup-project src/PersonalLearning.Infrastructure \
      --output /tmp/learning-migrations.sql
    ```
-3. **Review `/tmp/learning-migrations.sql`:** Confirm all statements are additive (`InitialLearningSources` through `AddProviderConsent` — 13 `public` tables including `__EFMigrationsHistory`) and contain no unexpected `DROP` or destructive `ALTER` statements.
+3. **Review `/tmp/learning-migrations.sql`:** Confirm all statements are additive (`InitialLearningSources` through `AddReviewReminders` — 14 `public` tables including `__EFMigrationsHistory`) and contain no unexpected `DROP` or destructive `ALTER` statements.
 4. **Apply only after explicit owner approval:** Execute against the approved production Supabase PostgreSQL target (via `psql -v ON_ERROR_STOP=1` with the reviewed script or `dotnet ef database update` using the direct/session connection string).
 
 ### 4.2 Supabase PostgREST / Row Level Security (RLS) Lockdown
@@ -153,6 +157,7 @@ Because `web/` embeds `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Supab
    ALTER TABLE public.review_session_items ENABLE ROW LEVEL SECURITY;
    ALTER TABLE public.review_logs ENABLE ROW LEVEL SECURITY;
    ALTER TABLE public.review_preferences ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.review_reminder_dispatches ENABLE ROW LEVEL SECURITY;
    ALTER TABLE public.provider_consents ENABLE ROW LEVEL SECURITY;
 
    REVOKE ALL ON TABLE
@@ -168,6 +173,7 @@ Because `web/` embeds `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Supab
      public.review_session_items,
      public.review_logs,
      public.review_preferences,
+     public.review_reminder_dispatches,
      public.provider_consents
    FROM anon, authenticated;
    ```
