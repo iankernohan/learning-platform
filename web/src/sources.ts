@@ -48,10 +48,25 @@ async function request<T>(token: string, path: string, options?: RequestInit): P
   return response.json() as Promise<T>
 }
 
+export interface CaptureAndProcessResult {
+  source: LearningSource
+  saved: boolean
+  extracted: boolean
+  itemsGenerated: number
+  needsReviewCount: number
+  aiUnavailable: boolean
+  consentRequired: boolean
+  processingError: string | null
+}
+
 export function listSources(token: string, offset: number): Promise<SourcePage> {
   return request(token, `/api/v1/sources?offset=${offset}&limit=20`)
 }
 
 export function createSource(token: string, input: SourceInput): Promise<LearningSource> {
   return request(token, '/api/v1/sources', { method: 'POST', body: JSON.stringify(input) })
+}
+
+export function captureAndProcessSource(token: string, input: SourceInput): Promise<CaptureAndProcessResult> {
+  return request(token, '/api/v1/sources/capture-and-process', { method: 'POST', body: JSON.stringify(input) })
 }

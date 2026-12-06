@@ -165,6 +165,7 @@ public sealed class RetrievalItemRepository(
                     WHERE "Id" = {sourceId} AND "UserId" = {userId}
                     FOR UPDATE
                     """)
+                .AsNoTracking()
                 .SingleOrDefaultAsync(cancellationToken);
             if (source is null)
             {
@@ -194,6 +195,7 @@ public sealed class RetrievalItemRepository(
                     ORDER BY "Id"
                     FOR UPDATE
                     """)
+                .AsNoTracking()
                 .ToArrayAsync(cancellationToken);
             var acceptedConcepts = sourceConcepts
                 .Where(concept => concept.ReviewStatus == KnowledgeReviewStatus.Accepted)
@@ -206,6 +208,7 @@ public sealed class RetrievalItemRepository(
                     ORDER BY "Id"
                     FOR UPDATE
                     """)
+                .AsNoTracking()
                 .ToArrayAsync(cancellationToken);
             var acceptedRelationships = sourceRelationships
                 .Where(relationship => relationship.ReviewStatus == KnowledgeReviewStatus.Accepted)

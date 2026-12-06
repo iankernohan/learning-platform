@@ -240,6 +240,9 @@ public sealed class KnowledgeReviewServiceTests
             IReadOnlyList<KnowledgeConcept> concepts,
             IReadOnlyList<KnowledgeRelationship> relationships,
             IReadOnlyList<KnowledgeReviewEvent> reviewHistory,
+            string? subject,
+            string? topic,
+            string[]? tags,
             CancellationToken cancellationToken) =>
             throw new NotImplementedException();
 

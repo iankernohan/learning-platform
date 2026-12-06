@@ -1,3 +1,4 @@
+using PersonalLearning.Api.Operations;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Domain.LearningSources;
 
@@ -11,6 +12,9 @@ public static class LearningSourcesEndpoints
 
         sources.MapPost("", CreateAsync)
             .Produces<LearningSourceResponse>(StatusCodes.Status201Created)
+            .ProducesValidationProblem();
+        sources.MapPost("/capture-and-process", CaptureAndProcessAsync)
+            .Produces<CaptureAndProcessResponse>(StatusCodes.Status200OK)
             .ProducesValidationProblem();
         sources.MapGet("", ListAsync)
             .Produces<LearningSourceCollectionResponse>(StatusCodes.Status200OK)
@@ -43,6 +47,69 @@ public static class LearningSourcesEndpoints
         return TypedResults.Created(
             "/api/v1/sources",
             ToResponse(source));
+    }
+
+    private static async Task<IResult> CaptureAndProcessAsync(
+        CreateLearningSourceRequest? request,
+        CaptureAndProcessService service,
+        HttpContext httpContext,
+        ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.OriginalText))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["originalText"] = ["Original text must not be empty."]
+            });
+        }
+
+        var result = await service.CaptureAndProcessAsync(
+            request.OriginalText,
+            request.Subject,
+            request.Topic,
+            request.Source,
+            request.Tags,
+            cancellationToken);
+
+        var workflow = result.Extracted ? "RetrievalItemGeneration" : "KnowledgeProcessing";
+        if (result.ConsentRequired)
+        {
+            OperationalLogging.LogWorkflowWarning(
+                loggerFactory.CreateLogger(OperationalLogging.CategoryName),
+                workflow,
+                "ConsentRequired",
+                StatusCodes.Status200OK,
+                httpContext.TraceIdentifier);
+        }
+        else if (result.AiUnavailable)
+        {
+            OperationalLogging.LogWorkflowWarning(
+                loggerFactory.CreateLogger(OperationalLogging.CategoryName),
+                workflow,
+                "ProviderUnavailable",
+                StatusCodes.Status200OK,
+                httpContext.TraceIdentifier);
+        }
+        else if (result.ProcessingError is not null)
+        {
+            OperationalLogging.LogWorkflowError(
+                loggerFactory.CreateLogger(OperationalLogging.CategoryName),
+                workflow,
+                "WorkflowFailed",
+                StatusCodes.Status200OK,
+                httpContext.TraceIdentifier);
+        }
+
+        return TypedResults.Ok(new CaptureAndProcessResponse(
+            ToResponse(result.Source),
+            result.Saved,
+            result.Extracted,
+            result.ItemsGenerated,
+            result.NeedsReviewCount,
+            result.AiUnavailable,
+            result.ConsentRequired,
+            result.ProcessingError));
     }
 
     private static async Task<IResult> ListAsync(

@@ -882,7 +882,7 @@ public sealed class OperationalHardeningTests
         public Task<KnowledgeRelationship?> FindRelationshipByIdAndUserAsync(Guid relationshipId, string userId, CancellationToken cancellationToken) =>
             Task.FromResult<KnowledgeRelationship?>(null);
 
-        public Task SaveExtractionAsync(Guid sourceId, string userId, Guid attemptId, IReadOnlyList<KnowledgeConcept> concepts, IReadOnlyList<KnowledgeRelationship> relationships, IReadOnlyList<KnowledgeReviewEvent> reviewHistory, CancellationToken cancellationToken) =>
+        public Task SaveExtractionAsync(Guid sourceId, string userId, Guid attemptId, IReadOnlyList<KnowledgeConcept> concepts, IReadOnlyList<KnowledgeRelationship> relationships, IReadOnlyList<KnowledgeReviewEvent> reviewHistory, string? subject, string? topic, string[]? tags, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public Task SaveConceptReviewAsync(KnowledgeConcept concept, KnowledgeReviewEvent reviewEvent, CancellationToken cancellationToken) =>

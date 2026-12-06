@@ -33,7 +33,7 @@ public sealed class AnthropicBenchmarkProviderTests
         var retrieval = AnthropicRetrievalItemGenerator.AdaptedSchema;
         var evaluation = AnthropicAnswerEvaluator.AdaptedSchema;
 
-        Assert.Equal(14, extraction.StrippedConstraints.Count);
+        Assert.Equal(18, extraction.StrippedConstraints.Count);
         Assert.Equal(4, retrieval.StrippedConstraints.Count);
         Assert.Equal(15, evaluation.StrippedConstraints.Count);
 

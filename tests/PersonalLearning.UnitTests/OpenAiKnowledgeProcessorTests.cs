@@ -43,13 +43,24 @@ public sealed class OpenAiKnowledgeProcessorTests
         Assert.Equal(2048, root.GetProperty("max_output_tokens").GetInt32());
         Assert.Equal("json_schema", root.GetProperty("text").GetProperty("format").GetProperty("type").GetString());
         Assert.True(root.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean());
-        Assert.Equal("knowledge-extraction-v2", OpenAiKnowledgeProcessor.PromptVersion);
+        Assert.Equal("knowledge-extraction-v3", OpenAiKnowledgeProcessor.PromptVersion);
         var systemPrompt = root.GetProperty("input")[0].GetProperty("content").GetString()!;
         Assert.Equal(
             OpenAiKnowledgeProcessor.PromptVersion,
             systemPrompt.Split('.')[0].Split(' ').Last());
         Assert.Contains("verbatim contiguous substring", systemPrompt, StringComparison.Ordinal);
         Assert.Contains("no ellipses, edits, combining non-adjacent sentences, or paraphrasing", systemPrompt, StringComparison.Ordinal);
+
+        Assert.Equal("knowledge_extraction_v3", root.GetProperty("text").GetProperty("format").GetProperty("name").GetString());
+        var schema = root.GetProperty("text").GetProperty("format").GetProperty("schema");
+        var properties = schema.GetProperty("properties");
+        Assert.True(properties.TryGetProperty("suggestedSubject", out _));
+        Assert.True(properties.TryGetProperty("suggestedTopic", out _));
+        Assert.True(properties.TryGetProperty("suggestedTags", out _));
+        var required = schema.GetProperty("required").EnumerateArray().Select(item => item.GetString()).ToArray();
+        Assert.Contains("suggestedSubject", required);
+        Assert.Contains("suggestedTopic", required);
+        Assert.Contains("suggestedTags", required);
 
         var userContent = root.GetProperty("input")[1].GetProperty("content").GetString();
         using var projectedSource = JsonDocument.Parse(userContent!);
@@ -58,6 +69,91 @@ public sealed class OpenAiKnowledgeProcessorTests
         Assert.DoesNotContain("unapproved-subject", handler.RequestBody);
         Assert.DoesNotContain("unapproved-topic", handler.RequestBody);
         Assert.DoesNotContain("sourceId", handler.RequestBody);
+    }
+
+    [Fact]
+    public async Task DeserializesPopulatedAndNullSuggestedMetadataInV3Response()
+    {
+        var populatedContract = new KnowledgeExtractionContract(
+            KnowledgeExtractionVersions.Current,
+            [
+                new ExtractedConcept(
+                    "network",
+                    "Neural network",
+                    "A model that learns patterns.",
+                    null,
+                    SourceText,
+                    0.96,
+                    [])
+            ],
+            [],
+            "Computer Science",
+            "Neural Networks",
+            ["ml", "ai"]);
+        var nullContract = new KnowledgeExtractionContract(
+            KnowledgeExtractionVersions.Current,
+            populatedContract.Concepts,
+            [],
+            null,
+            null,
+            null);
+
+        var responses = new Queue<string>([
+            JsonSerializer.Serialize(new
+            {
+                status = "completed",
+                output = new[]
+                {
+                    new
+                    {
+                        content = new[]
+                        {
+                            new
+                            {
+                                type = "output_text",
+                                text = JsonSerializer.Serialize(populatedContract, JsonOptions)
+                            }
+                        }
+                    }
+                }
+            }),
+            JsonSerializer.Serialize(new
+            {
+                status = "completed",
+                output = new[]
+                {
+                    new
+                    {
+                        content = new[]
+                        {
+                            new
+                            {
+                                type = "output_text",
+                                text = JsonSerializer.Serialize(nullContract, JsonOptions)
+                            }
+                        }
+                    }
+                }
+            })
+        ]);
+
+        var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(responses.Dequeue())));
+        using var client = new HttpClient(handler);
+        var processor = new OpenAiKnowledgeProcessor(client, ApiKey, Options());
+
+        var populated = await processor.ExtractAsync(
+            new KnowledgeExtractionRequest(Guid.NewGuid(), SourceText, null, null),
+            CancellationToken.None);
+        Assert.Equal("Computer Science", populated.SuggestedSubject);
+        Assert.Equal("Neural Networks", populated.SuggestedTopic);
+        Assert.Equal(["ml", "ai"], populated.SuggestedTags);
+
+        var empty = await processor.ExtractAsync(
+            new KnowledgeExtractionRequest(Guid.NewGuid(), SourceText, null, null),
+            CancellationToken.None);
+        Assert.Null(empty.SuggestedSubject);
+        Assert.Null(empty.SuggestedTopic);
+        Assert.Null(empty.SuggestedTags);
     }
 
     [Fact]

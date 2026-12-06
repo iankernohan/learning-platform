@@ -61,6 +61,9 @@ public sealed class KnowledgeRepository(LearningDbContext dbContext) : IKnowledg
         IReadOnlyList<KnowledgeConcept> concepts,
         IReadOnlyList<KnowledgeRelationship> relationships,
         IReadOnlyList<KnowledgeReviewEvent> reviewHistory,
+        string? subject,
+        string? topic,
+        string[]? tags,
         CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -79,7 +82,10 @@ public sealed class KnowledgeRepository(LearningDbContext dbContext) : IKnowledg
                         .SetProperty(source => source.LastProcessingAttemptAt, completedAt)
                         .SetProperty(source => source.ProcessingAttemptId, (Guid?)null)
                         .SetProperty(source => source.ProcessingLeaseExpiresAt, (DateTimeOffset?)null)
-                        .SetProperty(source => source.ProcessingErrorCode, (string?)null),
+                        .SetProperty(source => source.ProcessingErrorCode, (string?)null)
+                        .SetProperty(source => source.Subject, subject)
+                        .SetProperty(source => source.Topic, topic)
+                        .SetProperty(source => source.Tags, tags),
                     cancellationToken);
             if (updatedCount == 0)
             {

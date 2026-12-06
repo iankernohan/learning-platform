@@ -93,6 +93,36 @@ public sealed class LearningSource
         ProcessingErrorCode = errorCode;
     }
 
+    public void ApplyInferredMetadata(
+        string? suggestedSubject,
+        string? suggestedTopic,
+        IReadOnlyList<string>? suggestedTags)
+    {
+        if (string.IsNullOrWhiteSpace(Subject) && !string.IsNullOrWhiteSpace(suggestedSubject))
+        {
+            Subject = suggestedSubject.Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(Topic) && !string.IsNullOrWhiteSpace(suggestedTopic))
+        {
+            Topic = suggestedTopic.Trim();
+        }
+
+        if ((Tags is null || Tags.Length == 0) && suggestedTags is { Count: > 0 })
+        {
+            var normalizedTags = suggestedTags
+                .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                .Select(tag => tag.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            if (normalizedTags.Length > 0)
+            {
+                Tags = normalizedTags;
+            }
+        }
+    }
+
     private void EnsureCurrentAttempt(Guid attemptId)
     {
         if (ProcessingAttemptId != attemptId)
