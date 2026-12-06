@@ -39,6 +39,35 @@ export interface PushEnvironmentStatus {
 }
 
 const MAX_DEVICE_LABEL_LENGTH = 100
+const STORED_SUBSCRIPTION_ID_KEY = 'pl.pushSubscriptionId'
+
+export function getStoredPushSubscriptionId(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null
+    const value = window.localStorage.getItem(STORED_SUBSCRIPTION_ID_KEY)
+    return value && value.trim() ? value.trim() : null
+  } catch {
+    return null
+  }
+}
+
+export function setStoredPushSubscriptionId(id: string): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return
+    window.localStorage.setItem(STORED_SUBSCRIPTION_ID_KEY, id)
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
+
+export function clearStoredPushSubscriptionId(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return
+    window.localStorage.removeItem(STORED_SUBSCRIPTION_ID_KEY)
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
 
 async function readErrorMessage(response: Response, fallback: string): Promise<string> {
   const problem = await response.json().catch(() => null)

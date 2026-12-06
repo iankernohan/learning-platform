@@ -128,6 +128,7 @@ function stubSupportedPushBrowser(options?: {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('fetch', fetchMock)
+  window.localStorage.clear()
 })
 
 afterEach(() => {
@@ -359,5 +360,146 @@ describe('review preference settings', () => {
     expect(
       (screen.getByRole('button', { name: 'Enable push on this device' }) as HTMLButtonElement).disabled,
     ).toBe(true)
+  })
+
+  it('shows unsupported-browser banner on non-iOS browsers without PushManager', async () => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101',
+      platform: 'Linux x86_64',
+      maxTouchPoints: 0,
+    })
+    mockPushApis()
+
+    render(<ReviewPreferencesSettings token="access" />)
+
+    expect(await screen.findByText('This browser does not support Web Push notifications.')).toBeTruthy()
+    expect(
+      (screen.getByRole('button', { name: 'Enable push on this device' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+  })
+
+  it('handles dismissed and denied Notification.requestPermission() on click without subscribing', async () => {
+    const { requestPermission, subscribe } = stubSupportedPushBrowser({
+      requestPermissionResult: 'default',
+    })
+    mockPushApis()
+
+    render(<ReviewPreferencesSettings token="access" />)
+
+    const button = screen.getByRole('button', { name: 'Enable push on this device' }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+
+    fireEvent.click(button)
+    expect(await screen.findByText(/Notification permission was dismissed/)).toBeTruthy()
+    expect(subscribe).not.toHaveBeenCalled()
+
+    requestPermission.mockResolvedValueOnce('denied')
+    fireEvent.click(button)
+    expect(
+      await screen.findByText(/Notifications are blocked in your browser or iOS Settings/),
+    ).toBeTruthy()
+    expect(button.disabled).toBe(true)
+    expect(subscribe).not.toHaveBeenCalled()
+  })
+
+  it('does not leave pushLoading stuck when getRegistration resolves undefined and keeps button disabled on config load failure', async () => {
+    vi.stubGlobal('Notification', {
+      permission: 'default',
+      requestPermission: vi.fn(),
+    })
+    vi.stubGlobal('PushManager', function PushManager() {})
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/125.0.0.0',
+      platform: 'MacIntel',
+      maxTouchPoints: 0,
+      serviceWorker: {
+        getRegistration: vi.fn().mockResolvedValue(undefined),
+        ready: new Promise(() => {}), // Never resolves when no SW is registered
+      },
+    })
+    mockPushApis()
+
+    render(<ReviewPreferencesSettings token="access" />)
+
+    await waitFor(() => {
+      expect(
+        (screen.getByRole('button', { name: 'Enable push on this device' }) as HTMLButtonElement).disabled,
+      ).toBe(false)
+    })
+
+    cleanup()
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/review-preferences') return Promise.resolve(response(defaults))
+      if (url === '/api/v1/push-subscriptions/config') return Promise.reject(new Error('Config unavailable'))
+      if (url === '/api/v1/push-subscriptions') return Promise.resolve(response({ items: [] }))
+      return Promise.resolve(response({}, 404))
+    })
+
+    render(<ReviewPreferencesSettings token="access" />)
+    expect(await screen.findByText('Config unavailable')).toBeTruthy()
+    expect(
+      (screen.getByRole('button', { name: 'Enable push on this device' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+  })
+
+  it('deletes the exact subscription on disable when multiple devices share an endpointHost via stored ID, and warns if unidentifiable', async () => {
+    const unsubscribeMock = vi.fn().mockResolvedValue(true)
+    const existingSub = {
+      endpoint: 'https://web.push.apple.com/sub/device-2',
+      toJSON: () => ({
+        endpoint: 'https://web.push.apple.com/sub/device-2',
+        keys: { p256dh: 'p256dh-val', auth: 'auth-val' },
+      }),
+      getKey: () => null,
+      unsubscribe: unsubscribeMock,
+    } as unknown as PushSubscription
+
+    stubSupportedPushBrowser({ existingSubscription: existingSub })
+    window.localStorage.setItem('pl.pushSubscriptionId', 'sub-2')
+
+    const sharedDevices = [
+      {
+        id: 'sub-1',
+        endpointHost: 'web.push.apple.com',
+        deviceLabel: 'iPhone (Safari)',
+        createdAt: '2026-12-05T10:00:00Z',
+        lastUsedAt: null,
+      },
+      {
+        id: 'sub-2',
+        endpointHost: 'web.push.apple.com',
+        deviceLabel: 'iPad (Safari)',
+        createdAt: '2026-12-06T10:00:00Z',
+        lastUsedAt: null,
+      },
+    ]
+
+    mockPushApis({ devices: sharedDevices })
+
+    render(<ReviewPreferencesSettings token="access" />)
+
+    const disableButton = await screen.findByRole('button', { name: 'Disable push on this device' })
+    fireEvent.click(disableButton)
+
+    expect(await screen.findByText('Push notifications disabled on this device.')).toBeTruthy()
+    expect(
+      fetchMock.mock.calls.find(
+        ([url, init]) => url === '/api/v1/push-subscriptions/sub-2' && init?.method === 'DELETE',
+      ),
+    ).toBeTruthy()
+    expect(screen.getByText('iPhone (Safari)')).toBeTruthy()
+    expect(screen.queryByText('iPad (Safari)')).toBeNull()
+
+    // Now simulate a reload where localStorage was cleared and multiple devices still share the host
+    cleanup()
+    window.localStorage.clear()
+    mockPushApis({ devices: sharedDevices })
+    render(<ReviewPreferencesSettings token="access" />)
+
+    const disableAgain = await screen.findByRole('button', { name: 'Disable push on this device' })
+    fireEvent.click(disableAgain)
+    expect(
+      await screen.findByText(/multiple registered devices share this push service/i),
+    ).toBeTruthy()
   })
 })

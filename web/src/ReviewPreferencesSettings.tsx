@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Alert, Box, Button, Divider, FormControlLabel, Stack, Switch, TextField, Typography } from '@mui/material'
 import {
+  clearStoredPushSubscriptionId,
   deletePushSubscription,
   detectPushEnvironment,
   extractPushSubscriptionPayload,
   getPushSubscriptionConfig,
+  getStoredPushSubscriptionId,
   inferDeviceLabel,
   listPushSubscriptions,
+  setStoredPushSubscriptionId,
   upsertPushSubscription,
   urlBase64ToUint8Array,
 } from './pushNotifications'
@@ -128,36 +131,48 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
       getPushSubscriptionConfig(token),
       listPushSubscriptions(token),
     ])
-      .then(async ([config, devices]) => {
+      .then(([config, devices]) => {
         if (!active) return
         setPushError('')
         setPushPermission(env.permission)
         setPushConfig(config)
         setPushDevices(devices)
+        setPushLoading(false)
 
         if (env.supported && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-          try {
-            const registration = await navigator.serviceWorker.ready
-            const existingSub = await registration.pushManager?.getSubscription()
-            if (!active) return
-            setLocalSubscription(existingSub ?? null)
-            if (existingSub) {
-              const host = safeEndpointHost(existingSub.endpoint)
-              const matched = host ? devices.filter((d) => d.endpointHost === host) : []
-              if (matched.length === 1) {
-                setCurrentDeviceId(matched[0].id)
+          const resolveRegistration =
+            typeof navigator.serviceWorker.getRegistration === 'function'
+              ? navigator.serviceWorker.getRegistration()
+              : navigator.serviceWorker.ready
+
+          resolveRegistration
+            .then((registration) => registration?.pushManager?.getSubscription() ?? null)
+            .then((existingSub) => {
+              if (!active) return
+              setLocalSubscription(existingSub ?? null)
+              if (existingSub) {
+                const storedId = getStoredPushSubscriptionId()
+                if (storedId && devices.some((d) => d.id === storedId)) {
+                  setCurrentDeviceId(storedId)
+                  return
+                }
+                const host = safeEndpointHost(existingSub.endpoint)
+                const matched = host ? devices.filter((d) => d.endpointHost === host) : []
+                if (matched.length === 1) {
+                  setCurrentDeviceId(matched[0].id)
+                }
               }
-            }
-          } catch {
-            // Service worker may not be active in all environments.
-          }
+            })
+            .catch(() => {
+              // Service worker may not be active in all environments.
+            })
         }
       })
       .catch((error: unknown) => {
-        if (active) setPushError(message(error))
-      })
-      .finally(() => {
-        if (active) setPushLoading(false)
+        if (active) {
+          setPushError(message(error))
+          setPushLoading(false)
+        }
       })
 
     return () => { active = false }
@@ -229,6 +244,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
       const saved = await upsertPushSubscription(token, payload)
       setLocalSubscription(subscription)
       setCurrentDeviceId(saved.id)
+      setStoredPushSubscriptionId(saved.id)
       setPushDevices((current) => {
         const filtered = current.filter((item) => item.id !== saved.id)
         return [saved, ...filtered]
@@ -248,12 +264,17 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
     try {
       let subscription = localSubscription
       if (!subscription && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-        const registration = await navigator.serviceWorker.ready
-        subscription = await registration.pushManager.getSubscription()
+        const registration =
+          typeof navigator.serviceWorker.getRegistration === 'function'
+            ? await navigator.serviceWorker.getRegistration()
+            : await navigator.serviceWorker.ready
+        subscription = (await registration?.pushManager?.getSubscription()) ?? null
       }
 
+      const storedId = getStoredPushSubscriptionId()
       const targetId =
         currentDeviceId ??
+        (storedId && pushDevices.some((d) => d.id === storedId) ? storedId : null) ??
         (subscription
           ? (() => {
               const host = safeEndpointHost(subscription.endpoint)
@@ -269,11 +290,16 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
       if (targetId) {
         await deletePushSubscription(token, targetId)
         setPushDevices((current) => current.filter((item) => item.id !== targetId))
+        setPushSuccess('Push notifications disabled on this device.')
+      } else {
+        setPushSuccess(
+          'Push notifications were disabled on this browser, but multiple registered devices share this push service. Remove the matching device from the list below if needed.',
+        )
       }
 
+      clearStoredPushSubscriptionId()
       setLocalSubscription(null)
       setCurrentDeviceId(null)
-      setPushSuccess('Push notifications disabled on this device.')
     } catch (error) {
       setPushError(message(error))
     } finally {
@@ -288,10 +314,11 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
     try {
       await deletePushSubscription(token, id)
       setPushDevices((current) => current.filter((item) => item.id !== id))
-      if (id === currentDeviceId) {
+      if (id === currentDeviceId || id === getStoredPushSubscriptionId()) {
         if (localSubscription) {
           await localSubscription.unsubscribe().catch(() => undefined)
         }
+        clearStoredPushSubscriptionId()
         setLocalSubscription(null)
         setCurrentDeviceId(null)
       }
@@ -356,7 +383,8 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
   const canSubscribeDevice =
     pushEnv.supported &&
     pushPermission !== 'denied' &&
-    !backendPushDisabled &&
+    pushConfig?.enabled === true &&
+    Boolean(pushConfig.vapidPublicKey) &&
     !pushLoading &&
     !pushBusy
 
