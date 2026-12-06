@@ -4,6 +4,8 @@ import {
   Box,
   Button,
   Chip,
+  Collapse,
+  Divider,
   MenuItem,
   Stack,
   TextField,
@@ -69,21 +71,31 @@ function historyFor(
 function ReviewHistory({ events }: { events: KnowledgeReviewEvent[] }) {
   if (events.length === 0) return null
   return (
-    <Box>
+    <Stack spacing={1}>
       <Typography variant="subtitle2">Review history</Typography>
-      <Stack component="ul" spacing={1} sx={{ pl: 2 }}>
+      <Stack component="ul" spacing={1} sx={{ m: 0, p: 0, listStyle: 'none' }}>
         {events.map((event) => (
-          <Box component="li" key={event.id}>
-            <Typography>
+          <Box
+            component="li"
+            key={event.id}
+            sx={{
+              p: 1.25,
+              borderRadius: 1.5,
+              bgcolor: 'background.default',
+              border: 1,
+              borderColor: 'divider',
+            }}
+          >
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600 }}>
               {event.action} · {event.actor} · {new Date(event.createdAt).toLocaleString()}
             </Typography>
-            {event.oldValue && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>Before: {event.oldValue}</Typography>}
-            {event.newValue && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>After: {event.newValue}</Typography>}
-            {event.note && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>Note: {event.note}</Typography>}
+            {event.oldValue && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>Before: {event.oldValue}</Typography>}
+            {event.newValue && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>After: {event.newValue}</Typography>}
+            {event.note && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>Note: {event.note}</Typography>}
           </Box>
         ))}
       </Stack>
-    </Box>
+    </Stack>
   )
 }
 
@@ -96,12 +108,18 @@ function ItemState({
   confidence: number
   flags: string[]
 }) {
+  const statusColor = status === 'Accepted'
+    ? 'success'
+    : status === 'Rejected'
+      ? 'default'
+      : 'warning'
+
   return (
-    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-      <Chip size="small" label={status} />
-      <Chip size="small" label={`Confidence: ${confidence}`} />
-      {flags.map((flag) => <Chip size="small" color="warning" label={flag} key={flag} />)}
-      {flags.length === 0 && <Typography variant="body2">No review flags</Typography>}
+    <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+      <Chip size="small" label={status} color={statusColor} variant="outlined" />
+      <Chip size="small" variant="outlined" label={`Confidence: ${confidence}`} />
+      {flags.map((flag) => <Chip size="small" color="warning" variant="outlined" label={flag} key={flag} />)}
+      {flags.length === 0 && <Typography variant="caption" color="text.secondary">No review flags</Typography>}
     </Stack>
   )
 }
@@ -128,17 +146,30 @@ function ConceptEditor({
   onReview: (action: KnowledgeReviewAction) => void
 }) {
   return (
-    <Stack spacing={1.5} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
-      <Typography variant="subtitle2">Source evidence</Typography>
-      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-        {concept.evidence}
-      </Typography>
-      <TextField label="Concept name" size="small" value={draft.name} disabled={busy} onChange={(event) => onDraftChange({ ...draft, name: event.target.value })} />
-      <TextField label="Definition" size="small" multiline minRows={2} value={draft.definition} disabled={busy} onChange={(event) => onDraftChange({ ...draft, definition: event.target.value })} />
-      <TextField label="Explanation (optional)" size="small" multiline minRows={2} value={draft.explanation} disabled={busy} onChange={(event) => onDraftChange({ ...draft, explanation: event.target.value })} />
+    <Stack spacing={1.5} sx={{ pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
+      <Box
+        sx={{
+          p: 1.25,
+          borderRadius: 1.5,
+          bgcolor: 'background.default',
+          border: 1,
+          borderColor: 'divider',
+        }}
+      >
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600, mb: 0.5 }}>
+          Source evidence
+        </Typography>
+        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {concept.evidence}
+        </Typography>
+      </Box>
+      <TextField label="Concept name" size="small" fullWidth value={draft.name} disabled={busy} onChange={(event) => onDraftChange({ ...draft, name: event.target.value })} />
+      <TextField label="Definition" size="small" fullWidth multiline minRows={2} value={draft.definition} disabled={busy} onChange={(event) => onDraftChange({ ...draft, definition: event.target.value })} />
+      <TextField label="Explanation (optional)" size="small" fullWidth multiline minRows={2} value={draft.explanation} disabled={busy} onChange={(event) => onDraftChange({ ...draft, explanation: event.target.value })} />
       <TextField
         label="Application evidence (optional exact source excerpt)"
         size="small"
+        fullWidth
         multiline
         minRows={2}
         value={draft.applicationEvidence}
@@ -146,18 +177,18 @@ function ConceptEditor({
         onChange={(event) => onDraftChange({ ...draft, applicationEvidence: event.target.value })}
       />
       {concept.applicationEvidence && (
-        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           Current application evidence: {concept.applicationEvidence}
         </Typography>
       )}
       <Box>
-        <Button size="small" variant="outlined" disabled={busy} onClick={onCorrect}>
+        <Button size="small" variant="outlined" disabled={busy} onClick={onCorrect} sx={{ minHeight: 40 }}>
           Save concept correction
         </Button>
       </Box>
-      <TextField label="Clarification note" size="small" value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
+      <TextField label="Clarification note" size="small" fullWidth value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        <Button size="small" disabled={busy || !note.trim()} onClick={() => onReview('clarify')}>
+        <Button size="small" variant="outlined" disabled={busy || !note.trim()} onClick={() => onReview('clarify')} sx={{ minHeight: 40 }}>
           Request concept clarification
         </Button>
       </Stack>
@@ -194,25 +225,25 @@ function ConceptRow({
   const isNeedsReview = concept.reviewStatus === 'NeedsReview' || concept.reviewStatus === 'ClarificationRequested'
 
   return (
-    <Stack component="article" spacing={1} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Typography component="h4" variant="subtitle1" sx={{ fontWeight: 600 }}>
+    <Stack component="article" spacing={1.25} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 1.5, sm: 2 }, bgcolor: 'background.paper' }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+        <Stack spacing={0.75} sx={{ minWidth: 0, flex: 1 }}>
+          <Typography component="h4" variant="subtitle1" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
             {concept.name}
           </Typography>
           <ItemState status={concept.reviewStatus} confidence={concept.confidence} flags={concept.reviewFlags} />
         </Stack>
-        <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', flexShrink: 0 }}>
           {concept.reviewStatus !== 'Accepted' && (
-            <Button size="small" variant={isNeedsReview ? 'contained' : 'text'} disabled={busy} onClick={() => onReview('accept')}>
+            <Button size="small" variant={isNeedsReview ? 'contained' : 'outlined'} disabled={busy} onClick={() => onReview('accept')} sx={{ minHeight: 36 }}>
               Accept
             </Button>
           )}
-          <Button size="small" variant="text" disabled={busy} onClick={onToggleExpand}>
+          <Button size="small" variant="text" disabled={busy} onClick={onToggleExpand} sx={{ minHeight: 36 }}>
             {expanded ? 'Hide details' : isNeedsReview ? 'Edit' : 'Inspect / edit'}
           </Button>
           {concept.reviewStatus !== 'Rejected' && (
-            <Button size="small" color="error" variant="text" disabled={busy} onClick={() => onReview('reject')}>
+            <Button size="small" color="error" variant="text" disabled={busy} onClick={() => onReview('reject')} sx={{ minHeight: 36 }}>
               Reject
             </Button>
           )}
@@ -269,15 +300,28 @@ function RelationshipEditor({
   onReview: (action: KnowledgeReviewAction) => void
 }) {
   return (
-    <Stack spacing={1.5} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
-      <Typography variant="subtitle2">Source evidence</Typography>
-      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-        {relationship.evidence}
-      </Typography>
+    <Stack spacing={1.5} sx={{ pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
+      <Box
+        sx={{
+          p: 1.25,
+          borderRadius: 1.5,
+          bgcolor: 'background.default',
+          border: 1,
+          borderColor: 'divider',
+        }}
+      >
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600, mb: 0.5 }}>
+          Source evidence
+        </Typography>
+        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {relationship.evidence}
+        </Typography>
+      </Box>
       <TextField
         label="Relationship type"
         select
         size="small"
+        fullWidth
         value={relationshipType}
         disabled={busy}
         onChange={(event) => onTypeChange(event.target.value)}
@@ -287,13 +331,13 @@ function RelationshipEditor({
         ))}
       </TextField>
       <Box>
-        <Button size="small" variant="outlined" disabled={busy} onClick={onCorrect}>
+        <Button size="small" variant="outlined" disabled={busy} onClick={onCorrect} sx={{ minHeight: 40 }}>
           Save relationship correction
         </Button>
       </Box>
-      <TextField label="Clarification note" size="small" value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
+      <TextField label="Clarification note" size="small" fullWidth value={note} disabled={busy} onChange={(event) => onNoteChange(event.target.value)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        <Button size="small" disabled={busy || !note.trim()} onClick={() => onReview('clarify')}>
+        <Button size="small" variant="outlined" disabled={busy || !note.trim()} onClick={() => onReview('clarify')} sx={{ minHeight: 40 }}>
           Request relationship clarification
         </Button>
       </Stack>
@@ -333,25 +377,25 @@ function RelationshipRow({
   const title = `${labels.get(relationship.fromConceptId) ?? 'Unknown concept'} — ${relationship.type} → ${labels.get(relationship.toConceptId) ?? 'Unknown concept'}`
 
   return (
-    <Stack component="article" spacing={1} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Typography component="h4" variant="subtitle1" sx={{ fontWeight: 600 }}>
+    <Stack component="article" spacing={1.25} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 1.5, sm: 2 }, bgcolor: 'background.paper' }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+        <Stack spacing={0.75} sx={{ minWidth: 0, flex: 1 }}>
+          <Typography component="h4" variant="subtitle1" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
             {title}
           </Typography>
           <ItemState status={relationship.reviewStatus} confidence={relationship.confidence} flags={relationship.reviewFlags} />
         </Stack>
-        <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', flexShrink: 0 }}>
           {relationship.reviewStatus !== 'Accepted' && (
-            <Button size="small" variant={isNeedsReview ? 'contained' : 'text'} disabled={busy} onClick={() => onReview('accept')}>
+            <Button size="small" variant={isNeedsReview ? 'contained' : 'outlined'} disabled={busy} onClick={() => onReview('accept')} sx={{ minHeight: 36 }}>
               Accept
             </Button>
           )}
-          <Button size="small" variant="text" disabled={busy} onClick={onToggleExpand}>
+          <Button size="small" variant="text" disabled={busy} onClick={onToggleExpand} sx={{ minHeight: 36 }}>
             {expanded ? 'Hide details' : isNeedsReview ? 'Edit' : 'Inspect / edit'}
           </Button>
           {relationship.reviewStatus !== 'Rejected' && (
-            <Button size="small" color="error" variant="text" disabled={busy} onClick={() => onReview('reject')}>
+            <Button size="small" color="error" variant="text" disabled={busy} onClick={() => onReview('reject')} sx={{ minHeight: 36 }}>
               Reject
             </Button>
           )}
@@ -394,6 +438,8 @@ export function KnowledgeReview({
   const [relationshipTypes, setRelationshipTypes] = useState<Record<string, string>>({})
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
+  const [acceptedOpen, setAcceptedOpen] = useState(true)
+  const [rejectedOpen, setRejectedOpen] = useState(true)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -601,25 +647,52 @@ export function KnowledgeReview({
   }
 
   return (
-    <Stack spacing={2} sx={{ mt: 2 }}>
-      <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-        <Typography component="h3" variant="h6">Knowledge review</Typography>
-        <Button onClick={onClose}>Close knowledge review</Button>
+    <Stack spacing={2.5}>
+      <Stack spacing={1}>
+        <Box>
+          <Button
+            size="small"
+            variant="text"
+            onClick={onClose}
+            sx={{ minHeight: 40, px: 1, ml: -1, color: 'text.secondary' }}
+          >
+            ← Back to Sources
+          </Button>
+        </Box>
+        <Stack spacing={0.75}>
+          <Typography component="h2" variant="h5">Knowledge review</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            Source: {source.subject || source.topic || source.source || source.createdAt}
+          </Typography>
+        </Stack>
       </Stack>
-      <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-        Source: {source.subject || source.topic || source.source || source.createdAt}
-      </Typography>
+
       {error && <Alert severity="error">{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
-      {loading && <Typography role="status">Loading knowledge…</Typography>}
+      {loading && <Typography role="status" variant="body2" color="text.secondary">Loading knowledge…</Typography>}
       <ProviderTransmissionNotice workflow="extraction" />
-      {!loading && !graph && <Button onClick={() => { setLoading(true); void loadKnowledge() }}>Retry loading knowledge</Button>}
+      {!loading && !graph && (
+        <Box>
+          <Button variant="outlined" onClick={() => { setLoading(true); void loadKnowledge() }} sx={{ minHeight: 44 }}>
+            Retry loading knowledge
+          </Button>
+        </Box>
+      )}
       {!loading && graph && <>
-        <Button variant="contained" disabled={busy} onClick={() => void process()}>
-          {busy ? 'Processing…' : 'Process source'}
-        </Button>
+        <Box>
+          <Button
+            variant="contained"
+            disabled={busy}
+            onClick={() => void process()}
+            sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+          >
+            {busy ? 'Processing…' : 'Process source'}
+          </Button>
+        </Box>
         {graph.concepts.length === 0 && graph.relationships.length === 0 && (
-          <Typography>No concepts or relationships are available for this source yet.</Typography>
+          <Typography variant="body2" color="text.secondary">
+            No concepts or relationships are available for this source yet.
+          </Typography>
         )}
 
         {(graph.concepts.length > 0 || graph.relationships.length > 0) && (
@@ -629,7 +702,13 @@ export function KnowledgeReview({
                 Needs Review ({needsReviewCount})
               </Typography>
               {needsReviewCount > 0 && (
-                <Button size="small" variant="contained" disabled={busy} onClick={() => void acceptAllPending()}>
+                <Button
+                  size="small"
+                  variant="contained"
+                  disabled={busy}
+                  onClick={() => void acceptAllPending()}
+                  sx={{ minHeight: 40 }}
+                >
                   Accept all
                 </Button>
               )}
@@ -639,7 +718,7 @@ export function KnowledgeReview({
                 No flagged or low-confidence items need review.
               </Typography>
             ) : (
-              <Stack spacing={1}>
+              <Stack spacing={1.25}>
                 <Typography variant="subtitle2" color="text.secondary">
                   Topic: {topicLabel}
                 </Typography>
@@ -651,30 +730,62 @@ export function KnowledgeReview({
         )}
 
         {acceptedCount > 0 && (
-          <Stack spacing={1} component="section" aria-label="Accepted knowledge">
-            <Typography component="h3" variant="h6">
-              Accepted ({acceptedCount})
-            </Typography>
-            <Typography variant="subtitle2" color="text.secondary">
-              Topic: {topicLabel}
-            </Typography>
-            {acceptedConcepts.map(renderConceptRow)}
-            {acceptedRelationships.map(renderRelationshipRow)}
+          <Stack spacing={1.25} component="section" aria-label="Accepted knowledge">
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+              <Typography component="h3" variant="h6">
+                Accepted ({acceptedCount})
+              </Typography>
+              <Button
+                size="small"
+                variant="text"
+                aria-expanded={acceptedOpen}
+                onClick={() => setAcceptedOpen((open) => !open)}
+                sx={{ minHeight: 36 }}
+              >
+                {acceptedOpen ? 'Hide' : 'Show'}
+              </Button>
+            </Stack>
+            <Collapse in={acceptedOpen}>
+              <Stack spacing={1.25}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  Topic: {topicLabel}
+                </Typography>
+                {acceptedConcepts.map(renderConceptRow)}
+                {acceptedRelationships.map(renderRelationshipRow)}
+              </Stack>
+            </Collapse>
           </Stack>
         )}
 
         {rejectedCount > 0 && (
-          <Stack spacing={1} component="section" aria-label="Rejected knowledge">
-            <Typography component="h3" variant="h6">
-              Rejected ({rejectedCount})
-            </Typography>
-            <Typography variant="subtitle2" color="text.secondary">
-              Topic: {topicLabel}
-            </Typography>
-            {rejectedConcepts.map(renderConceptRow)}
-            {rejectedRelationships.map(renderRelationshipRow)}
+          <Stack spacing={1.25} component="section" aria-label="Rejected knowledge">
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+              <Typography component="h3" variant="h6">
+                Rejected ({rejectedCount})
+              </Typography>
+              <Button
+                size="small"
+                variant="text"
+                aria-expanded={rejectedOpen}
+                onClick={() => setRejectedOpen((open) => !open)}
+                sx={{ minHeight: 36 }}
+              >
+                {rejectedOpen ? 'Hide' : 'Show'}
+              </Button>
+            </Stack>
+            <Collapse in={rejectedOpen}>
+              <Stack spacing={1.25}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  Topic: {topicLabel}
+                </Typography>
+                {rejectedConcepts.map(renderConceptRow)}
+                {rejectedRelationships.map(renderRelationshipRow)}
+              </Stack>
+            </Collapse>
           </Stack>
         )}
+
+        <Divider />
 
         <RetrievalItems
           token={token}

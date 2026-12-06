@@ -58,6 +58,8 @@ describe('source-linked retrieval items', () => {
     expect(screen.getByText('What is a neural network?')).toBeTruthy()
     expect(screen.getByText('Reference answer: A model that learns patterns.')).toBeTruthy()
     expect(screen.getByText('Approved source evidence: Neural networks learn patterns.')).toBeTruthy()
+    const list = screen.getByRole('list')
+    expect(getComputedStyle(list).listStyleType).toBe('none')
     expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sources/source-1/retrieval-items', {
       method: 'POST',
       cache: 'no-store',

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Box, Button, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material'
 import {
   deactivateRetrievalItem,
   generateRetrievalItems,
@@ -126,52 +126,79 @@ export function RetrievalItems({
   }
 
   return (
-    <Stack spacing={2} sx={{ mt: 2 }}>
-      <Box>
+    <Stack spacing={2}>
+      <Stack spacing={1}>
         <Typography component="h3" variant="h6">Source-linked retrieval items</Typography>
         <ProviderTransmissionNotice workflow="retrieval" />
-      </Box>
+      </Stack>
       {error && <Alert severity="error">{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
-      <Box>
-        <Button
-          variant="contained"
-          disabled={busy || loading || busyItemId !== null || editingItemId !== null || approvedConceptCount === 0}
-          onClick={() => void generate()}
-        >
-          {busy ? 'Generating retrieval items…' : 'Generate retrieval items'}
-        </Button>
-        <Button
-          disabled={loading || busy || busyItemId !== null || editingItemId !== null}
-          onClick={() => void loadItems()}
-        >
-          {loading ? 'Loading retrieval items…' : 'Load existing retrieval items'}
-        </Button>
+      <Stack spacing={1}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
+          <Button
+            variant="contained"
+            disabled={busy || loading || busyItemId !== null || editingItemId !== null || approvedConceptCount === 0}
+            onClick={() => void generate()}
+            sx={{ minHeight: 44 }}
+          >
+            {busy ? 'Generating retrieval items…' : 'Generate retrieval items'}
+          </Button>
+          <Button
+            variant="outlined"
+            disabled={loading || busy || busyItemId !== null || editingItemId !== null}
+            onClick={() => void loadItems()}
+            sx={{ minHeight: 44 }}
+          >
+            {loading ? 'Loading retrieval items…' : 'Load existing retrieval items'}
+          </Button>
+        </Stack>
         {approvedConceptCount === 0 && (
-          <Typography variant="body2">Accept at least one concept before generating retrieval items.</Typography>
+          <Typography variant="body2" color="text.secondary">
+            Accept at least one concept before generating retrieval items.
+          </Typography>
         )}
-      </Box>
-      {loading && <Typography role="status">Loading retrieval items…</Typography>}
+      </Stack>
+      {loading && <Typography role="status" variant="body2" color="text.secondary">Loading retrieval items…</Typography>}
       {!loading && hasLoaded && !error && items.length === 0 && (
-        <Typography>No retrieval items have been generated for this source yet.</Typography>
+        <Typography variant="body2" color="text.secondary">
+          No retrieval items have been generated for this source yet.
+        </Typography>
       )}
       {!loading && hasLoaded && error && (
-        <Button onClick={() => void loadItems()}>Retry loading retrieval items</Button>
+        <Box>
+          <Button variant="outlined" onClick={() => void loadItems()} sx={{ minHeight: 44 }}>
+            Retry loading retrieval items
+          </Button>
+        </Box>
       )}
       {items.length > 0 && (
-        <Stack component="ul" spacing={2} sx={{ pl: 2 }}>
+        <Stack component="ul" spacing={1.5} sx={{ listStyle: 'none', m: 0, p: 0 }}>
           {items.map((item) => (
-            <Box component="li" key={item.id}>
-              <Stack component="article" spacing={1}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                  <Typography variant="subtitle2">{item.exerciseType}</Typography>
-                  <Chip size="small" label={item.isActive ? 'Active' : 'Inactive'} />
+            <Paper
+              component="li"
+              variant="outlined"
+              key={item.id}
+              sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2, bgcolor: 'background.paper' }}
+            >
+              <Stack component="article" spacing={1.5}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Chip size="small" variant="outlined" label={item.exerciseType} />
+                    <Chip
+                      size="small"
+                      label={item.isActive ? 'Active' : 'Inactive'}
+                      color={item.isActive ? 'success' : 'default'}
+                      variant="outlined"
+                    />
+                  </Stack>
                 </Stack>
                 {editingItemId === item.id && draft ? (
-                  <>
+                  <Stack spacing={1.5}>
                     <TextField
                       label="Prompt"
                       multiline
+                      minRows={2}
+                      fullWidth
                       value={draft.prompt}
                       disabled={busyItemId === item.id}
                       onChange={(event) => setDraft({ ...draft, prompt: event.target.value })}
@@ -179,6 +206,7 @@ export function RetrievalItems({
                     <TextField
                       select
                       label="Exercise type"
+                      fullWidth
                       value={draft.exerciseType}
                       disabled={busyItemId === item.id}
                       onChange={(event) => setDraft({ ...draft, exerciseType: event.target.value })}
@@ -189,6 +217,8 @@ export function RetrievalItems({
                     <TextField
                       label="Reference answer"
                       multiline
+                      minRows={2}
+                      fullWidth
                       value={draft.referenceAnswer}
                       disabled={busyItemId === item.id}
                       onChange={(event) => setDraft({ ...draft, referenceAnswer: event.target.value })}
@@ -196,63 +226,103 @@ export function RetrievalItems({
                     <TextField
                       label="Evaluation rubric"
                       multiline
+                      minRows={2}
+                      fullWidth
                       value={draft.evaluationRubric}
                       disabled={busyItemId === item.id}
                       onChange={(event) => setDraft({ ...draft, evaluationRubric: event.target.value })}
                     />
-                    <Stack direction="row" spacing={1}>
-                      <Button disabled={busyItemId === item.id} onClick={() => void save(item.id)}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                      <Button
+                        variant="contained"
+                        disabled={busyItemId === item.id}
+                        onClick={() => void save(item.id)}
+                        sx={{ minHeight: 44 }}
+                      >
                         {busyItemId === item.id ? 'Saving…' : 'Save'}
                       </Button>
-                      <Button disabled={busyItemId === item.id} onClick={cancelEdit}>Cancel</Button>
+                      <Button
+                        variant="outlined"
+                        disabled={busyItemId === item.id}
+                        onClick={cancelEdit}
+                        sx={{ minHeight: 44 }}
+                      >
+                        Cancel
+                      </Button>
                     </Stack>
-                  </>
+                  </Stack>
                 ) : (
-                  <>
-                    <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.prompt}</Typography>
-                    <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                  <Stack spacing={1}>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                      {item.prompt}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                       Reference answer: {item.referenceAnswer}
                     </Typography>
-                    <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                       Evaluation rubric: {item.evaluationRubric}
                     </Typography>
-                    <Stack direction="row" spacing={1}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ pt: 0.5 }}>
                       <Button
+                        size="small"
+                        variant="outlined"
                         disabled={busy || loading || busyItemId !== null || editingItemId !== null}
                         onClick={() => edit(item)}
+                        sx={{ minHeight: 44 }}
                       >
                         Edit
                       </Button>
                       {item.isActive ? (
                         <Button
+                          size="small"
+                          variant="outlined"
+                          color="warning"
                           disabled={busy || loading || busyItemId !== null || editingItemId !== null}
                           onClick={() => void setActive(item, false)}
+                          sx={{ minHeight: 44 }}
                         >
                           Deactivate
                         </Button>
                       ) : (
                         <Button
+                          size="small"
+                          variant="outlined"
+                          color="primary"
                           disabled={busy || loading || busyItemId !== null || editingItemId !== null}
                           onClick={() => void setActive(item, true)}
+                          sx={{ minHeight: 44 }}
                         >
                           Reactivate
                         </Button>
                       )}
                     </Stack>
-                  </>
+                  </Stack>
                 )}
-                {item.concepts.map((concept) => (
-                  <Typography key={concept.conceptId} variant="body2">
-                    Approved source evidence: {concept.evidence}
-                  </Typography>
-                ))}
-                {item.relationship && (
-                  <Typography variant="body2">
-                    Approved relationship evidence: {item.relationship.evidence}
-                  </Typography>
+                {(item.concepts.length > 0 || item.relationship) && (
+                  <Stack
+                    spacing={0.5}
+                    sx={{
+                      p: 1.25,
+                      borderRadius: 1.5,
+                      bgcolor: 'background.default',
+                      border: 1,
+                      borderColor: 'divider',
+                    }}
+                  >
+                    {item.concepts.map((concept) => (
+                      <Typography key={concept.conceptId} variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                        Approved source evidence: {concept.evidence}
+                      </Typography>
+                    ))}
+                    {item.relationship && (
+                      <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                        Approved relationship evidence: {item.relationship.evidence}
+                      </Typography>
+                    )}
+                  </Stack>
                 )}
               </Stack>
-            </Box>
+            </Paper>
           ))}
         </Stack>
       )}

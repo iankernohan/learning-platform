@@ -116,7 +116,11 @@ describe('review flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit follow-up' }))
 
     expect(await screen.findByText(/You recalled the main idea/)).toBeTruthy()
-    expect(screen.getByText(/Correctness: PartiallyCorrect · Completeness: Partial/)).toBeTruthy()
+    expect(screen.getByText('Correctness: PartiallyCorrect')).toBeTruthy()
+    expect(screen.getByText('Completeness: Partial')).toBeTruthy()
+    expect(screen.getByText('Conceptual understanding: Partial')).toBeTruthy()
+    expect(screen.getByText('Relevance: Relevant')).toBeTruthy()
+    expect(screen.getByText('Suggested')).toBeTruthy()
     expect(screen.getByText('You wrote: “It memorizes each example.”.')).toBeTruthy()
     expect(screen.getByText(
       'Approved-material correction: Networks do not store exact examples.',
