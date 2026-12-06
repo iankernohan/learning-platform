@@ -1,7 +1,7 @@
 # Deployment Architecture, Hosting Verification, and Production Release/Rollback Runbook
 
 **Document status:** **NOT AUTHORIZED FOR PRODUCTION EXECUTION (PREPARED FOR OWNER REVIEW)**  
-**Related issue:** [#121](https://github.com/iankernohan/learning-platform/issues/121) (Milestone 11: M11-4)  
+**Related issues:** [#121](https://github.com/iankernohan/learning-platform/issues/121) (Milestone 11: M11-4), [#152](https://github.com/iankernohan/learning-platform/issues/152) (Milestone 13: M13-5)  
 **Cross-referenced gates:** [`spec/provider-activation-readiness.md`](provider-activation-readiness.md) (Gate O5), [`spec/architecture.md`](architecture.md) (§3, §11, §14)
 
 > **Scope & Authorization Boundary:**  
@@ -53,19 +53,20 @@ Do **not** assume unverified vendor plan limits or free-tier always-on behavior 
 
 ## 2. Scheduled Worker Assessment (`spec/architecture.md` §11)
 
-**Assessment:** **No scheduled worker or cron job is required for initial MVP launch.**
+**Assessment:** **No always-on background worker is required for initial MVP launch; proactive review reminders use an owner-approved GitHub Actions schedule.**
 
 Rationale verified in the current codebase:
 1. **On-demand daily review selection:** `POST /api/v1/review-sessions/daily` (`ReviewSessionService`) selects due/overdue and new retrieval items on demand from persisted `retrieval_item_scheduling_states` and `review_preferences` without requiring a pre-computed batch job.
 2. **Lazy recovery of expired processing claims:** Knowledge-processing claims in `KnowledgeProcessingService` expire after 5 minutes and are reclaimed lazily on subsequent `POST /api/v1/sources/{sourceId}/process` requests; attempt IDs prevent stale workers from overwriting newer claims.
-3. **No background LLM traffic:** Keeping background jobs absent avoids unprompted outbound model calls and reduces operational surface area (`spec/architecture.md` §11).
+3. **No background LLM traffic:** Keeping background jobs free of AI calls avoids unprompted outbound model traffic and reduces operational surface area (`spec/architecture.md` §11).
 
-**Concrete future triggers that would justify adding an idempotent scheduled job later:**
-- **Asynchronous/queued source processing retries:** If source processing moves from synchronous request-driven execution to automatic background retries without user interaction.
-- **Periodic cleanup of expired transient data:** If transient session or operational records accumulate and require scheduled pruning.
-- **Proactive user notifications/digests (Owner Decision D4, `#137`):** Opt-in Daily Email Digest reminders are supported via `POST /api/v1/internal/reminders/dispatch` (authenticated with `X-Reminder-Dispatch-Secret` against `ReviewReminders__DispatchSecret`). The endpoint is disabled by default (`ReviewReminders__Enabled=false`) and strictly idempotent per user/local day (`review_reminder_dispatches`). When enabled and provisioned by the owner, an external scheduled trigger (Render Cron or GitHub Actions schedule) may invoke it without storing raw notes or answers in reminder payloads.
+**Supported proactive reminder scheduling (Owner Decisions D4, `#137`; D6, `#148`–`#152`):**
+- Opt-in Daily Email Digest and W3C Web Push (VAPID) reminders are triggered via `POST /api/v1/internal/reminders/dispatch` (authenticated with `X-Reminder-Dispatch-Secret` against `ReviewReminders__DispatchSecret`).
+- Both channels remain disabled by default (`ReviewReminders__Enabled=false`, `WebPush__Enabled=false`) and are independently idempotent per user, local day, and channel (`email` / `push`) in `review_reminder_dispatches`.
+- When enabled and provisioned by the owner, the owner-approved [`.github/workflows/dispatch-review-reminders.yml`](../.github/workflows/dispatch-review-reminders.yml) workflow runs on `schedule` (`17 */2 * * *`) and `workflow_dispatch`, warms up `/health/ready` across Render cold starts, and triggers `POST /api/v1/internal/reminders/dispatch` without storing or logging raw notes or answers.
+- Other future triggers (such as queued asynchronous source processing retries or periodic cleanup of expired transient data) remain unimplemented until needed.
 
-Any scheduled job must remain idempotent (`spec/architecture.md` §11) so duplicate execution never creates duplicate retrieval items, review sessions, or reminder emails.
+Any scheduled job must remain idempotent (`spec/architecture.md` §11) so duplicate execution never creates duplicate retrieval items, review sessions, reminder emails, or push notifications.
 
 ---
 
@@ -108,10 +109,55 @@ Verified against `src/PersonalLearning.Api/Program.cs`, `src/PersonalLearning.Ap
 | `<Workflow>__OpenAI__ProviderControlsVerified` | **Non-secret config** | `false` (Stage 1) | Operator assertion; must be `true` to enable Stage 2. |
 | `<Workflow>__OpenAI__ApiKey` | **Server-only secret** | **Unset in Stage 1** | Provisioned in Render secret env **only** when Stage 2 is separately authorized (`spec/provider-activation-readiness.md`). Never expose to frontend or logs. |
 | `<Workflow>__OpenAI__MaxInputBytes` / `MaxOutputTokens` / `MaxRequestBytes` / `MaxResponseBytes` / `MaxRequestsPerProcess` / `MaxRetries` / `RequestTimeoutSeconds` | **Non-secret config** | Unset in Stage 1; required in Stage 2 | Required bounded limits when `Enabled=true` (see `spec/provider-activation-readiness.md` G11 for owner-confirmed Stage 2 baseline values). |
-| `ReviewReminders__Enabled` | **Non-secret config** | `false` | Enables `SmtpReviewReminderSender` for `POST /api/v1/internal/reminders/dispatch`. When `false`, dispatch returns HTTP `503`. |
+| `ReviewReminders__Enabled` | **Non-secret config** | `false` | Enables `SmtpReviewReminderSender` (Daily Email Digest) for `POST /api/v1/internal/reminders/dispatch`. When **both** `ReviewReminders__Enabled=false` and `WebPush__Enabled=false`, dispatch returns HTTP `503`. |
 | `ReviewReminders__DispatchSecret` | **Server-only secret** | Unset by default | Shared secret required in `X-Reminder-Dispatch-Secret` for `POST /api/v1/internal/reminders/dispatch`. Unset/mismatched rejects with HTTP `401`. |
-| `ReviewReminders__ReviewAppUrl` | **Non-secret config** | Required when `Enabled=true` | Absolute HTTPS URL to the review view (e.g., `https://<host>/?view=review`). |
+| `ReviewReminders__ReviewAppUrl` | **Non-secret config** | Required when email or push enabled | Absolute HTTPS URL to the review view (e.g., `https://<owner>.github.io/<repo>/?tab=review`; `App.tsx` accepts `?tab=review` or `?view=review`). Startup fails closed if unset when either `ReviewReminders__Enabled=true` or `WebPush__Enabled=true`. |
 | `ReviewReminders__Smtp__Host` / `Port` / `FromAddress` / `Username` / `Password` / `EnableSsl` | **Server-only config/secret** | Unset by default | Transactional SMTP provider credentials (`Password` is server-only secret). Provisioning remains owner-gated. |
+| `WebPush__Enabled` | **Non-secret config** | `false` | Enables `LibWebPushReminderSender` for `POST /api/v1/internal/reminders/dispatch` and exposes `enabled: true` + `vapidPublicKey` on `GET /api/v1/push-subscriptions/config`. |
+| `WebPush__Subject` | **Non-secret config** | Required when `WebPush__Enabled=true` | VAPID contact URI: valid `mailto:` email URI or `https://` origin URI (validated fail-closed at startup by `WebPushOptions`). |
+| `WebPush__PublicKey` | **Non-secret config** | Required when `WebPush__Enabled=true` | Base64url-encoded 65-byte uncompressed VAPID P-256 public key (served to authenticated browsers for `pushManager.subscribe`). |
+| `WebPush__PrivateKey` | **Server-only secret** | **Unset by default** | Base64url-encoded 32-byte VAPID P-256 private key (`WebPushOptions`). Provision in Render secret env only; never expose to the frontend, logs, or Git. |
+
+### 3.3 VAPID Keypair Generation, Render Web Push Setup, and GitHub Actions Secrets
+
+Provisioning live VAPID keys, `ReviewReminders__DispatchSecret`, Render environment variables, and GitHub Actions repository secrets are **owner-executed operational steps** (`AGENTS.md` §10).
+
+1. **Generate a VAPID P-256 keypair offline (never commit keys to Git):**
+   Using Node.js 26 LTS (already a repository prerequisite):
+   ```sh
+   node -e '
+   const crypto = require("crypto");
+   const { publicKey, privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+   const pubJwk = publicKey.export({ format: "jwk" });
+   const privJwk = privateKey.export({ format: "jwk" });
+   const pubRaw = Buffer.concat([
+     Buffer.from([0x04]),
+     Buffer.from(pubJwk.x, "base64url"),
+     Buffer.from(pubJwk.y, "base64url")
+   ]);
+   const privRaw = Buffer.from(privJwk.d, "base64url");
+   console.log("WebPush__PublicKey=" + pubRaw.toString("base64url"));
+   console.log("WebPush__PrivateKey=" + privRaw.toString("base64url"));
+   '
+   ```
+   Also generate a high-entropy dispatch secret (for example, `openssl rand -base64 32`).
+
+2. **Configure Render API environment variables:**
+   - `WebPush__Enabled=true`
+   - `WebPush__Subject=mailto:<your-contact-email>` (or `https://<your-frontend-origin>`)
+   - `WebPush__PublicKey=<generated 65-byte base64url public key>`
+   - `WebPush__PrivateKey=<generated 32-byte base64url private key>` *(Render Secret)*
+   - `ReviewReminders__DispatchSecret=<generated dispatch secret>` *(Render Secret)*
+   - `ReviewReminders__ReviewAppUrl=https://<owner>.github.io/<repo>/?tab=review` (matching your deployed frontend origin)
+
+   Note: `WebPush__Enabled=true` can be enabled independently of `ReviewReminders__Enabled` (SMTP email). Startup fails closed if `WebPush__Subject`, `WebPush__PublicKey`, `WebPush__PrivateKey`, or `ReviewReminders__ReviewAppUrl` is missing or malformed.
+
+3. **Configure GitHub Actions repository settings for [`.github/workflows/dispatch-review-reminders.yml`](../.github/workflows/dispatch-review-reminders.yml):**
+   - **Repository Secret:** `REMINDER_DISPATCH_SECRET` — must match Render's `ReviewReminders__DispatchSecret`.
+   - **Repository Variable:** `REMINDER_API_BASE_URL` — exact HTTPS origin of the Render API (e.g., `https://<service>.onrender.com`, no trailing path). If unset, the workflow falls back to `vars.VITE_API_BASE_URL`.
+   - **Skip-when-unconfigured behavior:** Until both the API base URL variable and `REMINDER_DISPATCH_SECRET` are configured, the workflow exits `0` with a clear `::notice::` rather than failing scheduled runs prior to owner provisioning.
+   - **Cold-start & log hygiene behavior:** The workflow runs on `schedule` (`17 */2 * * *`) and `workflow_dispatch` with `permissions: {}` and `concurrency` (`cancel-in-progress: false`), warms up `GET /health/ready` (up to 4 attempts, `--max-time 45`), then posts `POST /api/v1/internal/reminders/dispatch` with `X-Reminder-Dispatch-Secret` (`--max-time 90`, bounded retries on `000`/`502`/`503`/`504`). It never logs `REMINDER_DISPATCH_SECRET` or raw response bodies—only HTTP status codes and aggregate dispatch counts.
+   - **GitHub 60-day inactivity pause:** In public repositories, GitHub Actions automatically disables `schedule` workflows after 60 days without repository commits and notifies the owner. To resume scheduled reminders after a pause, open **Actions → Dispatch Review Reminders → Enable workflow** in the GitHub UI (or run `gh workflow enable dispatch-review-reminders.yml`).
 
 ---
 
@@ -136,7 +182,7 @@ Before applying migrations to a production Supabase PostgreSQL database (only af
      --startup-project src/PersonalLearning.Infrastructure \
      --output /tmp/learning-migrations.sql
    ```
-3. **Review `/tmp/learning-migrations.sql`:** Confirm all statements are additive (`InitialLearningSources` through `AddReviewReminders` — 14 `public` tables including `__EFMigrationsHistory`) and contain no unexpected `DROP` or destructive `ALTER` statements.
+3. **Review `/tmp/learning-migrations.sql`:** Confirm all statements are additive (`InitialLearningSources` through `AddReviewReminderDispatchChannel`, including M12/M13 migrations `20261206005517_AddReviewSessionItemFollowUpTurns`, `20261206025913_AddReviewReminders`, `20261206175724_AddPushSubscriptionsAndPreferences`, and `20261206181828_AddReviewReminderDispatchChannel` — 15 `public` tables including `__EFMigrationsHistory`) and contain no unexpected `DROP` or destructive `ALTER` statements.
 4. **Apply only after explicit owner approval:** Execute against the approved production Supabase PostgreSQL target (via `psql -v ON_ERROR_STOP=1` with the reviewed script or `dotnet ef database update` using the direct/session connection string).
 
 ### 4.2 Supabase PostgREST / Row Level Security (RLS) Lockdown
@@ -158,6 +204,7 @@ Because `web/` embeds `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Supab
    ALTER TABLE public.review_logs ENABLE ROW LEVEL SECURITY;
    ALTER TABLE public.review_preferences ENABLE ROW LEVEL SECURITY;
    ALTER TABLE public.review_reminder_dispatches ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
    ALTER TABLE public.provider_consents ENABLE ROW LEVEL SECURITY;
 
    REVOKE ALL ON TABLE
@@ -174,6 +221,7 @@ Because `web/` embeds `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Supab
      public.review_logs,
      public.review_preferences,
      public.review_reminder_dispatches,
+     public.push_subscriptions,
      public.provider_consents
    FROM anon, authenticated;
    ```
@@ -184,6 +232,7 @@ Because `web/` embeds `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Supab
 
 1. **Application / configuration rollback (first-line, zero data loss):**
    - Revert the API container image tag or Render deployment to the previous known-good revision, and/or set `<Workflow>__OpenAI__Enabled=false` to immediately disable AI calls (`spec/provider-activation-readiness.md` §5).
+   - To disable Web Push reminders without data loss, set `WebPush__Enabled=false` on Render (preserving existing `push_subscriptions` and `review_reminder_dispatches` rows) and/or disable `.github/workflows/dispatch-review-reminders.yml` in GitHub Actions (**Actions → Dispatch Review Reminders → Disable workflow** or `gh workflow disable dispatch-review-reminders.yml`).
    - Leave all additive EF Core migrations intact in PostgreSQL.
 2. **Preserve append-only and consent records:**
    - **Never** run `AddProviderConsent` down migration without first exporting `provider_consents` (dropping it deletes user consent and withdrawal timestamps).
@@ -218,6 +267,29 @@ Deploy `PersonalLearning.Api` (`Dockerfile`) and `web/` with **all three AI work
 
 Do **not** combine Stage 2 with Stage 1. After Stage 1 is verified, controlled activation of `OpenAI` (`gpt-6-luna`) is governed exclusively by [`spec/provider-activation-readiness.md`](provider-activation-readiness.md) (Gates `O1`–`O6`, server-side `<Workflow>__OpenAI__ApiKey` provisioning, baseline operational limits, and separate explicit owner authorizations).
 
+### Live iPhone Web Push Verification Checklist (M13)
+
+Execute after applying M13 migrations + `public.push_subscriptions` RLS (§4.1–§4.2), provisioning Render `WebPush__*` and `ReviewReminders__*` settings + GitHub Actions secrets (§3.3), and deploying GitHub Pages from `main`:
+
+1. **Install as Home Screen PWA on iPhone (iOS 16.4+):**
+   - Open the GitHub Pages URL in **iOS Safari**.
+   - Tap **Share → Add to Home Screen** and confirm the app icon and title appear.
+   - Close Safari and launch the app from the **Home Screen** (iOS Web Push requires standalone Home Screen mode).
+2. **Sign in and opt in via Settings:**
+   - Sign in with your Supabase Auth account.
+   - Ensure you have at least one due retrieval item (or create/activate one if testing on a fresh account).
+   - Open **Settings**, toggle **Enable push notifications** on, set **Reminder timezone** and **Preferred reminder hour** so the current local hour is at or after the reminder hour, and click **Save review settings**.
+   - Tap **Enable push on this device**, accept the iOS notification permission prompt, and verify the device appears under **Registered devices** (`push_subscriptions`).
+3. **Trigger on-demand dispatch via GitHub Actions:**
+   - Run **Actions → Dispatch Review Reminders → Run workflow** (`workflow_dispatch`, or `gh workflow run dispatch-review-reminders.yml`).
+   - Confirm the workflow logs HTTP `200`, `pushSentCount >= 1`, and zero secrets or raw response bodies.
+4. **Verify privacy and deep-linking on the iPhone:**
+   - Confirm the lock-screen / Notification Center alert shows only due counts and generic reminder text (never raw learning notes, concept definitions, or answers).
+   - Tap the notification and verify the installed Home Screen PWA opens directly on the **Review** tab (`?tab=review`).
+5. **Test idempotency and rollback readiness:**
+   - Re-run `workflow_dispatch` on the same local day and verify `skippedAlreadyDispatchedCount >= 1` and `pushSentCount=0` (no duplicate push notification).
+   - To disable or roll back push reminders later, set `WebPush__Enabled=false` on Render and/or disable `dispatch-review-reminders.yml` in GitHub Actions (§4.3).
+
 ---
 
 ## 6. Verification Evidence (Pre-Deployment Baseline)
@@ -226,6 +298,7 @@ Verified on `main` (prior to this documentation PR, CI runs on `#118` / `#119` /
 - **API hardening (#118):** `Program.cs`, `OperationalConfiguration.cs`, `HealthEndpoints.cs`, `OperationalLogging.cs`, `SanitizedExceptionHandler.cs`, `appsettings*.json` (`Production` `SigningKey` rejection, `ProblemDetails`, `ForwardedHeaders`, `UseHsts`, `/health`, `/health/ready`, sanitized logging).
 - **OpenAPI, CORS & frontend API base (#119):** `/openapi/v1.json` disabled by default in `Production`, fail-closed `Cors__AllowedOrigins`, and optional `VITE_API_BASE_URL` in `web/src/apiBase.ts`.
 - **Container & migration/RLS baseline (#120):** Non-root `Dockerfile`, `.dockerignore`, CI `container` job smoke-testing `/health`, `/health/ready`, and fail-closed startup logs, CI `backend` job verifying `dotnet ef migrations script --idempotent` twice on `postgres:16`, and Supabase RLS lockdown guidance in `README.md`.
+- **PWA, Web Push & scheduled dispatch (#148–#152):** Push subscription persistence and `/api/v1/push-subscriptions` endpoints (`#148`), installable PWA shell and push Service Worker (`#149`), `LibWebPushReminderSender` and multi-channel dispatch (`#150`), Settings push UI and iOS guidance (`#151`), and `.github/workflows/dispatch-review-reminders.yml` + operations runbook (`#152`).
 
 ---
 
@@ -237,6 +310,7 @@ Each gate below is initialized to **`NOT AUTHORIZED`** and requires explicit hum
 | --- | --- | --- |
 | **D1. Hosting Selection & Tier Commitment** | Verify host technical limits (§1.2) and authorize provisioning the Render API service and static frontend host (including any paid plan). | **`NOT AUTHORIZED`** |
 | **D2. Production Secret Provisioning** | Provision `ConnectionStrings__PersonalLearning` (and Supabase project configuration) in the hosting secret manager. | **`NOT AUTHORIZED`** |
-| **D3. Production Migration & Supabase RLS Execution** | Review `/tmp/learning-migrations.sql`, confirm Supabase backup, apply migrations, and execute the §4.2 RLS lockdown SQL. | **`NOT AUTHORIZED`** |
+| **D3. Production Migration & Supabase RLS Execution** | Review `/tmp/learning-migrations.sql`, confirm Supabase backup, apply migrations (including M12/M13), and execute the §4.2 RLS lockdown SQL (including `public.review_reminder_dispatches` and `public.push_subscriptions`). | **`NOT AUTHORIZED`** |
 | **D4. Stage 1 Fail-Closed Production Deployment** | Deploy the API container and static frontend with all AI workflows disabled (`Enabled=false`) and execute the Stage 1 smoke checklist. | **`NOT AUTHORIZED`** |
 | **D5. Stage 2 Controlled AI Activation** | Separately authorize `O4` secret entry and `Enabled=true` under [`spec/provider-activation-readiness.md`](provider-activation-readiness.md). | **`NOT AUTHORIZED`** |
+| **D6. Proactive Reminder & Web Push Secret Provisioning** | Generate VAPID keys and `ReviewReminders__DispatchSecret`, provision Render `WebPush__*` / `ReviewReminders__*` and GitHub Actions `REMINDER_DISPATCH_SECRET` / `REMINDER_API_BASE_URL`, and execute the iPhone live verification checklist (§5). | **`NOT AUTHORIZED`** |
