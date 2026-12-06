@@ -80,6 +80,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   document.title = 'Personal Learning & Retention Platform'
+  window.history.replaceState({}, '', '/')
 })
 
 describe('authenticated source capture', () => {
@@ -451,5 +452,12 @@ describe('authenticated source capture', () => {
     expect(document.title).toBe('Personal Learning & Retention Platform')
     await act(async () => resolveUser2Progress(response(emptyProgress)))
     expect(screen.queryByText('2 reviews due')).toBeNull()
+  })
+
+  it('opens the Review tab directly when ?tab=review is present in the URL', async () => {
+    window.history.replaceState({}, '', '/?tab=review')
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByText('Daily review')).toBeTruthy()
   })
 })

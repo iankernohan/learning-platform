@@ -1,0 +1,24 @@
+{
+  "name": "Personal Learning & Retention Platform",
+  "short_name": "Learning",
+  "description": "Personal AI-powered learning and spaced-repetition retention workspace.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#1E3A5F",
+  "background_color": "#F8FAFC",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
