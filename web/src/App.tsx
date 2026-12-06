@@ -691,17 +691,15 @@ function AppContent() {
             )}
 
             {view === 'review' && (
-              <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
-                <ReviewFlow
-                  key={`${session.user.id}-review-${selectedConceptId ?? 'daily'}`}
-                  token={session.access_token}
-                  autoStart={autoStartReview}
-                  conceptId={selectedConceptId}
-                  onSessionComplete={() => {
-                    refreshDueSummary(session.access_token)
-                  }}
-                />
-              </Paper>
+              <ReviewFlow
+                key={`${session.user.id}-review-${selectedConceptId ?? 'daily'}`}
+                token={session.access_token}
+                autoStart={autoStartReview}
+                conceptId={selectedConceptId}
+                onSessionComplete={() => {
+                  refreshDueSummary(session.access_token)
+                }}
+              />
             )}
 
             {view === 'progress' && (

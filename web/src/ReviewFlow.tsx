@@ -289,14 +289,17 @@ export function ReviewFlow({
     : 0
 
   return (
-    <Stack spacing={2.5} sx={{ maxWidth: 760 }}>
-      <Stack spacing={1}>
+    <Stack spacing={2.5}>
+      <Stack spacing={1.25}>
         <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
           <Typography component="h2" variant="h5">Daily review</Typography>
           {session && (
-            <Typography role="status" variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
-              {session.progress.completedItems} of {session.progress.totalItems} items complete
-            </Typography>
+            <Chip
+              role="status"
+              size="small"
+              variant="outlined"
+              label={`${session.progress.completedItems} of ${session.progress.totalItems} items complete`}
+            />
           )}
         </Stack>
         {session && session.progress.totalItems > 0 && (
@@ -304,7 +307,11 @@ export function ReviewFlow({
             variant="determinate"
             value={progressPercent}
             aria-label="Session progress"
-            sx={{ height: 6, borderRadius: 3, bgcolor: 'divider' }}
+            sx={{
+              height: 6,
+              borderRadius: 3,
+              bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.12 : 0.08),
+            }}
           />
         )}
         <ProviderTransmissionNotice workflow="evaluation" />
@@ -313,12 +320,17 @@ export function ReviewFlow({
       {error && <Alert severity="error">{error}</Alert>}
 
       {!session && (
-        <Paper variant="outlined" sx={{ p: 3, borderRadius: 3 }}>
-          <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+          <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
             <Typography variant="body1">
               Practice due concepts through active recall, grounded feedback, and spaced repetition.
             </Typography>
-            <Button variant="contained" onClick={() => void loadSession()} disabled={loading}>
+            <Button
+              variant="contained"
+              onClick={() => void loadSession()}
+              disabled={loading}
+              sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+            >
               {loading ? 'Loading review…' : 'Start or resume review'}
             </Button>
           </Stack>
@@ -326,7 +338,7 @@ export function ReviewFlow({
       )}
 
       {session && !current && (
-        <Paper variant="outlined" sx={{ p: 3, borderRadius: 3 }}>
+        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
           <Stack spacing={1}>
             <Typography component="h3" variant="h6">Session complete</Typography>
             <Typography variant="body1" color="text.secondary">
@@ -341,26 +353,27 @@ export function ReviewFlow({
 
       {session && current && (
         <Stack spacing={2}>
-          {/* Tutor question bubble */}
-          <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
-            <Stack spacing={1}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          {/* Tutor question card */}
+          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
+            <Stack spacing={1.25}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                   <Typography variant="subtitle2" color="text.secondary">
                     Question {session.progress.currentItemNumber} · {current.exerciseType}
                   </Typography>
-                  {current.isNew && <Chip size="small" label="New" variant="outlined" />}
+                  {current.isNew && <Chip size="small" label="New" color="primary" variant="outlined" />}
                 </Stack>
                 <Button
                   size="small"
                   variant="text"
                   disabled={busy || itemLoading}
                   onClick={() => void openItemEditor(current.retrievalItemId)}
+                  sx={{ minHeight: 36, flexShrink: 0 }}
                 >
                   Edit / deactivate item
                 </Button>
               </Stack>
-              <Typography component="h3" variant="h6" sx={{ lineHeight: 1.45 }}>
+              <Typography component="h3" variant="h6" sx={{ lineHeight: 1.45, overflowWrap: 'anywhere' }}>
                 {current.prompt}
               </Typography>
             </Stack>
@@ -372,9 +385,9 @@ export function ReviewFlow({
               <Paper
                 variant="outlined"
                 sx={{
-                  p: 2,
+                  p: { xs: 1.75, sm: 2 },
                   borderRadius: 3,
-                  maxWidth: '88%',
+                  maxWidth: { xs: '94%', sm: '85%' },
                   bgcolor: (theme) =>
                     theme.palette.mode === 'dark'
                       ? alpha(theme.palette.common.white, 0.05)
@@ -385,43 +398,52 @@ export function ReviewFlow({
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
                   Your answer
                 </Typography>
-                <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
+                <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                   {current.answer}
                 </Typography>
               </Paper>
             </Box>
           )}
 
-          {/* Tutor grounded evaluation bubble */}
+          {/* Tutor grounded evaluation card */}
           {evaluation && (
-            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+            <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
               <Stack spacing={1.5}>
                 <Alert severity="info" sx={{ '& .MuiAlert-message': { width: '100%' } }}>
                   {evaluation.feedback}
                 </Alert>
 
                 {evaluation.completeness && evaluation.conceptualUnderstanding && evaluation.relevance && (
-                  <Typography variant="body2" color="text.secondary">
-                    Correctness: {evaluation.correctness} · Completeness: {evaluation.completeness}
-                    {' · '}Conceptual understanding: {evaluation.conceptualUnderstanding}
-                    {' · '}Relevance: {evaluation.relevance}
-                  </Typography>
+                  <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                    <Chip size="small" variant="outlined" label={`Correctness: ${evaluation.correctness}`} />
+                    <Chip size="small" variant="outlined" label={`Completeness: ${evaluation.completeness}`} />
+                    <Chip size="small" variant="outlined" label={`Conceptual understanding: ${evaluation.conceptualUnderstanding}`} />
+                    <Chip size="small" variant="outlined" label={`Relevance: ${evaluation.relevance}`} />
+                  </Stack>
                 )}
 
                 {evaluation.omissions.length > 0 && (
-                  <Stack spacing={0.5}>
+                  <Stack spacing={0.75}>
                     {evaluation.omissions.map((finding, index) => (
-                      <Typography key={`omission-${index}`} variant="body2">
-                        Omission: {finding.description}
-                      </Typography>
+                      <Box
+                        key={`omission-${index}`}
+                        sx={{ borderLeft: 2, borderColor: 'warning.main', pl: 1.5, py: 0.25 }}
+                      >
+                        <Typography variant="body2">
+                          Omission: {finding.description}
+                        </Typography>
+                      </Box>
                     ))}
                   </Stack>
                 )}
 
                 {evaluation.misconceptions.length > 0 && (
-                  <Stack spacing={0.5}>
+                  <Stack spacing={0.75}>
                     {evaluation.misconceptions.map((finding, index) => (
-                      <Box key={`misconception-${index}`}>
+                      <Box
+                        key={`misconception-${index}`}
+                        sx={{ borderLeft: 2, borderColor: 'error.main', pl: 1.5, py: 0.25 }}
+                      >
                         {finding.learnerAnswerQuote && (
                           <Typography variant="body2" color="text.secondary">
                             You wrote: “{finding.learnerAnswerQuote}”.
@@ -442,7 +464,7 @@ export function ReviewFlow({
                       variant="text"
                       aria-expanded={evidenceOpen}
                       onClick={() => setEvidenceOpen((open) => !open)}
-                      sx={{ px: 0.5 }}
+                      sx={{ px: 0.75, minHeight: 36 }}
                     >
                       {evidenceOpen
                         ? 'Hide source evidence'
@@ -456,7 +478,7 @@ export function ReviewFlow({
                           p: 1.5,
                           borderRadius: 2,
                           bgcolor: 'background.default',
-                          border: '1px solid',
+                          border: 1,
                           borderColor: 'divider',
                         }}
                       >
@@ -464,7 +486,7 @@ export function ReviewFlow({
                           Grounded in approved source excerpts
                         </Typography>
                         {evaluation.evidenceUsed.map((excerpt, index) => (
-                          <Typography key={`evidence-${index}`} variant="body2" color="text.secondary">
+                          <Typography key={`evidence-${index}`} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                             “{excerpt}”
                           </Typography>
                         ))}
@@ -481,31 +503,31 @@ export function ReviewFlow({
             current.followUpTurns.map((turn, index) => (
               <Stack key={`follow-up-turn-${index}`} spacing={1.5}>
                 {turn.question && (
-                  <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+                  <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
                       Follow-up question {current.followUpTurns!.length > 1 || evaluation.followUpQuestion ? index + 1 : ''}
                     </Typography>
-                    <Typography variant="body1">{turn.question}</Typography>
+                    <Typography variant="body1" sx={{ overflowWrap: 'anywhere' }}>{turn.question}</Typography>
                   </Paper>
                 )}
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <Paper
                     variant="outlined"
                     sx={{
-                      p: 2,
+                      p: { xs: 1.75, sm: 2 },
                       borderRadius: 3,
-                      maxWidth: '88%',
+                      maxWidth: { xs: '94%', sm: '85%' },
                       bgcolor: (theme) =>
-                      theme.palette.mode === 'dark'
-                        ? alpha(theme.palette.common.white, 0.05)
-                        : alpha(theme.palette.text.primary, 0.04),
+                        theme.palette.mode === 'dark'
+                          ? alpha(theme.palette.common.white, 0.05)
+                          : alpha(theme.palette.text.primary, 0.04),
                       borderColor: 'divider',
                     }}
                   >
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
                       Your follow-up
                     </Typography>
-                    <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
+                    <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                       {turn.answer}
                     </Typography>
                   </Paper>
@@ -518,9 +540,9 @@ export function ReviewFlow({
                 <Paper
                   variant="outlined"
                   sx={{
-                    p: 2,
+                    p: { xs: 1.75, sm: 2 },
                     borderRadius: 3,
-                    maxWidth: '88%',
+                    maxWidth: { xs: '94%', sm: '85%' },
                     bgcolor: (theme) =>
                       theme.palette.mode === 'dark'
                         ? alpha(theme.palette.common.white, 0.05)
@@ -531,7 +553,7 @@ export function ReviewFlow({
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
                     Your follow-up
                   </Typography>
-                  <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
+                  <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                     {current.followUpAnswer}
                   </Typography>
                 </Paper>
@@ -541,17 +563,17 @@ export function ReviewFlow({
 
           {/* Current optional conversational follow-up question */}
           {evaluation?.followUpQuestion && !followUpSkipped && (
-            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+            <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
                 Follow-up question
               </Typography>
-              <Typography variant="body1">{evaluation.followUpQuestion}</Typography>
+              <Typography variant="body1" sx={{ overflowWrap: 'anywhere' }}>{evaluation.followUpQuestion}</Typography>
             </Paper>
           )}
 
           {/* Answer / follow-up composer */}
           {!readyToConfirm && (
-            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+            <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
               <Box component="form" onSubmit={(event: FormEvent) => void submitAnswer(event)}>
                 <Stack spacing={1.5}>
                   <TextField
@@ -564,16 +586,21 @@ export function ReviewFlow({
                     onChange={(event) => setAnswer(event.target.value)}
                     onKeyDown={handleComposerKeyDown}
                   />
-                  <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                  <Stack
+                    direction={{ xs: 'column-reverse', sm: 'row' }}
+                    spacing={1.25}
+                    sx={{ alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between' }}
+                  >
                     <Typography variant="caption" color="text.secondary">
                       Press Ctrl+Enter or Cmd+Enter to submit
                     </Typography>
-                    <Stack direction="row" spacing={1}>
+                    <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1}>
                       {awaitingFollowUp && (
                         <Button
                           type="button"
                           variant="text"
                           disabled={busy}
+                          sx={{ minHeight: 44 }}
                           onClick={() => {
                             setFollowUpSkipped(true)
                             setRating(evaluation?.suggestedRating ?? '')
@@ -582,7 +609,12 @@ export function ReviewFlow({
                           Skip follow-up
                         </Button>
                       )}
-                      <Button type="submit" variant="contained" disabled={busy || !answer.trim()}>
+                      <Button
+                        type="submit"
+                        variant="contained"
+                        disabled={busy || !answer.trim()}
+                        sx={{ minHeight: 44 }}
+                      >
                         {busy ? 'Evaluating…' : awaitingFollowUp ? 'Submit follow-up' : 'Submit answer'}
                       </Button>
                     </Stack>
@@ -594,7 +626,7 @@ export function ReviewFlow({
 
           {/* FSRS recall rating confirmation */}
           {readyToConfirm && evaluation && (
-            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+            <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
               <Stack spacing={2}>
                 <Typography variant="body2">
                   Suggested recall rating (advisory): <strong>{evaluation.suggestedRating}</strong>
@@ -609,12 +641,13 @@ export function ReviewFlow({
                     onChange={(event) => setRating(event.target.value as ReviewRating)}
                     sx={{
                       display: 'grid',
-                      gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                      gap: 1,
+                      gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' },
+                      gap: 1.25,
                     }}
                   >
                     {ratingOptions.map((option) => {
                       const selected = rating === option.value
+                      const isSuggested = evaluation.suggestedRating === option.value
                       return (
                         <Paper
                           key={option.value}
@@ -623,53 +656,76 @@ export function ReviewFlow({
                             if (!busy) setRating(option.value)
                           }}
                           sx={{
-                            p: 1.25,
+                            p: { xs: 1.25, sm: 1.5 },
+                            minHeight: 44,
                             borderRadius: 2,
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: 0.25,
+                            justifyContent: 'space-between',
+                            gap: 0.75,
                             cursor: busy ? 'default' : 'pointer',
                             borderColor: selected ? 'primary.main' : 'divider',
+                            boxShadow: selected
+                              ? (theme) => `0 0 0 1px ${theme.palette.primary.main}`
+                              : 'none',
                             bgcolor: selected
                               ? (theme) =>
                                   alpha(
                                     theme.palette.primary.main,
-                                    theme.palette.mode === 'dark' ? 0.14 : 0.06,
+                                    theme.palette.mode === 'dark' ? 0.16 : 0.08,
                                   )
                               : 'background.paper',
                           }}
                         >
-                          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                            <FormControlLabel
-                              value={option.value}
-                              disabled={busy}
-                              control={<Radio size="small" sx={{ p: 0.25, mr: 0.75 }} />}
-                              label={option.value}
-                              sx={{
-                                m: 0,
-                                '& .MuiFormControlLabel-label': {
-                                  fontWeight: 600,
-                                  fontSize: '0.875rem',
-                                },
-                              }}
-                            />
-                            <Chip
-                              size="small"
-                              label={option.shortcut}
-                              variant="outlined"
-                              sx={{ height: 20, fontSize: '0.7rem' }}
-                            />
+                          <Stack spacing={0.5}>
+                            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                              <FormControlLabel
+                                value={option.value}
+                                disabled={busy}
+                                control={<Radio size="small" sx={{ p: 0.25, mr: 0.5 }} />}
+                                label={option.value}
+                                sx={{
+                                  m: 0,
+                                  '& .MuiFormControlLabel-label': {
+                                    fontWeight: 600,
+                                    fontSize: '0.875rem',
+                                  },
+                                }}
+                              />
+                              <Chip
+                                size="small"
+                                label={option.shortcut}
+                                variant="outlined"
+                                sx={{ height: 20, fontSize: '0.7rem' }}
+                              />
+                            </Stack>
+                            <Typography variant="caption" color="text.secondary" sx={{ pl: 3.25, lineHeight: 1.35 }}>
+                              {option.description}
+                            </Typography>
                           </Stack>
-                          <Typography variant="caption" color="text.secondary" sx={{ pl: 3.25 }}>
-                            {option.description}
-                          </Typography>
+                          {isSuggested && (
+                            <Box sx={{ pl: 3.25 }}>
+                              <Chip
+                                size="small"
+                                label="Suggested"
+                                color="primary"
+                                variant={selected ? 'filled' : 'outlined'}
+                                sx={{ height: 20, fontSize: '0.68rem' }}
+                              />
+                            </Box>
+                          )}
                         </Paper>
                       )
                     })}
                   </RadioGroup>
                 </FormControl>
                 <Box>
-                  <Button variant="contained" disabled={busy || !rating} onClick={() => void confirmRating()}>
+                  <Button
+                    variant="contained"
+                    disabled={busy || !rating}
+                    onClick={() => void confirmRating()}
+                    sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+                  >
                     {busy ? 'Saving review…' : 'Confirm rating'}
                   </Button>
                 </Box>
@@ -680,13 +736,15 @@ export function ReviewFlow({
       )}
 
       {itemEditorOpen && (
-        <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: 'background.paper' }}>
+        <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
           <Stack spacing={1.5}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>
                 Edit or deactivate retrieval item
               </Typography>
-              <Button size="small" onClick={() => setItemEditorOpen(false)}>Close item editor</Button>
+              <Button size="small" onClick={() => setItemEditorOpen(false)} sx={{ minHeight: 36 }}>
+                Close item editor
+              </Button>
             </Stack>
             {itemLoading && <Typography role="status" variant="body2">Loading retrieval item…</Typography>}
             {itemError && <Alert severity="error">{itemError}</Alert>}
@@ -696,6 +754,7 @@ export function ReviewFlow({
                 <TextField
                   label="Item prompt"
                   size="small"
+                  fullWidth
                   multiline
                   minRows={2}
                   disabled={itemBusy}
@@ -705,6 +764,7 @@ export function ReviewFlow({
                 <TextField
                   label="Reference answer"
                   size="small"
+                  fullWidth
                   multiline
                   minRows={2}
                   disabled={itemBusy}
@@ -714,14 +774,21 @@ export function ReviewFlow({
                 <TextField
                   label="Evaluation rubric"
                   size="small"
+                  fullWidth
                   multiline
                   minRows={2}
                   disabled={itemBusy}
                   value={itemDraft.evaluationRubric}
                   onChange={(event) => setItemDraft((prev) => ({ ...prev, evaluationRubric: event.target.value }))}
                 />
-                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                  <Button size="small" variant="contained" disabled={itemBusy} onClick={() => void saveItemEdit()}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    disabled={itemBusy}
+                    onClick={() => void saveItemEdit()}
+                    sx={{ minHeight: 44 }}
+                  >
                     Save item
                   </Button>
                   <Button
@@ -730,6 +797,7 @@ export function ReviewFlow({
                     color={editingItem.isActive ? 'warning' : 'primary'}
                     disabled={itemBusy}
                     onClick={() => void toggleItemActive()}
+                    sx={{ minHeight: 44 }}
                   >
                     {editingItem.isActive ? 'Deactivate item' : 'Reactivate item'}
                   </Button>
@@ -741,31 +809,33 @@ export function ReviewFlow({
       )}
 
       <Box>
-        <Button size="small" onClick={() => void showHistory()}>
+        <Button size="small" variant="outlined" onClick={() => void showHistory()} sx={{ minHeight: 40 }}>
           Show review history
         </Button>
-        {historyError && <Alert severity="error" sx={{ mt: 1 }}>{historyError}</Alert>}
+        {historyError && <Alert severity="error" sx={{ mt: 1.5 }}>{historyError}</Alert>}
         {history.length > 0 && (
-          <Stack component="ul" spacing={1} sx={{ mt: 1.5, pl: 2 }}>
+          <Stack component="ul" spacing={1.25} sx={{ mt: 1.5, p: 0, listStyle: 'none' }}>
             {history.map((item) => (
-              <Box component="li" key={item.id}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                    {item.prompt} — {item.confirmedRating}
+              <Paper component="li" variant="outlined" key={item.id} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2 }}>
+                <Stack spacing={0.5}>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+                      {item.prompt} — {item.confirmedRating}
+                    </Typography>
+                    <Button size="small" variant="text" onClick={() => void openItemEditor(item.retrievalItemId)} sx={{ minHeight: 36 }}>
+                      Edit / deactivate
+                    </Button>
+                  </Stack>
+                  <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                    {item.evaluation.feedback}
                   </Typography>
-                  <Button size="small" variant="text" onClick={() => void openItemEditor(item.retrievalItemId)}>
-                    Edit / deactivate
-                  </Button>
                 </Stack>
-                <Typography variant="body2" color="text.secondary">
-                  {item.evaluation.feedback}
-                </Typography>
-              </Box>
+              </Paper>
             ))}
           </Stack>
         )}
         {historyLoaded && history.length === 0 && !historyError && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
             No completed reviews yet.
           </Typography>
         )}

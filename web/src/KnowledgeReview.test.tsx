@@ -149,7 +149,8 @@ describe('source-linked knowledge review', () => {
     }
 
     fetchMock.mockResolvedValueOnce(response(mixedGraph))
-    render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
+    const onClose = vi.fn()
+    render(<KnowledgeReview token="test-token" source={source} onClose={onClose} />)
 
     expect(await screen.findByText('Needs Review (1)')).toBeTruthy()
     expect(screen.getByText('Accepted (2)')).toBeTruthy()
@@ -157,10 +158,19 @@ describe('source-linked knowledge review', () => {
     expect(screen.queryByText('Gradient descent minimizes loss.')).toBeNull()
     expect(screen.queryByLabelText('Concept name')).toBeNull()
 
+    const acceptedToggle = screen.getByRole('button', { name: 'Hide' })
+    expect(acceptedToggle.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(acceptedToggle)
+    expect(screen.getByRole('button', { name: 'Show' }).getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }))
+
     fireEvent.click(screen.getAllByRole('button', { name: 'Inspect / edit' })[0])
     expect(screen.getByText('Gradient descent minimizes loss.')).toBeTruthy()
     expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Gradient descent')
     expect(screen.getByText(/^AutoAccept · System/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '← Back to Sources' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('supports bulk Accept all for Needs Review items', async () => {
