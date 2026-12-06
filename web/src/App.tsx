@@ -416,7 +416,8 @@ function Sources({
 
 function initialViewFromUrl(): WorkspaceView {
   if (typeof window === 'undefined') return 'workspace'
-  const param = new URLSearchParams(window.location.search).get('view')
+  const params = new URLSearchParams(window.location.search)
+  const param = params.get('view') ?? params.get('tab')
   if (param === 'review' || param === 'progress' || param === 'settings' || param === 'workspace') {
     return param
   }
@@ -554,7 +555,13 @@ function App() {
   const showConsentModal = Boolean(session && view !== 'settings' && consent && !consent.isGranted && !consentDismissed)
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+    <Box
+      sx={{
+        minHeight: '100vh',
+        bgcolor: 'background.default',
+        pb: 'env(safe-area-inset-bottom, 0px)',
+      }}
+    >
       <Box
         component="header"
         sx={{
@@ -564,6 +571,9 @@ function App() {
           position: 'sticky',
           top: 0,
           zIndex: 10,
+          pt: 'env(safe-area-inset-top, 0px)',
+          pl: 'env(safe-area-inset-left, 0px)',
+          pr: 'env(safe-area-inset-right, 0px)',
         }}
       >
         <Container maxWidth="md" sx={{ py: 1.5 }}>
@@ -619,7 +629,15 @@ function App() {
         </Container>
       </Box>
 
-      <Container component="main" maxWidth="md" sx={{ py: 4 }}>
+      <Container
+        component="main"
+        maxWidth="md"
+        sx={{
+          py: 4,
+          pl: 'max(16px, env(safe-area-inset-left, 0px))',
+          pr: 'max(16px, env(safe-area-inset-right, 0px))',
+        }}
+      >
         {!auth ? (
           <Alert severity="error">Configure the public Supabase URL and anon key to sign in.</Alert>
         ) : loading ? (
