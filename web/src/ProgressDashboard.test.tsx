@@ -52,13 +52,26 @@ describe('progress dashboard', () => {
     render(<ProgressDashboard token="access" />)
 
     expect(screen.getByText('Loading progress…')).toBeTruthy()
-    expect(await screen.findByText('Sources: 3')).toBeTruthy()
-    expect(screen.getByText(/Concepts: 7 \(5 accepted, 2 need review\)/)).toBeTruthy()
-    expect(screen.getByText('Active retrieval items: 9')).toBeTruthy()
-    expect(screen.getByText('Due now: 4 (1 overdue)')).toBeTruthy()
-    expect(screen.getByText(/75% \(3 of 4 evaluated, 4 reviewed\)/)).toBeTruthy()
-    expect(screen.getByText(/No evaluated reviews \(2 reviewed\)/)).toBeTruthy()
-    expect(screen.getByText('Mitosis: rated Again 2 times')).toBeTruthy()
+    expect(await screen.findByText('Sources')).toBeTruthy()
+    expect(screen.getByText('3')).toBeTruthy()
+    expect(screen.getByText('Concepts')).toBeTruthy()
+    expect(screen.getByText('7')).toBeTruthy()
+    expect(screen.getByText(/5 accepted · 2 need review/)).toBeTruthy()
+    expect(screen.getByText('Active items')).toBeTruthy()
+    expect(screen.getByText('9')).toBeTruthy()
+    expect(screen.getByText('Due now')).toBeTruthy()
+    expect(screen.getByText('4')).toBeTruthy()
+    expect(screen.getByText('1 overdue')).toBeTruthy()
+
+    expect(screen.getByText('75%')).toBeTruthy()
+    expect(screen.getByText(/3 of 4 evaluated · 4 reviewed/)).toBeTruthy()
+    expect(screen.getByRole('progressbar', { name: 'Week of 2026-11-16 accuracy' }).getAttribute('aria-valuenow')).toBe('75')
+    expect(screen.getAllByText('No evaluated reviews').length).toBeGreaterThan(0)
+    expect(screen.getByText('2 reviewed')).toBeTruthy()
+
+    expect(screen.getByText('Mitosis')).toBeTruthy()
+    expect(screen.getByText('Again ×2')).toBeTruthy()
+
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/dashboard/progress')
     expect(fetchMock.mock.calls[0][1].headers.Authorization.startsWith('Bearer ')).toBe(true)
   })
@@ -70,6 +83,14 @@ describe('progress dashboard', () => {
     expect(await screen.findByText(/No learning activity yet/)).toBeTruthy()
   })
 
+  it('shows empty missed concepts state when no concepts were rated Again', async () => {
+    fetchMock.mockResolvedValueOnce(response({ ...populated, counts: { ...populated.counts, due: { due: 0, overdue: 0 } }, missedConcepts: [] }))
+    render(<ProgressDashboard token="access" />)
+
+    expect(await screen.findByText('0 overdue')).toBeTruthy()
+    expect(screen.getByText('No concepts rated Again in the last 30 days.')).toBeTruthy()
+  })
+
   it('surfaces a load failure and recovers on retry', async () => {
     fetchMock.mockResolvedValueOnce(response({}, 500)).mockResolvedValueOnce(response(populated))
     render(<ProgressDashboard token="access" />)
@@ -77,7 +98,8 @@ describe('progress dashboard', () => {
     expect(await screen.findByText(/Could not load progress/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading progress' }))
 
-    expect(await screen.findByText('Sources: 3')).toBeTruthy()
+    expect(await screen.findByText('Sources')).toBeTruthy()
+    expect(screen.getByText('3')).toBeTruthy()
     expect(screen.queryByText(/Could not load progress/)).toBeNull()
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
