@@ -18,9 +18,9 @@ Capture original learning material -> organize concepts and relationships -> gen
 
 ## Workspace Principles
 
-- **Calm by default:** Neutral paper surfaces, clear typography, generous breathing room, and zero decorative clutter, marketing chrome, or gamification noise.
+- **Calm, modern, and mobile-first:** High-contrast Light and Dark modes, crisp typography, generous breathing room, `>= 44px` touch targets on mobile controls, and zero decorative clutter, marketing chrome, or gamification noise.
 - **Retention-first hierarchy:** Surface due and overdue review items directly at the top of the workspace (`DueReviewStrip`) and in the primary navigation badge (`Review (N)`) without overwhelming the user with review debt.
-- **Capture without friction:** Keep the note-capture form front and center with optional metadata (`Subject`, `Topic`, `Source`, `Tags`) collapsed until requested, and preserve every original submission immutably.
+- **Capture without friction:** Keep the note-capture form front and center with optional metadata (`Subject`, `Topic`, `Source`, `Tags`) collapsed until requested, dedicate a focused Sources view for browsing saved material, and preserve every original submission immutably.
 - **Selective review inbox:** Auto-accept high-confidence, unflagged, source-grounded concepts and relationships by default; surface only flagged or low-confidence items for explicit review while keeping edit, reject, and provenance controls accessible everywhere.
 - **Conversational focus:** Present one retrieval question at a time in a clean, linear flow with collapsible source evidence, optional/skippable 1–2 turn follow-ups, and user-confirmed FSRS ratings (`Again`, `Hard`, `Good`, `Easy`) with keyboard shortcuts (`Ctrl/Cmd+Enter`, `1`–`4`).
 - **Honest status and consent:** Communicate AI availability, external provider data handling/consent, and remaining review backlog plainly and fail closed when unconfigured or unconsented.

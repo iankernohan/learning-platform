@@ -21,6 +21,8 @@ import { ProgressDashboard } from './ProgressDashboard'
 import { ReviewPreferencesSettings } from './ReviewPreferencesSettings'
 import { KnowledgeReview } from './KnowledgeReview'
 import { ProviderConsentModal, ProviderConsentSettings } from './ProviderConsentSettings'
+import { AppearanceSettings } from './AppearanceSettings'
+import { ThemeModeProvider } from './themeMode'
 import { getProviderConsent } from './providerConsent'
 import { getProgressDashboard } from './progress'
 import type { ProviderConsent } from './providerConsent'
@@ -424,7 +426,7 @@ function initialViewFromUrl(): WorkspaceView {
   return 'workspace'
 }
 
-function App() {
+function AppContent() {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(Boolean(auth))
   const [error, setError] = useState('')
@@ -693,6 +695,7 @@ function App() {
             {view === 'settings' && (
               <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
                 <Stack spacing={4} divider={<Divider />}>
+                  <AppearanceSettings />
                   <ReviewPreferencesSettings key={`${session.user.id}-preferences`} token={session.access_token} />
                   <ProviderConsentSettings
                     key={`${session.user.id}-provider-consent`}
@@ -708,6 +711,14 @@ function App() {
         )}
       </Container>
     </Box>
+  )
+}
+
+function App() {
+  return (
+    <ThemeModeProvider>
+      <AppContent />
+    </ThemeModeProvider>
   )
 }
 
