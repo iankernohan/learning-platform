@@ -9,6 +9,7 @@ export interface ReviewPreferences {
   reminderEmail?: string | null
   reminderTimeZone?: string
   reminderHourLocal?: number
+  pushRemindersEnabled?: boolean
 }
 
 async function request(

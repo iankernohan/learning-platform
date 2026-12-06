@@ -1,6 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Alert, Box, Button, Divider, FormControlLabel, Stack, Switch, TextField, Typography } from '@mui/material'
+import {
+  clearStoredPushSubscriptionId,
+  deletePushSubscription,
+  detectPushEnvironment,
+  extractPushSubscriptionPayload,
+  getPushSubscriptionConfig,
+  getStoredPushSubscriptionId,
+  inferDeviceLabel,
+  listPushSubscriptions,
+  setStoredPushSubscriptionId,
+  upsertPushSubscription,
+  urlBase64ToUint8Array,
+} from './pushNotifications'
+import type { PushSubscriptionConfig, PushSubscriptionSummary } from './pushNotifications'
 import { getReviewPreferences, updateReviewPreferences } from './reviewPreferences'
 import type { ReviewPreferences } from './reviewPreferences'
 
@@ -13,6 +27,7 @@ interface PreferenceForm {
   reminderEmail: string
   reminderTimeZone: string
   reminderHourLocal: string
+  pushRemindersEnabled: boolean
 }
 
 function detectedTimeZone(): string {
@@ -32,6 +47,7 @@ const defaults: PreferenceForm = {
   reminderEmail: '',
   reminderTimeZone: 'UTC',
   reminderHourLocal: '9',
+  pushRemindersEnabled: false,
 }
 
 function toForm(preferences: ReviewPreferences): PreferenceForm {
@@ -44,11 +60,26 @@ function toForm(preferences: ReviewPreferences): PreferenceForm {
     reminderEmail: preferences.reminderEmail ?? '',
     reminderTimeZone: preferences.reminderTimeZone || 'UTC',
     reminderHourLocal: String(preferences.reminderHourLocal ?? 9),
+    pushRemindersEnabled: Boolean(preferences.pushRemindersEnabled),
   }
 }
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+}
+
+function safeEndpointHost(endpoint: string): string | null {
+  try {
+    return new URL(endpoint).host
+  } catch {
+    return null
+  }
+}
+
+function formatShortDate(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 export function ReviewPreferencesSettings({ token }: { token: string }) {
@@ -61,6 +92,18 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
   const [success, setSuccess] = useState('')
   const dirty = useRef(false)
   const browserTimeZone = detectedTimeZone()
+
+  const pushEnv = detectPushEnvironment()
+  const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(pushEnv.permission)
+  const [pushConfig, setPushConfig] = useState<PushSubscriptionConfig | null>(null)
+  const [pushDevices, setPushDevices] = useState<PushSubscriptionSummary[]>([])
+  const [pushLoading, setPushLoading] = useState(true)
+  const [pushBusy, setPushBusy] = useState(false)
+  const [removingDeviceId, setRemovingDeviceId] = useState<string | null>(null)
+  const [localSubscription, setLocalSubscription] = useState<PushSubscription | null>(null)
+  const [currentDeviceId, setCurrentDeviceId] = useState<string | null>(null)
+  const [pushError, setPushError] = useState('')
+  const [pushSuccess, setPushSuccess] = useState('')
 
   useEffect(() => {
     let active = true
@@ -77,6 +120,61 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
       .finally(() => {
         if (active) setLoading(false)
       })
+    return () => { active = false }
+  }, [token])
+
+  useEffect(() => {
+    let active = true
+    const env = detectPushEnvironment()
+
+    Promise.all([
+      getPushSubscriptionConfig(token),
+      listPushSubscriptions(token),
+    ])
+      .then(([config, devices]) => {
+        if (!active) return
+        setPushError('')
+        setPushPermission(env.permission)
+        setPushConfig(config)
+        setPushDevices(devices)
+        setPushLoading(false)
+
+        if (env.supported && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+          const resolveRegistration =
+            typeof navigator.serviceWorker.getRegistration === 'function'
+              ? navigator.serviceWorker.getRegistration()
+              : navigator.serviceWorker.ready
+
+          resolveRegistration
+            .then((registration) => registration?.pushManager?.getSubscription() ?? null)
+            .then((existingSub) => {
+              if (!active) return
+              setLocalSubscription(existingSub ?? null)
+              if (existingSub) {
+                const storedId = getStoredPushSubscriptionId()
+                if (storedId && devices.some((d) => d.id === storedId)) {
+                  setCurrentDeviceId(storedId)
+                  return
+                }
+                const host = safeEndpointHost(existingSub.endpoint)
+                const matched = host ? devices.filter((d) => d.endpointHost === host) : []
+                if (matched.length === 1) {
+                  setCurrentDeviceId(matched[0].id)
+                }
+              }
+            })
+            .catch(() => {
+              // Service worker may not be active in all environments.
+            })
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setPushError(message(error))
+          setPushLoading(false)
+        }
+      })
+
     return () => { active = false }
   }, [token])
 
@@ -97,6 +195,139 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
     setValues((current) => ({ ...current, [field]: value }))
     setSaveError('')
     setSuccess('')
+  }
+
+  async function handleEnablePushOnDevice() {
+    setPushError('')
+    setPushSuccess('')
+
+    if (typeof Notification === 'undefined' || typeof Notification.requestPermission !== 'function') {
+      setPushError('This browser does not support Web Push notifications.')
+      return
+    }
+
+    // iOS Safari requires Notification.requestPermission() directly inside the user click handler.
+    let permission: NotificationPermission
+    try {
+      permission = await Notification.requestPermission()
+    } catch (error) {
+      setPushError(message(error))
+      return
+    }
+
+    setPushPermission(permission)
+    if (permission !== 'granted') {
+      if (permission === 'default') {
+        setPushError('Notification permission was dismissed. Click "Enable push on this device" to try again.')
+      }
+      return
+    }
+
+    if (!pushConfig?.enabled || !pushConfig.vapidPublicKey) {
+      setPushError('Push notifications are currently disabled on the server.')
+      return
+    }
+
+    setPushBusy(true)
+    try {
+      const registration = await navigator.serviceWorker.ready
+      let subscription = await registration.pushManager.getSubscription()
+      if (!subscription) {
+        const applicationServerKey = urlBase64ToUint8Array(pushConfig.vapidPublicKey)
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey,
+        })
+      }
+
+      const payload = extractPushSubscriptionPayload(subscription, inferDeviceLabel())
+      const saved = await upsertPushSubscription(token, payload)
+      setLocalSubscription(subscription)
+      setCurrentDeviceId(saved.id)
+      setStoredPushSubscriptionId(saved.id)
+      setPushDevices((current) => {
+        const filtered = current.filter((item) => item.id !== saved.id)
+        return [saved, ...filtered]
+      })
+      setPushSuccess('Push notifications enabled on this device.')
+    } catch (error) {
+      setPushError(message(error))
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  async function handleDisablePushOnDevice() {
+    setPushError('')
+    setPushSuccess('')
+    setPushBusy(true)
+    try {
+      let subscription = localSubscription
+      if (!subscription && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        const registration =
+          typeof navigator.serviceWorker.getRegistration === 'function'
+            ? await navigator.serviceWorker.getRegistration()
+            : await navigator.serviceWorker.ready
+        subscription = (await registration?.pushManager?.getSubscription()) ?? null
+      }
+
+      const storedId = getStoredPushSubscriptionId()
+      const targetId =
+        currentDeviceId ??
+        (storedId && pushDevices.some((d) => d.id === storedId) ? storedId : null) ??
+        (subscription
+          ? (() => {
+              const host = safeEndpointHost(subscription.endpoint)
+              const matched = host ? pushDevices.filter((d) => d.endpointHost === host) : []
+              return matched.length === 1 ? matched[0].id : null
+            })()
+          : null)
+
+      if (subscription) {
+        await subscription.unsubscribe()
+      }
+
+      if (targetId) {
+        await deletePushSubscription(token, targetId)
+        setPushDevices((current) => current.filter((item) => item.id !== targetId))
+        setPushSuccess('Push notifications disabled on this device.')
+      } else {
+        setPushSuccess(
+          'Push notifications were disabled on this browser, but multiple registered devices share this push service. Remove the matching device from the list below if needed.',
+        )
+      }
+
+      clearStoredPushSubscriptionId()
+      setLocalSubscription(null)
+      setCurrentDeviceId(null)
+    } catch (error) {
+      setPushError(message(error))
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  async function handleRemoveDevice(id: string) {
+    setPushError('')
+    setPushSuccess('')
+    setRemovingDeviceId(id)
+    try {
+      await deletePushSubscription(token, id)
+      setPushDevices((current) => current.filter((item) => item.id !== id))
+      if (id === currentDeviceId || id === getStoredPushSubscriptionId()) {
+        if (localSubscription) {
+          await localSubscription.unsubscribe().catch(() => undefined)
+        }
+        clearStoredPushSubscriptionId()
+        setLocalSubscription(null)
+        setCurrentDeviceId(null)
+      }
+      setPushSuccess('Registered device removed.')
+    } catch (error) {
+      setPushError(message(error))
+    } finally {
+      setRemovingDeviceId(null)
+    }
   }
 
   async function submit(event: FormEvent) {
@@ -131,6 +362,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
       reminderEmail: trimmedEmail || null,
       reminderTimeZone: values.reminderTimeZone.trim() || 'UTC',
       reminderHourLocal: numericValues[4],
+      pushRemindersEnabled: values.pushRemindersEnabled,
     }
 
     setSaving(true)
@@ -146,6 +378,15 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
       setSaving(false)
     }
   }
+
+  const backendPushDisabled = pushConfig !== null && !pushConfig.enabled
+  const canSubscribeDevice =
+    pushEnv.supported &&
+    pushPermission !== 'denied' &&
+    pushConfig?.enabled === true &&
+    Boolean(pushConfig.vapidPublicKey) &&
+    !pushLoading &&
+    !pushBusy
 
   return (
     <Box component="form" noValidate onSubmit={(event: FormEvent) => void submit(event)}>
@@ -218,7 +459,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
           required
           disabled={loading || saving}
           value={values.reminderTimeZone}
-          helperText={`IANA timezone (e.g., UTC or ${browserTimeZone})`}
+          helperText={`IANA timezone for email and push reminders (e.g., UTC or ${browserTimeZone})`}
           onChange={(event) => edit('reminderTimeZone', event.target.value)}
         />
         <TextField
@@ -230,6 +471,128 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
           value={values.reminderHourLocal}
           onChange={(event) => edit('reminderHourLocal', event.target.value)}
         />
+
+        <Divider sx={{ my: 1 }} />
+        <Typography component="h3" variant="h6">Push notifications</Typography>
+        <Typography variant="body2" color="text.secondary">
+          Receive Web Push reminders on your registered devices when reviews are due. Notifications include only due counts and a link into review—never your notes or answers.
+        </Typography>
+        <FormControlLabel
+          control={
+            <Switch
+              checked={values.pushRemindersEnabled}
+              disabled={loading || saving}
+              onChange={(event) => edit('pushRemindersEnabled', event.target.checked)}
+            />
+          }
+          label="Enable push notifications"
+        />
+
+        {pushError && <Alert severity="error">{pushError}</Alert>}
+        {pushSuccess && <Alert severity="success">{pushSuccess}</Alert>}
+
+        {backendPushDisabled && (
+          <Alert severity="info">
+            Push notifications are currently disabled on the server.
+          </Alert>
+        )}
+
+        {pushEnv.isIosNonStandalone && (
+          <Alert severity="info">
+            On iPhone/iPad, tap Share → Add to Home Screen, then reopen the app from your Home Screen to enable push notifications.
+          </Alert>
+        )}
+
+        {!pushEnv.isIosNonStandalone && !pushEnv.supported && (
+          <Alert severity="info">
+            This browser does not support Web Push notifications.
+          </Alert>
+        )}
+
+        {pushEnv.supported && pushPermission === 'denied' && (
+          <Alert severity="warning">
+            Notifications are blocked in your browser or iOS Settings. Allow notifications for this site to enable push reminders on this device.
+          </Alert>
+        )}
+
+        <Box>
+          {localSubscription ? (
+            <Button
+              type="button"
+              variant="outlined"
+              color="secondary"
+              disabled={pushBusy || pushLoading}
+              onClick={() => void handleDisablePushOnDevice()}
+            >
+              {pushBusy ? 'Updating…' : 'Disable push on this device'}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outlined"
+              disabled={!canSubscribeDevice}
+              onClick={() => void handleEnablePushOnDevice()}
+            >
+              {pushBusy ? 'Enabling…' : 'Enable push on this device'}
+            </Button>
+          )}
+        </Box>
+
+        {pushDevices.length > 0 && (
+          <Stack spacing={1}>
+            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 550 }}>
+              Registered devices
+            </Typography>
+            {pushDevices.map((device) => {
+              const title = device.deviceLabel || device.endpointHost
+              const details = [
+                device.deviceLabel ? device.endpointHost : null,
+                `Added ${formatShortDate(device.createdAt)}`,
+                device.lastUsedAt ? `Last used ${formatShortDate(device.lastUsedAt)}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+
+              return (
+                <Box
+                  key={device.id}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 1.5,
+                    px: 1.5,
+                    py: 1,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    borderRadius: 1,
+                    bgcolor: 'background.default',
+                  }}
+                >
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 550 }} noWrap>
+                      {title}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }} noWrap>
+                      {details}
+                    </Typography>
+                  </Box>
+                  <Button
+                    type="button"
+                    size="small"
+                    color="secondary"
+                    aria-label={`Remove ${title}`}
+                    disabled={removingDeviceId === device.id || pushBusy}
+                    onClick={() => void handleRemoveDevice(device.id)}
+                  >
+                    {removingDeviceId === device.id ? 'Removing…' : 'Remove'}
+                  </Button>
+                </Box>
+              )
+            })}
+          </Stack>
+        )}
+
         {!loaded && loadError && (
           <Typography role="status">Edits are kept. Reload preferences successfully before saving.</Typography>
         )}
