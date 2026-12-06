@@ -1,25 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
   Alert,
+  Badge,
   Box,
   Button,
   Chip,
-  Collapse,
   Container,
   Divider,
   Paper,
   Stack,
   TextField,
   Typography,
+  useMediaQuery,
 } from '@mui/material'
+import { alpha, useTheme } from '@mui/material/styles'
 import { auth } from './auth'
-import { captureAndProcessSource, listSources } from './sources'
+import { CaptureCard } from './CaptureCard'
+import { SourcesPage } from './SourcesPage'
 import { ReviewFlow } from './ReviewFlow'
 import { ProgressDashboard } from './ProgressDashboard'
 import { ReviewPreferencesSettings } from './ReviewPreferencesSettings'
-import { KnowledgeReview } from './KnowledgeReview'
 import { ProviderConsentModal, ProviderConsentSettings } from './ProviderConsentSettings'
 import { AppearanceSettings } from './AppearanceSettings'
 import { ThemeModeProvider } from './themeMode'
@@ -30,7 +32,7 @@ import { getDueSummary } from './reviewSessions'
 import type { DueTopicSummary } from './reviewSessions'
 import type { LearningSource } from './sources'
 
-type WorkspaceView = 'workspace' | 'review' | 'progress' | 'settings'
+type WorkspaceView = 'workspace' | 'sources' | 'review' | 'progress' | 'settings'
 
 interface DueSummary {
   due: number
@@ -43,6 +45,81 @@ const baseTitle = 'Personal Learning & Retention Platform'
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+}
+
+function BrandMark() {
+  return (
+    <Box
+      component="span"
+      aria-hidden="true"
+      sx={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: 28,
+        height: 28,
+        borderRadius: 1.5,
+        bgcolor: (theme) => alpha(theme.palette.primary.main, 0.12),
+        color: 'primary.main',
+        flexShrink: 0,
+      }}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+        <path d="M8 7h8" />
+        <path d="M8 11h6" />
+      </svg>
+    </Box>
+  )
+}
+
+function NavIcon({ view }: { view: WorkspaceView }) {
+  switch (view) {
+    case 'workspace':
+      return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+        </svg>
+      )
+    case 'sources':
+      return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
+          <path d="m22 12.5-8.97 4.08a2 2 0 0 1-1.66 0L2 12.5" />
+          <path d="m22 17.5-8.97 4.08a2 2 0 0 1-1.66 0L2 17.5" />
+        </svg>
+      )
+    case 'review':
+      return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+        </svg>
+      )
+    case 'progress':
+      return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 3v18h18" />
+          <path d="M18 17V9" />
+          <path d="M13 17V5" />
+          <path d="M8 17v-3" />
+        </svg>
+      )
+    case 'settings':
+      return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <line x1="4" x2="4" y1="21" y2="14" />
+          <line x1="4" x2="4" y1="10" y2="3" />
+          <line x1="12" x2="12" y1="21" y2="12" />
+          <line x1="12" x2="12" y1="8" y2="3" />
+          <line x1="20" x2="20" y1="21" y2="16" />
+          <line x1="20" x2="20" y1="12" y2="3" />
+          <line x1="2" x2="6" y1="14" y2="14" />
+          <line x1="10" x2="14" y1="8" y2="8" />
+          <line x1="18" x2="22" y1="16" y2="16" />
+        </svg>
+      )
+  }
 }
 
 function AuthForm() {
@@ -71,25 +148,64 @@ function AuthForm() {
   }
 
   return (
-    <Paper variant="outlined" sx={{ mt: 4, p: 4, maxWidth: 440, mx: 'auto', borderRadius: 3 }}>
+    <Paper
+      variant="outlined"
+      sx={{
+        mt: { xs: 2, sm: 6 },
+        p: { xs: 2.5, sm: 4 },
+        maxWidth: 420,
+        mx: 'auto',
+        borderRadius: 3,
+      }}
+    >
       <Box component="form" onSubmit={(event: FormEvent) => { event.preventDefault(); void submit(false) }}>
         <Stack spacing={2.5}>
-          <Box>
-            <Typography component="h2" variant="h5">Sign in or sign up</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          <Stack spacing={1}>
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
+              <BrandMark />
+              <Typography component="h2" variant="h5">Sign in or sign up</Typography>
+            </Stack>
+            <Typography variant="body2" color="text.secondary">
               Capture learning notes and retain them through spaced retrieval practice.
             </Typography>
-          </Box>
+          </Stack>
           {error && <Alert severity="error">{error}</Alert>}
           {notice && <Alert severity="info">{notice}</Alert>}
-          <TextField label="Email" type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-          <TextField label="Password" type="password" required autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-          <Stack direction="row" spacing={1.5}>
-            <Button type="submit" variant="contained" disabled={busy}>Sign in</Button>
-            <Button type="button" variant="outlined" disabled={busy} onClick={() => {
-              if (!email || !password) { setError('Enter your email and password.'); return }
-              void submit(true)
-            }}>Sign up</Button>
+          <TextField
+            label="Email"
+            type="email"
+            required
+            fullWidth
+            autoComplete="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+          <TextField
+            label="Password"
+            type="password"
+            required
+            fullWidth
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+            <Button type="submit" variant="contained" disabled={busy} fullWidth sx={{ minHeight: 44 }}>
+              Sign in
+            </Button>
+            <Button
+              type="button"
+              variant="outlined"
+              disabled={busy}
+              fullWidth
+              sx={{ minHeight: 44 }}
+              onClick={() => {
+                if (!email || !password) { setError('Enter your email and password.'); return }
+                void submit(true)
+              }}
+            >
+              Sign up
+            </Button>
           </Stack>
         </Stack>
       </Box>
@@ -123,7 +239,7 @@ function DueReviewStrip({
           bgcolor: 'background.paper',
         }}
       >
-        <Stack spacing={1} sx={{ flex: 1, minWidth: 220 }}>
+        <Stack spacing={1} sx={{ flex: 1, minWidth: 200 }}>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
             <Typography variant="body1" sx={{ fontWeight: 600 }}>
               {summary.due} {summary.due === 1 ? 'review' : 'reviews'} due
@@ -147,7 +263,7 @@ function DueReviewStrip({
             </Stack>
           )}
         </Stack>
-        <Button variant="contained" size="small" onClick={() => onStartReview()}>
+        <Button variant="contained" size="small" sx={{ minHeight: 44 }} onClick={() => onStartReview()}>
           Start review
         </Button>
       </Paper>
@@ -156,11 +272,11 @@ function DueReviewStrip({
 
   if (summary.activeRetrievalItems > 0) {
     return (
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 0.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 0.5, gap: 1 }}>
         <Typography variant="body2" color="text.secondary">
           All caught up · no reviews due right now.
         </Typography>
-        <Button size="small" onClick={() => onStartReview()}>
+        <Button size="small" sx={{ minHeight: 40, flexShrink: 0 }} onClick={() => onStartReview()}>
           Open review
         </Button>
       </Box>
@@ -170,263 +286,112 @@ function DueReviewStrip({
   return null
 }
 
-function Sources({
-  token,
-  onSourceProcessed,
-}: {
-  token: string
-  onSourceProcessed?: () => void
-}) {
-  const [initialToken] = useState(token)
-  const [items, setItems] = useState<LearningSource[]>([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [listError, setListError] = useState('')
-  const [formError, setFormError] = useState('')
-  const [success, setSuccess] = useState('')
-  const [fallbackNotice, setFallbackNotice] = useState('')
-  const [selectedSource, setSelectedSource] = useState<LearningSource | null>(null)
-  const [showOptionalDetails, setShowOptionalDetails] = useState(false)
-  const [originalText, setOriginalText] = useState('')
-  const [subject, setSubject] = useState('')
-  const [topic, setTopic] = useState('')
-  const [source, setSource] = useState('')
-  const [tags, setTags] = useState('')
-
-  useEffect(() => {
-    let active = true
-    listSources(initialToken, 0).then((page) => {
-      if (active) { setItems(page.items); setTotal(page.totalCount) }
-    }).catch((error: unknown) => {
-      if (active) setListError(message(error))
-    }).finally(() => {
-      if (active) setLoading(false)
-    })
-    return () => { active = false }
-  }, [initialToken])
-
-  async function loadMore() {
-    setLoading(true)
-    setListError('')
-    try {
-      const page = await listSources(token, items.length)
-      setItems((current) => [...current, ...page.items.filter((item) => !current.some((existing) => existing.id === item.id))])
-      setTotal(page.totalCount)
-    } catch (error) {
-      setListError(message(error))
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    setFormError('')
-    setSuccess('')
-    setFallbackNotice('')
-    if (!originalText.trim()) { setFormError('Original text must not be empty.'); return }
-    setSaving(true)
-    try {
-      const result = await captureAndProcessSource(token, {
-        originalText,
-        subject: subject || null,
-        topic: topic || null,
-        source: source || null,
-        tags: tags.trim() ? tags.split(',').map((tag) => tag.trim()).filter(Boolean) : null,
-      })
-      setItems((current) => [result.source, ...current])
-      setTotal((current) => current + 1)
-      setOriginalText('')
-      setSubject('')
-      setTopic('')
-      setSource('')
-      setTags('')
-
-      if (result.extracted) {
-        const parts = ['Source saved and knowledge extracted.']
-        if (result.itemsGenerated > 0) {
-          parts.push(`Generated ${result.itemsGenerated} retrieval ${result.itemsGenerated === 1 ? 'item' : 'items'}.`)
-          onSourceProcessed?.()
-        }
-        if (result.needsReviewCount > 0) {
-          parts.push(`${result.needsReviewCount} ${result.needsReviewCount === 1 ? 'concept needs' : 'concepts need'} review.`)
-        }
-        setSuccess(parts.join(' '))
-        if (result.aiUnavailable) {
-          setFallbackNotice('Retrieval item generation is currently unavailable; you can generate items later from Review knowledge.')
-        } else if (result.consentRequired) {
-          setFallbackNotice('Retrieval item generation was skipped because external AI consent has not been granted.')
-        } else if (result.processingError) {
-          setFallbackNotice(`Retrieval item generation could not be completed: ${result.processingError}`)
-        }
-      } else if (result.consentRequired) {
-        setFallbackNotice('Source saved. Automatic AI processing was skipped because external AI consent has not been granted.')
-      } else if (result.aiUnavailable) {
-        setFallbackNotice('Source saved. AI processing is currently unavailable; you can process this source later.')
-      } else if (result.processingError) {
-        setFallbackNotice(`Source saved, but automatic processing could not be completed: ${result.processingError}`)
-      } else {
-        setSuccess('Source saved.')
-      }
-    } catch (error) {
-      setFormError(message(error))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  if (selectedSource) {
-    return (
-      <Paper variant="outlined" sx={{ p: 3, borderRadius: 3 }}>
-        <KnowledgeReview
-          key={selectedSource.id}
-          token={token}
-          source={selectedSource}
-          onClose={() => setSelectedSource(null)}
-        />
-      </Paper>
-    )
-  }
-
-  return (
-    <Stack spacing={4}>
-      <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
-        <Box component="form" autoComplete="off" onSubmit={(event: FormEvent) => void submit(event)}>
-          <Stack spacing={2}>
-            <Box>
-              <Typography component="h2" variant="h5">Capture learning notes</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                Paste or write notes from what you are studying — including multi-page material.
-              </Typography>
-            </Box>
-            {formError && <Alert severity="error">{formError}</Alert>}
-            {success && <Alert severity="success">{success}</Alert>}
-            {fallbackNotice && <Alert severity="info">{fallbackNotice}</Alert>}
-            <TextField
-              label="Original text"
-              placeholder="Paste or write your learning notes here…"
-              multiline
-              minRows={6}
-              maxRows={18}
-              fullWidth
-              disabled={saving}
-              value={originalText}
-              onChange={(event) => setOriginalText(event.target.value)}
-            />
-            <Collapse in={showOptionalDetails} unmountOnExit={false}>
-              <Box
-                sx={{
-                  display: 'grid',
-                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                  gap: 2,
-                  pt: 0.5,
-                }}
-              >
-                <TextField label="Subject" disabled={saving} value={subject} onChange={(event) => setSubject(event.target.value)} />
-                <TextField label="Topic" disabled={saving} value={topic} onChange={(event) => setTopic(event.target.value)} />
-                <TextField label="Source" disabled={saving} value={source} onChange={(event) => setSource(event.target.value)} />
-                <TextField label="Tags (comma-separated)" disabled={saving} value={tags} onChange={(event) => setTags(event.target.value)} />
-              </Box>
-            </Collapse>
-            <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
-              <Button
-                type="button"
-                size="small"
-                color="secondary"
-                onClick={() => setShowOptionalDetails((show) => !show)}
-              >
-                {showOptionalDetails ? 'Hide optional details' : 'Add optional details'}
-              </Button>
-              <Button type="submit" variant="contained" disabled={saving || loading}>
-                {saving ? 'Saving & processing…' : 'Save & process'}
-              </Button>
-            </Stack>
-          </Stack>
-        </Box>
-      </Paper>
-
-      <Box>
-        <Typography component="h2" variant="h5" sx={{ mb: 1.5 }}>Your sources</Typography>
-        {listError && <Alert severity="error" sx={{ mb: 2 }}>{listError}</Alert>}
-        {loading && <Typography color="text.secondary">Loading sources…</Typography>}
-        {!loading && !listError && items.length === 0 && (
-          <Typography color="text.secondary">No sources yet.</Typography>
-        )}
-        {items.length > 0 && (
-          <Paper variant="outlined" sx={{ borderRadius: 3, overflow: 'hidden' }}>
-            <Stack component="ul" divider={<Divider />} sx={{ listStyle: 'none', m: 0, p: 0 }}>
-              {items.map((item) => {
-                const meta = [item.subject, item.topic, item.source, ...(item.tags ?? [])].filter(Boolean).join(' · ')
-                return (
-                  <Box
-                    component="li"
-                    key={item.id}
-                    sx={{
-                      p: 2.5,
-                      display: 'flex',
-                      flexDirection: { xs: 'column', sm: 'row' },
-                      justifyContent: 'space-between',
-                      alignItems: { xs: 'flex-start', sm: 'flex-start' },
-                      gap: 2,
-                    }}
-                  >
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      {meta && (
-                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 500 }}>
-                          {meta}
-                        </Typography>
-                      )}
-                      <Typography
-                        sx={{
-                          whiteSpace: 'pre-wrap',
-                          overflowWrap: 'anywhere',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 3,
-                          WebkitBoxOrient: 'vertical',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        {item.originalText}
-                      </Typography>
-                    </Box>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      sx={{ flexShrink: 0 }}
-                      onClick={() => setSelectedSource(item)}
-                    >
-                      Review knowledge
-                    </Button>
-                  </Box>
-                )
-              })}
-            </Stack>
-          </Paper>
-        )}
-        {!loading && (listError || items.length < total) && (
-          <Box sx={{ mt: 2 }}>
-            <Button variant="outlined" size="small" onClick={() => void loadMore()}>
-              {listError ? 'Retry loading' : 'Load more'}
-            </Button>
-          </Box>
-        )}
-      </Box>
-    </Stack>
-  )
-}
-
 function initialViewFromUrl(): WorkspaceView {
   if (typeof window === 'undefined') return 'workspace'
   const params = new URLSearchParams(window.location.search)
   const param = params.get('view') ?? params.get('tab')
-  if (param === 'review' || param === 'progress' || param === 'settings' || param === 'workspace') {
+  if (param === 'sources' || param === 'review' || param === 'progress' || param === 'settings' || param === 'workspace') {
     return param
+  }
+  if (param === 'capture') {
+    return 'workspace'
   }
   return 'workspace'
 }
 
+interface NavItem {
+  view: WorkspaceView
+  label: string
+  badgeCount?: number
+}
+
+function MobileBottomNav({
+  items,
+  currentView,
+  onSelectView,
+}: {
+  items: NavItem[]
+  currentView: WorkspaceView
+  onSelectView: (view: WorkspaceView) => void
+}) {
+  return (
+    <Paper
+      component="nav"
+      aria-label="Primary navigation"
+      elevation={0}
+      sx={{
+        position: 'fixed',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        zIndex: 1100,
+        borderTop: 1,
+        borderColor: 'divider',
+        borderRadius: 0,
+        bgcolor: 'background.paper',
+        pb: 'env(safe-area-inset-bottom, 0px)',
+        pl: 'env(safe-area-inset-left, 0px)',
+        pr: 'env(safe-area-inset-right, 0px)',
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'stretch', justifyContent: 'space-around', width: '100%' }}>
+        {items.map((item) => {
+          const isActive = currentView === item.view
+          const icon: ReactNode = item.badgeCount && item.badgeCount > 0 ? (
+            <Badge badgeContent={item.badgeCount} color="primary" max={99}>
+              <NavIcon view={item.view} />
+            </Badge>
+          ) : (
+            <NavIcon view={item.view} />
+          )
+          return (
+            <Button
+              key={item.view}
+              type="button"
+              onClick={() => onSelectView(item.view)}
+              aria-current={isActive ? 'page' : undefined}
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: 56,
+                px: 0.5,
+                py: 1,
+                borderRadius: 0,
+                flexDirection: 'column',
+                gap: 0.35,
+                color: isActive ? 'primary.main' : 'text.secondary',
+                bgcolor: (theme) => (isActive ? alpha(theme.palette.primary.main, 0.08) : 'transparent'),
+                '&:hover': {
+                  bgcolor: (theme) => (isActive ? alpha(theme.palette.primary.main, 0.12) : alpha(theme.palette.text.primary, 0.04)),
+                },
+              }}
+            >
+              {icon}
+              <Box
+                component="span"
+                sx={{
+                  fontSize: '0.72rem',
+                  fontWeight: isActive ? 600 : 500,
+                  lineHeight: 1.2,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  maxWidth: '100%',
+                }}
+              >
+                {item.label}
+              </Box>
+            </Button>
+          )
+        })}
+      </Box>
+    </Paper>
+  )
+}
+
 function AppContent() {
+  const theme = useTheme()
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(Boolean(auth))
   const [error, setError] = useState('')
@@ -436,6 +401,8 @@ function AppContent() {
   const [consent, setConsent] = useState<ProviderConsent | null>(null)
   const [consentDismissed, setConsentDismissed] = useState(false)
   const [dueSummary, setDueSummary] = useState<DueSummary | null>(null)
+  const [capturedSources, setCapturedSources] = useState<LearningSource[]>([])
+  const [initialSelectedSource, setInitialSelectedSource] = useState<LearningSource | null>(null)
   const activeUserIdRef = useRef<string | null>(null)
   const dueSummaryRequestRef = useRef(0)
   const consentRequestRef = useRef(0)
@@ -483,6 +450,8 @@ function AppContent() {
         setConsent(null)
         setConsentDismissed(false)
         setDueSummary(null)
+        setCapturedSources([])
+        setInitialSelectedSource(null)
         if (previousUserId !== null) {
           setView('workspace')
         }
@@ -541,11 +510,16 @@ function AppContent() {
     }
   }
 
-  function openWorkspace() {
+  function openCapture() {
     if (view !== 'workspace' && session) {
       refreshDueSummary(session.access_token)
     }
     setView('workspace')
+  }
+
+  function openSources(sourceToReview: LearningSource | null = null) {
+    setInitialSelectedSource(sourceToReview)
+    setView('sources')
   }
 
   function openReview(autoStart: boolean, conceptId: string | null = null) {
@@ -554,6 +528,28 @@ function AppContent() {
     setView('review')
   }
 
+  function handleSelectView(nextView: WorkspaceView) {
+    if (nextView === 'workspace') {
+      openCapture()
+    } else if (nextView === 'sources') {
+      openSources(null)
+    } else if (nextView === 'review') {
+      openReview(false)
+    } else {
+      setView(nextView)
+    }
+  }
+
+  const dueCount = dueSummary?.due ?? 0
+
+  const navItems: NavItem[] = [
+    { view: 'workspace', label: 'Capture' },
+    { view: 'sources', label: 'Sources' },
+    { view: 'review', label: 'Review', badgeCount: dueCount },
+    { view: 'progress', label: 'Progress' },
+    { view: 'settings', label: 'Settings' },
+  ]
+
   const showConsentModal = Boolean(session && view !== 'settings' && consent && !consent.isGranted && !consentDismissed)
 
   return (
@@ -561,7 +557,7 @@ function AppContent() {
       sx={{
         minHeight: '100vh',
         bgcolor: 'background.default',
-        pb: 'env(safe-area-inset-bottom, 0px)',
+        pb: isMobile && session ? 0 : 'env(safe-area-inset-bottom, 0px)',
       }}
     >
       <Box
@@ -578,53 +574,55 @@ function AppContent() {
           pr: 'env(safe-area-inset-right, 0px)',
         }}
       >
-        <Container maxWidth="md" sx={{ py: 1.5 }}>
+        <Container maxWidth="md" sx={{ py: isMobile ? 1.25 : 1.5 }}>
           <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={1.5}
-            sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
+            direction="row"
+            spacing={2}
+            sx={{ alignItems: 'center', justifyContent: 'space-between' }}
           >
-            <Typography component="h1" variant="h6" sx={{ fontWeight: 650, letterSpacing: '-0.02em' }}>
-              {baseTitle}
-            </Typography>
-            {session && (
-              <Stack component="nav" aria-label="Primary navigation" direction="row" spacing={0.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Button
-                  size="small"
-                  variant={view === 'workspace' ? 'contained' : 'text'}
-                  color={view === 'workspace' ? 'primary' : 'inherit'}
-                  onClick={openWorkspace}
-                >
-                  Workspace
-                </Button>
-                <Button
-                  size="small"
-                  variant={view === 'review' ? 'contained' : 'text'}
-                  color={view === 'review' ? 'primary' : 'inherit'}
-                  onClick={() => openReview(false)}
-                >
-                  {dueSummary && dueSummary.due > 0 ? `Review (${dueSummary.due})` : 'Review'}
-                </Button>
-                <Button
-                  size="small"
-                  variant={view === 'progress' ? 'contained' : 'text'}
-                  color={view === 'progress' ? 'primary' : 'inherit'}
-                  onClick={() => setView('progress')}
-                >
-                  Progress
-                </Button>
-                <Button
-                  size="small"
-                  variant={view === 'settings' ? 'contained' : 'text'}
-                  color={view === 'settings' ? 'primary' : 'inherit'}
-                  onClick={() => setView('settings')}
-                >
-                  Settings
-                </Button>
-                <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
-                <Button size="small" color="secondary" onClick={() => void signOut()}>
-                  Sign out
-                </Button>
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+              <BrandMark />
+              <Typography
+                component="h1"
+                variant="h6"
+                sx={{
+                  fontWeight: 650,
+                  letterSpacing: '-0.02em',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {isMobile ? 'Learning' : baseTitle}
+              </Typography>
+            </Stack>
+            {session && !isMobile && (
+              <Stack
+                component="nav"
+                aria-label="Primary navigation"
+                direction="row"
+                spacing={0.5}
+                sx={{ alignItems: 'center', flexShrink: 0 }}
+              >
+                {navItems.map((item) => {
+                  const isActive = view === item.view
+                  const buttonLabel = item.view === 'review' && item.badgeCount && item.badgeCount > 0
+                    ? `Review (${item.badgeCount})`
+                    : item.label
+                  return (
+                    <Button
+                      key={item.view}
+                      size="small"
+                      variant={isActive ? 'contained' : 'text'}
+                      color={isActive ? 'primary' : 'inherit'}
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => handleSelectView(item.view)}
+                      sx={{ whiteSpace: 'nowrap' }}
+                    >
+                      {buttonLabel}
+                    </Button>
+                  )
+                })}
               </Stack>
             )}
           </Stack>
@@ -635,7 +633,8 @@ function AppContent() {
         component="main"
         maxWidth="md"
         sx={{
-          py: 4,
+          pt: { xs: 2.5, sm: 4 },
+          pb: isMobile && session ? 'calc(84px + env(safe-area-inset-bottom, 0px))' : 4,
           pl: 'max(16px, env(safe-area-inset-left, 0px))',
           pr: 'max(16px, env(safe-area-inset-right, 0px))',
         }}
@@ -664,13 +663,32 @@ function AppContent() {
                   summary={dueSummary}
                   onStartReview={(conceptId) => openReview(true, conceptId ?? null)}
                 />
-                <Sources
-                  key={`${session.user.id}-sources`}
+                <CaptureCard
+                  key={`${session.user.id}-capture`}
                   token={session.access_token}
+                  onSourceCaptured={(savedSource) => {
+                    setCapturedSources((current) => [
+                      savedSource,
+                      ...current.filter((existing) => existing.id !== savedSource.id),
+                    ])
+                  }}
                   onSourceProcessed={() => refreshDueSummary(session.access_token)}
+                  onOpenSources={() => openSources(null)}
+                  onReviewSource={(savedSource) => openSources(savedSource)}
                 />
               </Stack>
             </Box>
+
+            {view === 'sources' && (
+              <SourcesPage
+                key={`${session.user.id}-sources-page`}
+                token={session.access_token}
+                recentlyCaptured={capturedSources}
+                initialSelectedSource={initialSelectedSource}
+                onClearInitialSelectedSource={() => setInitialSelectedSource(null)}
+                onNavigateToCapture={openCapture}
+              />
+            )}
 
             {view === 'review' && (
               <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
@@ -702,6 +720,27 @@ function AppContent() {
                     token={session.access_token}
                     onConsentChange={setConsent}
                   />
+                  <Stack spacing={1.5}>
+                    <Box>
+                      <Typography component="h3" variant="h6">Account</Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                        {session.user.email
+                          ? `Signed in as ${session.user.email}.`
+                          : 'Manage your current session.'}
+                      </Typography>
+                    </Box>
+                    <Box>
+                      <Button
+                        type="button"
+                        variant="outlined"
+                        color="secondary"
+                        sx={{ minHeight: 44 }}
+                        onClick={() => void signOut()}
+                      >
+                        Sign out
+                      </Button>
+                    </Box>
+                  </Stack>
                 </Stack>
               </Paper>
             )}
@@ -710,6 +749,8 @@ function AppContent() {
           <AuthForm />
         )}
       </Container>
+
+      {session && isMobile && <MobileBottomNav items={navItems} currentView={view} onSelectView={handleSelectView} />}
     </Box>
   )
 }
