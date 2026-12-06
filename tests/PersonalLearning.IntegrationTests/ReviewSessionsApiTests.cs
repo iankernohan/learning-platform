@@ -353,21 +353,8 @@ public sealed class ReviewSessionsApiTests
 
         using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
         using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
-        var a2uiMessages = started.RootElement.GetProperty("a2ui");
         Assert.Equal(HttpStatusCode.OK, start.StatusCode);
-        Assert.Single(a2uiMessages.EnumerateArray());
-        Assert.Equal("1.0", a2uiMessages[0].GetProperty("version").GetString());
-        var a2uiSurface = a2uiMessages[0].GetProperty("createSurface");
-        Assert.Equal(
-            A2uiReviewPresentationBuilder.CatalogId,
-            a2uiSurface.GetProperty("catalogId").GetString());
-        Assert.Contains(
-            a2uiSurface.GetProperty("components").EnumerateArray(),
-            component => component.GetProperty("component").GetString() == "TextField");
-        Assert.Contains(
-            a2uiSurface.GetProperty("components").EnumerateArray(),
-            component => component.TryGetProperty("action", out var action) &&
-                         action.GetProperty("event").GetProperty("name").GetString() == "submitAnswer");
+        Assert.False(started.RootElement.TryGetProperty("a2ui", out _));
         var sessionId = started.RootElement.GetProperty("id").GetGuid();
         var current = started.RootElement.GetProperty("currentItem");
         var sessionItemId = current.GetProperty("sessionItemId").GetGuid();
@@ -388,22 +375,13 @@ public sealed class ReviewSessionsApiTests
         using var answerResponse = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
         Assert.All(submissions, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
         var answerState = answerResponse.RootElement.GetProperty("currentItem");
-        var evaluatedSurface = answerResponse.RootElement.GetProperty("a2ui")[0]
-            .GetProperty("createSurface").GetProperty("components").EnumerateArray()
-            .Where(component => component.GetProperty("component").GetString() == "Text")
-            .Select(component => component.GetProperty("text").GetString())
-            .ToArray();
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         Assert.Equal("A model that learns patterns.", answerState.GetProperty("answer").GetString());
-        Assert.Contains(
-            evaluatedSurface,
-            text => text!.Contains(
-                "Correctness: Correct · Completeness: Complete · Conceptual understanding: Demonstrated · Relevance: Relevant",
-                StringComparison.Ordinal));
-        Assert.Contains(
-            evaluatedSurface,
-            text => text == "Suggested recall rating (advisory): Good");
         var evaluation = answerState.GetProperty("evaluation");
+        Assert.Equal("Correct", evaluation.GetProperty("correctness").GetString());
+        Assert.Equal("Complete", evaluation.GetProperty("completeness").GetString());
+        Assert.Equal("Demonstrated", evaluation.GetProperty("conceptualUnderstanding").GetString());
+        Assert.Equal("Relevant", evaluation.GetProperty("relevance").GetString());
         Assert.Contains(
             "Your answer is correct based on the approved material.",
             evaluation.GetProperty("feedback").GetString(),

@@ -320,7 +320,6 @@ describe('authenticated source capture', () => {
           completedAt: '2026-12-01T10:00:00Z',
           progress: { currentItemNumber: 0, completedItems: 0, totalItems: 0 },
           currentItem: null,
-          a2ui: [],
         }))
       }
       return Promise.resolve(response(page([])))
@@ -377,7 +376,6 @@ describe('authenticated source capture', () => {
           completedAt: '2026-12-01T10:00:00Z',
           progress: { currentItemNumber: 0, completedItems: 0, totalItems: 0 },
           currentItem: null,
-          a2ui: [],
         }))
       }
       return Promise.resolve(response(page([])))
