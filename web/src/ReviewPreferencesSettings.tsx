@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Alert, Box, Button, Divider, FormControlLabel, Stack, Switch, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Divider, FormControlLabel, Paper, Stack, Switch, TextField, Typography } from '@mui/material'
 import {
   clearStoredPushSubscriptionId,
   deletePushSubscription,
@@ -390,217 +390,314 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
 
   return (
     <Box component="form" noValidate onSubmit={(event: FormEvent) => void submit(event)}>
-      <Stack spacing={2} sx={{ mt: 3, maxWidth: 480 }}>
-        <Typography component="h2" variant="h5">Review settings</Typography>
-        {loadError && <Alert severity="error">
-          Could not load review preferences: {loadError}
-          <Button onClick={retryLoad} disabled={loading}>Retry loading</Button>
-        </Alert>}
-        {saveError && <Alert severity="error">{saveError}</Alert>}
-        {success && <Alert severity="success">{success}</Alert>}
-        <TextField
-          label="Target session duration (minutes)"
-          type="number"
-          required
-          disabled={loading || saving}
-          value={values.targetDurationMinutes}
-          onChange={(event) => edit('targetDurationMinutes', event.target.value)}
-        />
-        <TextField
-          label="Maximum due items per session"
-          type="number"
-          required
-          disabled={loading || saving}
-          value={values.maximumDueItemsPerSession}
-          onChange={(event) => edit('maximumDueItemsPerSession', event.target.value)}
-        />
-        <TextField
-          label="Maximum new items per UTC day"
-          type="number"
-          required
-          disabled={loading || saving}
-          value={values.maximumNewItemsPerUtcDay}
-          onChange={(event) => edit('maximumNewItemsPerUtcDay', event.target.value)}
-        />
-        <TextField
-          label="Desired retention (percent)"
-          type="number"
-          required
-          disabled={loading || saving}
-          value={values.desiredRetentionPercent}
-          onChange={(event) => edit('desiredRetentionPercent', event.target.value)}
-        />
-        <Divider sx={{ my: 1 }} />
-        <Typography component="h3" variant="h6">Daily email reminders</Typography>
-        <Typography variant="body2" color="text.secondary">
-          Receive a daily email digest when reviews are due. Emails include only due counts, topic titles, and a link into review—never your notes or answers.
-        </Typography>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={values.emailRemindersEnabled}
-              disabled={loading || saving}
-              onChange={(event) => edit('emailRemindersEnabled', event.target.checked)}
-            />
-          }
-          label="Enable daily email digest"
-        />
-        <TextField
-          label="Reminder email address"
-          type="email"
-          disabled={loading || saving}
-          required={values.emailRemindersEnabled}
-          value={values.reminderEmail}
-          onChange={(event) => edit('reminderEmail', event.target.value)}
-        />
-        <TextField
-          label="Reminder timezone"
-          type="text"
-          required
-          disabled={loading || saving}
-          value={values.reminderTimeZone}
-          helperText={`IANA timezone for email and push reminders (e.g., UTC or ${browserTimeZone})`}
-          onChange={(event) => edit('reminderTimeZone', event.target.value)}
-        />
-        <TextField
-          label="Preferred reminder hour (0–23, local time)"
-          type="number"
-          required
-          disabled={loading || saving}
-          slotProps={{ htmlInput: { min: 0, max: 23 } }}
-          value={values.reminderHourLocal}
-          onChange={(event) => edit('reminderHourLocal', event.target.value)}
-        />
+      <Stack spacing={2.5}>
+        <Paper
+          component="section"
+          variant="outlined"
+          aria-labelledby="review-session-settings-heading"
+          sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}
+        >
+          <Stack spacing={2.5}>
+            <Box>
+              <Typography id="review-session-settings-heading" component="h2" variant="h5">
+                Review session
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                Configure daily workload limits and FSRS target retention.
+              </Typography>
+            </Box>
 
-        <Divider sx={{ my: 1 }} />
-        <Typography component="h3" variant="h6">Push notifications</Typography>
-        <Typography variant="body2" color="text.secondary">
-          Receive Web Push reminders on your registered devices when reviews are due. Notifications include only due counts and a link into review—never your notes or answers.
-        </Typography>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={values.pushRemindersEnabled}
-              disabled={loading || saving}
-              onChange={(event) => edit('pushRemindersEnabled', event.target.checked)}
-            />
-          }
-          label="Enable push notifications"
-        />
+            {loadError && (
+              <Alert
+                severity="error"
+                action={
+                  <Button
+                    color="inherit"
+                    size="small"
+                    sx={{ minHeight: 44, whiteSpace: 'nowrap' }}
+                    onClick={retryLoad}
+                    disabled={loading}
+                  >
+                    Retry loading
+                  </Button>
+                }
+                sx={{ alignItems: 'center' }}
+              >
+                Could not load review preferences: {loadError}
+              </Alert>
+            )}
+            {saveError && <Alert severity="error">{saveError}</Alert>}
+            {success && <Alert severity="success">{success}</Alert>}
 
-        {pushError && <Alert severity="error">{pushError}</Alert>}
-        {pushSuccess && <Alert severity="success">{pushSuccess}</Alert>}
-
-        {backendPushDisabled && (
-          <Alert severity="info">
-            Push notifications are currently disabled on the server.
-          </Alert>
-        )}
-
-        {pushEnv.isIosNonStandalone && (
-          <Alert severity="info">
-            On iPhone/iPad, tap Share → Add to Home Screen, then reopen the app from your Home Screen to enable push notifications.
-          </Alert>
-        )}
-
-        {!pushEnv.isIosNonStandalone && !pushEnv.supported && (
-          <Alert severity="info">
-            This browser does not support Web Push notifications.
-          </Alert>
-        )}
-
-        {pushEnv.supported && pushPermission === 'denied' && (
-          <Alert severity="warning">
-            Notifications are blocked in your browser or iOS Settings. Allow notifications for this site to enable push reminders on this device.
-          </Alert>
-        )}
-
-        <Box>
-          {localSubscription ? (
-            <Button
-              type="button"
-              variant="outlined"
-              color="secondary"
-              disabled={pushBusy || pushLoading}
-              onClick={() => void handleDisablePushOnDevice()}
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
+                gap: 2,
+              }}
             >
-              {pushBusy ? 'Updating…' : 'Disable push on this device'}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outlined"
-              disabled={!canSubscribeDevice}
-              onClick={() => void handleEnablePushOnDevice()}
-            >
-              {pushBusy ? 'Enabling…' : 'Enable push on this device'}
-            </Button>
-          )}
-        </Box>
+              <TextField
+                label="Target session duration (minutes)"
+                type="number"
+                required
+                fullWidth
+                disabled={loading || saving}
+                value={values.targetDurationMinutes}
+                onChange={(event) => edit('targetDurationMinutes', event.target.value)}
+              />
+              <TextField
+                label="Maximum due items per session"
+                type="number"
+                required
+                fullWidth
+                disabled={loading || saving}
+                value={values.maximumDueItemsPerSession}
+                onChange={(event) => edit('maximumDueItemsPerSession', event.target.value)}
+              />
+              <TextField
+                label="Maximum new items per UTC day"
+                type="number"
+                required
+                fullWidth
+                disabled={loading || saving}
+                value={values.maximumNewItemsPerUtcDay}
+                onChange={(event) => edit('maximumNewItemsPerUtcDay', event.target.value)}
+              />
+              <TextField
+                label="Desired retention (percent)"
+                type="number"
+                required
+                fullWidth
+                disabled={loading || saving}
+                value={values.desiredRetentionPercent}
+                onChange={(event) => edit('desiredRetentionPercent', event.target.value)}
+              />
+            </Box>
+          </Stack>
+        </Paper>
 
-        {pushDevices.length > 0 && (
-          <Stack spacing={1}>
-            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 550 }}>
-              Registered devices
-            </Typography>
-            {pushDevices.map((device) => {
-              const title = device.deviceLabel || device.endpointHost
-              const details = [
-                device.deviceLabel ? device.endpointHost : null,
-                `Added ${formatShortDate(device.createdAt)}`,
-                device.lastUsedAt ? `Last used ${formatShortDate(device.lastUsedAt)}` : null,
-              ]
-                .filter(Boolean)
-                .join(' · ')
+        <Paper
+          component="section"
+          variant="outlined"
+          aria-labelledby="reminders-settings-heading"
+          sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}
+        >
+          <Stack spacing={2.5}>
+            <Box>
+              <Typography id="reminders-settings-heading" component="h2" variant="h5">
+                Reminders
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                Opt in to privacy-safe daily email digests and Web Push notifications when reviews are due.
+              </Typography>
+            </Box>
 
-              return (
-                <Box
-                  key={device.id}
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 1.5,
-                    px: 1.5,
-                    py: 1,
-                    border: '1px solid',
-                    borderColor: 'divider',
-                    borderRadius: 1,
-                    bgcolor: 'background.default',
-                  }}
-                >
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="body2" sx={{ fontWeight: 550 }} noWrap>
-                      {title}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }} noWrap>
-                      {details}
-                    </Typography>
-                  </Box>
+            <Stack spacing={2}>
+              <Box>
+                <Typography component="h3" variant="h6">Daily email reminders</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                  Receive a daily email digest when reviews are due. Emails include only due counts, topic titles, and a link into review—never your notes or answers.
+                </Typography>
+              </Box>
+              <FormControlLabel
+                sx={{ minHeight: 44, alignSelf: 'flex-start', ml: -0.5 }}
+                control={
+                  <Switch
+                    checked={values.emailRemindersEnabled}
+                    disabled={loading || saving}
+                    onChange={(event) => edit('emailRemindersEnabled', event.target.checked)}
+                  />
+                }
+                label="Enable daily email digest"
+              />
+              <TextField
+                label="Reminder email address"
+                type="email"
+                fullWidth
+                disabled={loading || saving}
+                required={values.emailRemindersEnabled}
+                value={values.reminderEmail}
+                onChange={(event) => edit('reminderEmail', event.target.value)}
+              />
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
+                  gap: 2,
+                }}
+              >
+                <TextField
+                  label="Reminder timezone"
+                  type="text"
+                  required
+                  fullWidth
+                  disabled={loading || saving}
+                  value={values.reminderTimeZone}
+                  helperText={`IANA timezone for email and push reminders (e.g., UTC or ${browserTimeZone})`}
+                  onChange={(event) => edit('reminderTimeZone', event.target.value)}
+                />
+                <TextField
+                  label="Preferred reminder hour (0–23, local time)"
+                  type="number"
+                  required
+                  fullWidth
+                  disabled={loading || saving}
+                  slotProps={{ htmlInput: { min: 0, max: 23 } }}
+                  value={values.reminderHourLocal}
+                  onChange={(event) => edit('reminderHourLocal', event.target.value)}
+                />
+              </Box>
+            </Stack>
+
+            <Divider />
+
+            <Stack spacing={2}>
+              <Box>
+                <Typography component="h3" variant="h6">Push notifications</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                  Receive Web Push reminders on your registered devices when reviews are due. Notifications include only due counts and a link into review—never your notes or answers.
+                </Typography>
+              </Box>
+              <FormControlLabel
+                sx={{ minHeight: 44, alignSelf: 'flex-start', ml: -0.5 }}
+                control={
+                  <Switch
+                    checked={values.pushRemindersEnabled}
+                    disabled={loading || saving}
+                    onChange={(event) => edit('pushRemindersEnabled', event.target.checked)}
+                  />
+                }
+                label="Enable push notifications"
+              />
+
+              {pushError && <Alert severity="error">{pushError}</Alert>}
+              {pushSuccess && <Alert severity="success">{pushSuccess}</Alert>}
+
+              {backendPushDisabled && (
+                <Alert severity="info">
+                  Push notifications are currently disabled on the server.
+                </Alert>
+              )}
+
+              {pushEnv.isIosNonStandalone && (
+                <Alert severity="info">
+                  On iPhone/iPad, tap Share → Add to Home Screen, then reopen the app from your Home Screen to enable push notifications.
+                </Alert>
+              )}
+
+              {!pushEnv.isIosNonStandalone && !pushEnv.supported && (
+                <Alert severity="info">
+                  This browser does not support Web Push notifications.
+                </Alert>
+              )}
+
+              {pushEnv.supported && pushPermission === 'denied' && (
+                <Alert severity="warning">
+                  Notifications are blocked in your browser or iOS Settings. Allow notifications for this site to enable push reminders on this device.
+                </Alert>
+              )}
+
+              <Box>
+                {localSubscription ? (
                   <Button
                     type="button"
-                    size="small"
+                    variant="outlined"
                     color="secondary"
-                    aria-label={`Remove ${title}`}
-                    disabled={removingDeviceId === device.id || pushBusy}
-                    onClick={() => void handleRemoveDevice(device.id)}
+                    sx={{ minHeight: 44 }}
+                    disabled={pushBusy || pushLoading}
+                    onClick={() => void handleDisablePushOnDevice()}
                   >
-                    {removingDeviceId === device.id ? 'Removing…' : 'Remove'}
+                    {pushBusy ? 'Updating…' : 'Disable push on this device'}
                   </Button>
-                </Box>
-              )
-            })}
-          </Stack>
-        )}
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    sx={{ minHeight: 44 }}
+                    disabled={!canSubscribeDevice}
+                    onClick={() => void handleEnablePushOnDevice()}
+                  >
+                    {pushBusy ? 'Enabling…' : 'Enable push on this device'}
+                  </Button>
+                )}
+              </Box>
 
-        {!loaded && loadError && (
-          <Typography role="status">Edits are kept. Reload preferences successfully before saving.</Typography>
-        )}
-        <Box>
-          <Button type="submit" variant="contained" disabled={loading || saving || !loaded}>
-            {saving ? 'Saving…' : 'Save review settings'}
-          </Button>
-        </Box>
+              {pushDevices.length > 0 && (
+                <Stack spacing={1}>
+                  <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 550 }}>
+                    Registered devices
+                  </Typography>
+                  {pushDevices.map((device) => {
+                    const title = device.deviceLabel || device.endpointHost
+                    const details = [
+                      device.deviceLabel ? device.endpointHost : null,
+                      `Added ${formatShortDate(device.createdAt)}`,
+                      device.lastUsedAt ? `Last used ${formatShortDate(device.lastUsedAt)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+
+                    return (
+                      <Box
+                        key={device.id}
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 1.5,
+                          px: 1.5,
+                          py: 1,
+                          border: 1,
+                          borderColor: 'divider',
+                          borderRadius: 1.5,
+                          bgcolor: 'background.default',
+                        }}
+                      >
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 550 }} noWrap>
+                            {title}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }} noWrap>
+                            {details}
+                          </Typography>
+                        </Box>
+                        <Button
+                          type="button"
+                          size="small"
+                          color="secondary"
+                          sx={{ minHeight: 44, flexShrink: 0 }}
+                          aria-label={`Remove ${title}`}
+                          disabled={removingDeviceId === device.id || pushBusy}
+                          onClick={() => void handleRemoveDevice(device.id)}
+                        >
+                          {removingDeviceId === device.id ? 'Removing…' : 'Remove'}
+                        </Button>
+                      </Box>
+                    )
+                  })}
+                </Stack>
+              )}
+            </Stack>
+
+            <Divider />
+
+            {!loaded && loadError && (
+              <Typography role="status" variant="body2" color="text.secondary">
+                Edits are kept. Reload preferences successfully before saving.
+              </Typography>
+            )}
+            <Box>
+              <Button
+                type="submit"
+                variant="contained"
+                sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+                disabled={loading || saving || !loaded}
+              >
+                {saving ? 'Saving…' : 'Save review settings'}
+              </Button>
+            </Box>
+          </Stack>
+        </Paper>
       </Stack>
     </Box>
   )

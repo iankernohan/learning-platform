@@ -110,6 +110,7 @@ export function ProviderConsentModal({
           <DisclosureContent />
           {error && <Alert severity="error">{error}</Alert>}
           <FormControlLabel
+            sx={{ alignItems: 'flex-start', minHeight: 44, '& .MuiCheckbox-root': { pt: 0.25 } }}
             control={(
               <Checkbox
                 checked={accepted}
@@ -124,12 +125,13 @@ export function ProviderConsentModal({
           </Typography>
         </Stack>
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={handleDismiss} disabled={busy} color="inherit">
+      <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', gap: 1 }}>
+        <Button onClick={handleDismiss} disabled={busy} color="inherit" sx={{ minHeight: 44 }}>
           Not now
         </Button>
         <Button
           variant="contained"
+          sx={{ minHeight: 44 }}
           disabled={busy || !accepted}
           onClick={() => void grant()}
         >
@@ -227,24 +229,38 @@ export function ProviderConsentSettings({
   return (
     <Box component="section" aria-labelledby="provider-consent-heading">
       <Stack spacing={2}>
-        <Typography id="provider-consent-heading" component="h2" variant="h5">
-          External AI processing and consent
-        </Typography>
+        <Box>
+          <Typography id="provider-consent-heading" component="h2" variant="h5">
+            External AI &amp; Privacy
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            Review what is sent to external AI providers and manage your processing consent.
+          </Typography>
+        </Box>
         <Box sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.default' }}>
           <DisclosureContent />
         </Box>
         {error && <Alert severity="error">{error}</Alert>}
         {notice && <Alert severity="success">{notice}</Alert>}
-        {loading && <Typography role="status">Loading AI provider consent…</Typography>}
+        {loading && <Typography role="status" variant="body2" color="text.secondary">Loading AI provider consent…</Typography>}
         {!loading && !consent && error && (
           <Box>
-            <Button onClick={() => void loadConsent()} disabled={busy}>Retry loading consent</Button>
+            <Button sx={{ minHeight: 44 }} onClick={() => void loadConsent()} disabled={busy}>
+              Retry loading consent
+            </Button>
           </Box>
         )}
         {!loading && consent?.isGranted && (
-          <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
             <Typography role="status" variant="body2">You have consented to the current disclosure.</Typography>
-            <Button variant="outlined" color="inherit" size="small" onClick={() => void withdraw()} disabled={busy}>
+            <Button
+              variant="outlined"
+              color="secondary"
+              size="small"
+              sx={{ minHeight: 44 }}
+              onClick={() => void withdraw()}
+              disabled={busy}
+            >
               {busy ? 'Withdrawing…' : 'Withdraw AI consent'}
             </Button>
           </Stack>
@@ -252,6 +268,7 @@ export function ProviderConsentSettings({
         {!loading && consent && !consent.isGranted && (
           <>
             <FormControlLabel
+              sx={{ alignItems: 'flex-start', minHeight: 44, '& .MuiCheckbox-root': { pt: 0.25 } }}
               control={(
                 <Checkbox
                   checked={accepted}
@@ -264,6 +281,7 @@ export function ProviderConsentSettings({
             <Box>
               <Button
                 variant="contained"
+                sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
                 disabled={busy || !accepted}
                 onClick={() => void grant()}
               >

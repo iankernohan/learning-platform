@@ -8,7 +8,6 @@ import {
   Button,
   Chip,
   Container,
-  Divider,
   Paper,
   Stack,
   TextField,
@@ -709,19 +708,23 @@ function AppContent() {
             )}
 
             {view === 'settings' && (
-              <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
-                <Stack spacing={4} divider={<Divider />}>
+              <Stack spacing={2.5} aria-label="Settings">
+                <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
                   <AppearanceSettings />
-                  <ReviewPreferencesSettings key={`${session.user.id}-preferences`} token={session.access_token} />
+                </Paper>
+                <ReviewPreferencesSettings key={`${session.user.id}-preferences`} token={session.access_token} />
+                <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
                   <ProviderConsentSettings
                     key={`${session.user.id}-provider-consent`}
                     token={session.access_token}
                     onConsentChange={setConsent}
                   />
-                  <Stack spacing={1.5}>
+                </Paper>
+                <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+                  <Stack component="section" aria-labelledby="account-settings-heading" spacing={2}>
                     <Box>
-                      <Typography component="h3" variant="h6">Account</Typography>
-                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                      <Typography id="account-settings-heading" component="h2" variant="h5">Account</Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                         {session.user.email
                           ? `Signed in as ${session.user.email}.`
                           : 'Manage your current session.'}
@@ -732,15 +735,15 @@ function AppContent() {
                         type="button"
                         variant="outlined"
                         color="secondary"
-                        sx={{ minHeight: 44 }}
+                        sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
                         onClick={() => void signOut()}
                       >
                         Sign out
                       </Button>
                     </Box>
                   </Stack>
-                </Stack>
-              </Paper>
+                </Paper>
+              </Stack>
             )}
           </Stack>
         ) : (

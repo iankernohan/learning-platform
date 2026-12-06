@@ -342,8 +342,11 @@ describe('authenticated source capture and navigation shell', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(await screen.findByText('External AI processing and consent')).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Review settings' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Review session' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Reminders' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'External AI & Privacy' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Account' })).toBeTruthy()
   })
 
   it('shows due review indicator on the workspace and opens review directly', async () => {
@@ -482,7 +485,7 @@ describe('authenticated source capture and navigation shell', () => {
     // Unsaved draft in Original text survives switching to Settings and back
     fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Unsaved multi-page draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(await screen.findByRole('heading', { name: 'Review settings' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Review session' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Capture' }))
     expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('Unsaved multi-page draft')
 
