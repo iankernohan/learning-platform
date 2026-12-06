@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Domain.AiConsent;
 using PersonalLearning.Domain.LearningSources;
+using PersonalLearning.Domain.Notifications;
 using PersonalLearning.Domain.RetrievalItems;
 using PersonalLearning.Domain.ReviewSessions;
 
@@ -34,6 +35,8 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
 
     public DbSet<ReviewReminderDispatch> ReviewReminderDispatches => Set<ReviewReminderDispatch>();
 
+    public DbSet<PushSubscriptionRecord> PushSubscriptions => Set<PushSubscriptionRecord>();
+
     public DbSet<ProviderConsentRecord> ProviderConsents => Set<ProviderConsentRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -50,6 +53,7 @@ public sealed class LearningDbContext(DbContextOptions<LearningDbContext> option
         modelBuilder.ApplyConfiguration(new ReviewLogConfiguration());
         modelBuilder.ApplyConfiguration(new ReviewPreferencesConfiguration());
         modelBuilder.ApplyConfiguration(new ReviewReminderDispatchConfiguration());
+        modelBuilder.ApplyConfiguration(new PushSubscriptionConfiguration());
         modelBuilder.ApplyConfiguration(new ProviderConsentConfiguration());
     }
 }

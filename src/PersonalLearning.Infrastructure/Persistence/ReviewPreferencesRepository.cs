@@ -16,9 +16,9 @@ public sealed class ReviewPreferencesRepository(LearningDbContext dbContext) : I
         await dbContext.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO review_preferences
-                ("UserId", "TargetDurationMinutes", "MaximumDueItemsPerSession", "MaximumNewItemsPerUtcDay", "DesiredRetention", "EmailRemindersEnabled", "ReminderEmail", "ReminderTimeZone", "ReminderHourLocal")
+                ("UserId", "TargetDurationMinutes", "MaximumDueItemsPerSession", "MaximumNewItemsPerUtcDay", "DesiredRetention", "EmailRemindersEnabled", "ReminderEmail", "ReminderTimeZone", "ReminderHourLocal", "PushRemindersEnabled")
             VALUES
-                ({preferences.UserId}, {preferences.TargetDurationMinutes}, {preferences.MaximumDueItemsPerSession}, {preferences.MaximumNewItemsPerUtcDay}, {preferences.DesiredRetention}, {preferences.EmailRemindersEnabled}, {preferences.ReminderEmail}, {preferences.ReminderTimeZone}, {preferences.ReminderHourLocal})
+                ({preferences.UserId}, {preferences.TargetDurationMinutes}, {preferences.MaximumDueItemsPerSession}, {preferences.MaximumNewItemsPerUtcDay}, {preferences.DesiredRetention}, {preferences.EmailRemindersEnabled}, {preferences.ReminderEmail}, {preferences.ReminderTimeZone}, {preferences.ReminderHourLocal}, {preferences.PushRemindersEnabled})
             ON CONFLICT ("UserId") DO UPDATE SET
                 "TargetDurationMinutes" = EXCLUDED."TargetDurationMinutes",
                 "MaximumDueItemsPerSession" = EXCLUDED."MaximumDueItemsPerSession",
@@ -27,7 +27,8 @@ public sealed class ReviewPreferencesRepository(LearningDbContext dbContext) : I
                 "EmailRemindersEnabled" = EXCLUDED."EmailRemindersEnabled",
                 "ReminderEmail" = EXCLUDED."ReminderEmail",
                 "ReminderTimeZone" = EXCLUDED."ReminderTimeZone",
-                "ReminderHourLocal" = EXCLUDED."ReminderHourLocal"
+                "ReminderHourLocal" = EXCLUDED."ReminderHourLocal",
+                "PushRemindersEnabled" = EXCLUDED."PushRemindersEnabled"
             """,
             cancellationToken);
     }

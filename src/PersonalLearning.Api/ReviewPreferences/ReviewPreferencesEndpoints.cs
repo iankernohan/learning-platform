@@ -45,7 +45,8 @@ public static class ReviewPreferencesEndpoints
                 request.ReminderEmail,
                 request.ReminderTimeZone,
                 request.ReminderHourLocal,
-                cancellationToken);
+                cancellationToken,
+                request.PushRemindersEnabled);
             return TypedResults.Ok(ToResponse(preferences));
         }
         catch (InvalidReviewPreferencesException exception)
@@ -68,7 +69,8 @@ public static class ReviewPreferencesEndpoints
             preferences.EmailRemindersEnabled,
             preferences.ReminderEmail,
             preferences.ReminderTimeZone,
-            preferences.ReminderHourLocal);
+            preferences.ReminderHourLocal,
+            preferences.PushRemindersEnabled);
 }
 
 public sealed record UpdateReviewPreferencesRequest(
@@ -79,7 +81,8 @@ public sealed record UpdateReviewPreferencesRequest(
     bool EmailRemindersEnabled = false,
     string? ReminderEmail = null,
     string? ReminderTimeZone = ReviewPreferencesRecord.DefaultReminderTimeZone,
-    int ReminderHourLocal = ReviewPreferencesRecord.DefaultReminderHourLocal);
+    int ReminderHourLocal = ReviewPreferencesRecord.DefaultReminderHourLocal,
+    bool PushRemindersEnabled = false);
 
 public sealed record ReviewPreferencesResponse(
     int TargetDurationMinutes,
@@ -89,4 +92,5 @@ public sealed record ReviewPreferencesResponse(
     bool EmailRemindersEnabled,
     string? ReminderEmail,
     string ReminderTimeZone,
-    int ReminderHourLocal);
+    int ReminderHourLocal,
+    bool PushRemindersEnabled);
