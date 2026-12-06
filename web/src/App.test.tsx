@@ -24,7 +24,8 @@ vi.mock('./auth', () => ({
   },
 }))
 
-const session = (id: string, token: string) => ({ user: { id }, access_token: token }) as Session
+const session = (id: string, token: string, email?: string) =>
+  ({ user: { id, email }, access_token: token }) as Session
 const source = (id: string, originalText: string) => ({
   id, originalText, subject: null, topic: null, source: null, tags: null, createdAt: '2026-01-01T00:00:00Z',
 })
@@ -52,6 +53,12 @@ const emptyProgress = {
   weeklyAccuracy: [],
   missedConcepts: [],
 }
+const defaultReviewPreferences = {
+  targetDurationMinutes: 10,
+  maximumDueItemsPerSession: 20,
+  maximumNewItemsPerUtcDay: 5,
+  desiredRetention: 0.9,
+}
 const response = (data: unknown, status = 200) =>
   ({ ok: status >= 200 && status < 300, status, json: async () => data })
 const fetchMock = vi.fn()
@@ -62,8 +69,21 @@ function authChange(next: Session | null) {
 
 async function signedIn() {
   render(<App />)
-  authChange(session('user-1', 'access-1'))
-  await screen.findByText('No sources yet.')
+  authChange(session('user-1', 'access-1', 'learner@example.test'))
+  await screen.findByRole('heading', { name: 'Capture learning notes' })
+}
+
+function mockMobileViewport(isMobile: boolean) {
+  vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
+    matches: isMobile && query.includes('max-width'),
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })))
 }
 
 beforeEach(() => {
@@ -77,6 +97,7 @@ beforeEach(() => {
   fetchMock.mockImplementation((url: string) => {
     if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
     if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+    if (url === '/api/v1/review-preferences') return Promise.resolve(response(defaultReviewPreferences))
     return Promise.resolve(response(page([])))
   })
 })
@@ -89,7 +110,7 @@ afterEach(() => {
   window.history.replaceState({}, '', '/')
 })
 
-describe('authenticated source capture', () => {
+describe('authenticated source capture and navigation shell', () => {
   it('shows loading and unauthenticated states and supports sign in and sign up', async () => {
     mocks.signInWithPassword.mockResolvedValue({ data: {}, error: null })
     mocks.signUp.mockResolvedValue({ data: { session: null }, error: null })
@@ -106,8 +127,11 @@ describe('authenticated source capture', () => {
     expect(mocks.signUp).toHaveBeenCalledWith({ email: 'learner@example.test', password: 'password-for-test' })
   })
 
-  it('sends exact source text and optional metadata, processes, and shows confirmed result', async () => {
+  it('does not render Your sources on the main Capture screen and syncs newly captured sources to Sources page', async () => {
     await signedIn()
+    expect(screen.queryByText('Your sources')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
+
     const text = '  First line\nSecond line  '
     let resolveSave!: (value: ReturnType<typeof response>) => void
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
@@ -137,8 +161,12 @@ describe('authenticated source capture', () => {
       processingError: null,
     }, 200)))
     expect(await screen.findByText('Source saved and knowledge extracted. Generated 2 retrieval items. 1 concept needs review.')).toBeTruthy()
-    expect(screen.getByText(text, { normalizer: (value) => value })).toBeTruthy()
     expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('')
+    expect(screen.queryByText('Your sources')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'View in Sources' }))
+    expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
+    expect(screen.getByText(text, { normalizer: (value) => value })).toBeTruthy()
   })
 
   it('shows graceful fallback notice when AI is unconsented or unavailable without losing the saved source', async () => {
@@ -156,7 +184,6 @@ describe('authenticated source capture', () => {
     }, 200))
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByText(/Automatic AI processing was skipped because external AI consent has not been granted/)).toBeTruthy()
-    expect(screen.getByText('Unconsented notes')).toBeTruthy()
 
     fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Unavailable notes' } })
     fetchMock.mockResolvedValueOnce(response({
@@ -171,14 +198,18 @@ describe('authenticated source capture', () => {
     }, 200))
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByText(/AI processing is currently unavailable; you can process this source later/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+    expect(await screen.findByText('Unconsented notes')).toBeTruthy()
     expect(screen.getByText('Unavailable notes')).toBeTruthy()
   })
 
-  it('lists pages with bearer credentials and signs out', async () => {
+  it('lists pages on the Sources page with bearer credentials and signs out from Settings', async () => {
     let sourcePage = 0
     fetchMock.mockImplementation((url: string) => {
       if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
       if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+      if (url === '/api/v1/review-preferences') return Promise.resolve(response(defaultReviewPreferences))
       if (url.startsWith('/api/v1/sources?')) {
         sourcePage++
         return Promise.resolve(response(sourcePage === 1
@@ -189,11 +220,18 @@ describe('authenticated source capture', () => {
     })
     mocks.signOut.mockResolvedValue({ error: null })
     render(<App />)
-    authChange(session('user-1', 'access-1'))
+    authChange(session('user-1', 'access-1', 'learner@example.test'))
+    await screen.findByRole('heading', { name: 'Capture learning notes' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     expect(await screen.findByText('First')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
     expect(await screen.findByText('Second')).toBeTruthy()
     expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sources?offset=1&limit=20', { cache: 'no-store', headers: { Authorization: 'Bearer ' + 'access-1' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(await screen.findByRole('heading', { name: 'Account' })).toBeTruthy()
+    expect(screen.getByText('Signed in as learner@example.test.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalled())
     authChange(null)
@@ -201,7 +239,7 @@ describe('authenticated source capture', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
   })
 
-  it('opens knowledge review for a listed source', async () => {
+  it('opens knowledge review for a listed source on the Sources page', async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
       if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
@@ -215,6 +253,9 @@ describe('authenticated source capture', () => {
     })
     render(<App />)
     authChange(session('user-1', 'access-1'))
+    await screen.findByRole('heading', { name: 'Capture learning notes' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     expect(await screen.findByText('Original source text')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Review knowledge' }))
     expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
@@ -245,7 +286,7 @@ describe('authenticated source capture', () => {
     expect(screen.queryByText(/Source saved/)).toBeNull()
   })
 
-  it('retries list errors and ignores an earlier account response', async () => {
+  it('retries list errors and ignores an earlier account response on the Sources page', async () => {
     let resolveOld!: (value: ReturnType<typeof response>) => void
     let newAccountCalls = 0
     fetchMock.mockImplementation((url: string, options: { headers: { Authorization: string } }) => {
@@ -264,7 +305,10 @@ describe('authenticated source capture', () => {
     })
     render(<App />)
     authChange(session('old', 'old-token'))
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     authChange(session('new', 'new-token'))
+    // Account switch returns to Capture; open Sources for the new account
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     expect(await screen.findByText('Offline')).toBeTruthy()
     await act(async () => resolveOld(response(page([source('old', 'Old account')]))))
     expect(screen.queryByText('Old account')).toBeNull()
@@ -285,12 +329,7 @@ describe('authenticated source capture', () => {
       }
       if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
       if (url === '/api/v1/review-preferences') {
-        return Promise.resolve(response({
-          targetDurationMinutes: 10,
-          maximumDueItemsPerSession: 20,
-          maximumNewItemsPerUtcDay: 5,
-          desiredRetention: 0.9,
-        }))
+        return Promise.resolve(response(defaultReviewPreferences))
       }
       return Promise.resolve(response(page([])))
     })
@@ -422,12 +461,7 @@ describe('authenticated source capture', () => {
         }))
       }
       if (url === '/api/v1/review-preferences') {
-        return Promise.resolve(response({
-          targetDurationMinutes: 10,
-          maximumDueItemsPerSession: 20,
-          maximumNewItemsPerUtcDay: 5,
-          desiredRetention: 0.9,
-        }))
+        return Promise.resolve(response(defaultReviewPreferences))
       }
       return Promise.resolve(response(page([])))
     })
@@ -449,7 +483,7 @@ describe('authenticated source capture', () => {
     fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Unsaved multi-page draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Review settings' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Workspace' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Capture' }))
     expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('Unsaved multi-page draft')
 
     // Direct user-to-user switch immediately clears previous user's due count & title
@@ -467,23 +501,53 @@ describe('authenticated source capture', () => {
     expect(await screen.findByText('Daily review')).toBeTruthy()
   })
 
-  it('toggles Light and Dark mode from Settings Appearance and persists preference', async () => {
+  it('opens the Sources view directly when ?view=sources or ?tab=sources is present in the URL', async () => {
+    window.history.replaceState({}, '', '/?view=sources')
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
+  })
+
+  it('renders mobile bottom navigation with five destinations and due badge on small viewports', async () => {
+    mockMobileViewport(true)
     fetchMock.mockImplementation((url: string) => {
       if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
-      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
-      if (url === '/api/v1/review-preferences') {
+      if (url === '/api/v1/dashboard/progress') {
         return Promise.resolve(response({
-          targetDurationMinutes: 10,
-          maximumDueItemsPerSession: 20,
-          maximumNewItemsPerUtcDay: 5,
-          desiredRetention: 0.9,
+          ...emptyProgress,
+          counts: {
+            ...emptyProgress.counts,
+            activeRetrievalItems: 4,
+            due: { due: 4, overdue: 1 },
+          },
         }))
       }
       return Promise.resolve(response(page([])))
     })
+
     render(<App />)
     authChange(session('user-1', 'access-1'))
-    await screen.findByText('No sources yet.')
+    await screen.findByRole('heading', { name: 'Capture learning notes' })
+
+    const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
+    expect(nav.querySelectorAll('button')).toHaveLength(5)
+    expect(screen.getByRole('button', { name: 'Capture' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('button', { name: 'Sources' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Review/ })).toBeTruthy()
+    expect(screen.getByText('4')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Progress' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+    expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sources' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('toggles Light and Dark mode from Settings Appearance and persists preference', async () => {
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    await screen.findByRole('heading', { name: 'Capture learning notes' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeTruthy()
