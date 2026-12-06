@@ -16,7 +16,10 @@ public sealed record ReviewReminderDispatchResult(
     int SkippedZeroDueCount,
     int SkippedOutsideWindowCount,
     int SkippedAlreadyDispatchedCount,
-    int FailedCount);
+    int FailedCount,
+    int PushSentCount = 0,
+    int PushPrunedCount = 0,
+    int PushFailedCount = 0);
 
 public sealed class ReviewReminderDispatchService(
     IReviewPreferencesRepository preferencesRepository,
@@ -24,14 +27,17 @@ public sealed class ReviewReminderDispatchService(
     IReviewSessionRepository sessionRepository,
     ISchedulingEngine schedulingEngine,
     IReviewReminderSender reminderSender,
+    IWebPushReminderSender webPushSender,
+    IPushSubscriptionRepository pushSubscriptionRepository,
     ReviewReminderDispatchOptions options,
     TimeProvider timeProvider)
 {
     public async Task<ReviewReminderDispatchResult> DispatchAsync(CancellationToken cancellationToken)
     {
-        if (!reminderSender.IsConfigured)
+        if (!reminderSender.IsConfigured && !webPushSender.IsConfigured)
         {
-            throw new ReviewReminderDeliveryUnavailableException();
+            throw new ReviewReminderDeliveryUnavailableException(
+                "Neither email nor Web Push reminder delivery is configured.");
         }
 
         var utcNow = timeProvider.GetUtcNow().ToUniversalTime();
@@ -42,12 +48,21 @@ public sealed class ReviewReminderDispatchService(
         var skippedOutsideWindowCount = 0;
         var skippedAlreadyDispatchedCount = 0;
         var failedCount = 0;
+        var pushSentCount = 0;
+        var pushPrunedCount = 0;
+        var pushFailedCount = 0;
 
         foreach (var preferences in optedInPreferences)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (!preferences.EmailRemindersEnabled || string.IsNullOrWhiteSpace(preferences.ReminderEmail))
+            var emailEligible = preferences.EmailRemindersEnabled &&
+                                !string.IsNullOrWhiteSpace(preferences.ReminderEmail) &&
+                                reminderSender.IsConfigured;
+            var pushEligible = preferences.PushRemindersEnabled &&
+                               webPushSender.IsConfigured;
+
+            if (!emailEligible && !pushEligible)
             {
                 continue;
             }
@@ -77,58 +92,197 @@ public sealed class ReviewReminderDispatchService(
             }
 
             var dispatchDate = DateOnly.FromDateTime(localNow.DateTime);
-            var topTopics = summary.Topics
-                .Take(Math.Max(1, options.MaxTopicsInDigest))
-                .Select(topic => new ReviewReminderDigestTopic(
-                    topic.ConceptName,
-                    topic.Subject,
-                    topic.Topic,
-                    topic.DueCount,
-                    topic.OverdueCount))
-                .ToArray();
+            var userEmailSent = false;
+            var userPushSent = false;
+            var userAlreadyDispatched = false;
 
-            var dispatchRecord = new ReviewReminderDispatch(
-                Guid.NewGuid(),
-                preferences.UserId,
-                dispatchDate,
-                summary.TotalDueCount,
-                summary.OverdueCount,
-                topTopics.Length,
-                utcNow);
+            if (emailEligible)
+            {
+                var topTopics = summary.Topics
+                    .Take(Math.Max(1, options.MaxTopicsInDigest))
+                    .Select(topic => new ReviewReminderDigestTopic(
+                        topic.ConceptName,
+                        topic.Subject,
+                        topic.Topic,
+                        topic.DueCount,
+                        topic.OverdueCount))
+                    .ToArray();
 
-            var claimed = await dispatchRepository.TryClaimDispatchAsync(dispatchRecord, cancellationToken);
-            if (!claimed)
+                var emailDispatchRecord = new ReviewReminderDispatch(
+                    Guid.NewGuid(),
+                    preferences.UserId,
+                    dispatchDate,
+                    summary.TotalDueCount,
+                    summary.OverdueCount,
+                    topTopics.Length,
+                    utcNow,
+                    ReviewReminderDispatch.EmailChannel);
+
+                var claimed = await dispatchRepository.TryClaimDispatchAsync(emailDispatchRecord, cancellationToken);
+                if (!claimed)
+                {
+                    userAlreadyDispatched = true;
+                }
+                else
+                {
+                    var message = new ReviewReminderMessage(
+                        preferences.ReminderEmail!,
+                        summary.TotalDueCount,
+                        summary.OverdueCount,
+                        topTopics,
+                        options.ReviewUrl);
+
+                    try
+                    {
+                        await reminderSender.SendAsync(message, cancellationToken);
+                        sentCount++;
+                        userEmailSent = true;
+                    }
+                    catch (ReviewReminderDeliveryUnavailableException)
+                    {
+                        await TryReleaseClaimAsync(
+                            preferences.UserId,
+                            dispatchDate,
+                            ReviewReminderDispatch.EmailChannel,
+                            cancellationToken);
+                        if (!webPushSender.IsConfigured)
+                        {
+                            throw;
+                        }
+
+                        failedCount++;
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        await TryReleaseClaimAsync(
+                            preferences.UserId,
+                            dispatchDate,
+                            ReviewReminderDispatch.EmailChannel,
+                            CancellationToken.None);
+                        throw;
+                    }
+                    catch
+                    {
+                        await TryReleaseClaimAsync(
+                            preferences.UserId,
+                            dispatchDate,
+                            ReviewReminderDispatch.EmailChannel,
+                            cancellationToken);
+                        failedCount++;
+                    }
+                }
+            }
+
+            if (pushEligible)
+            {
+                var subscriptions = await pushSubscriptionRepository.ListByUserAsync(
+                    preferences.UserId,
+                    cancellationToken);
+
+                if (subscriptions.Count > 0)
+                {
+                    var pushDispatchRecord = new ReviewReminderDispatch(
+                        Guid.NewGuid(),
+                        preferences.UserId,
+                        dispatchDate,
+                        summary.TotalDueCount,
+                        summary.OverdueCount,
+                        summary.Topics.Count,
+                        utcNow,
+                        ReviewReminderDispatch.PushChannel);
+
+                    var claimed = await dispatchRepository.TryClaimDispatchAsync(pushDispatchRecord, cancellationToken);
+                    if (!claimed)
+                    {
+                        userAlreadyDispatched = true;
+                    }
+                    else
+                    {
+                        var payload = WebPushReminderPayloadFormatter.Format(
+                            summary.TotalDueCount,
+                            summary.OverdueCount,
+                            summary.Topics.Count,
+                            options.ReviewUrl,
+                            dispatchDate);
+
+                        try
+                        {
+                            foreach (var subscription in subscriptions)
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+
+                                WebPushDeliveryResult deliveryResult;
+                                try
+                                {
+                                    deliveryResult = await webPushSender.SendAsync(
+                                        subscription,
+                                        payload,
+                                        cancellationToken);
+                                }
+                                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                                {
+                                    throw;
+                                }
+                                catch
+                                {
+                                    deliveryResult = new WebPushDeliveryResult(WebPushDeliveryStatus.Failed);
+                                }
+
+                                switch (deliveryResult.Status)
+                                {
+                                    case WebPushDeliveryStatus.Sent:
+                                        userPushSent = true;
+                                        pushSentCount++;
+                                        await pushSubscriptionRepository.MarkUsedAsync(
+                                            preferences.UserId,
+                                            subscription.Id,
+                                            utcNow,
+                                            cancellationToken);
+                                        break;
+                                    case WebPushDeliveryStatus.SubscriptionGone:
+                                        await pushSubscriptionRepository.DeleteAsync(
+                                            preferences.UserId,
+                                            subscription.Id,
+                                            cancellationToken);
+                                        pushPrunedCount++;
+                                        break;
+                                    case WebPushDeliveryStatus.Failed:
+                                    case WebPushDeliveryStatus.Unavailable:
+                                    default:
+                                        pushFailedCount++;
+                                        break;
+                                }
+                            }
+                        }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                        {
+                            if (!userPushSent)
+                            {
+                                await TryReleaseClaimAsync(
+                                    preferences.UserId,
+                                    dispatchDate,
+                                    ReviewReminderDispatch.PushChannel,
+                                    CancellationToken.None);
+                            }
+
+                            throw;
+                        }
+
+                        if (!userPushSent)
+                        {
+                            await TryReleaseClaimAsync(
+                                preferences.UserId,
+                                dispatchDate,
+                                ReviewReminderDispatch.PushChannel,
+                                cancellationToken);
+                        }
+                    }
+                }
+            }
+
+            if (userAlreadyDispatched && !userEmailSent && !userPushSent)
             {
                 skippedAlreadyDispatchedCount++;
-                continue;
-            }
-
-            var message = new ReviewReminderMessage(
-                preferences.ReminderEmail,
-                summary.TotalDueCount,
-                summary.OverdueCount,
-                topTopics,
-                options.ReviewUrl);
-
-            try
-            {
-                await reminderSender.SendAsync(message, cancellationToken);
-                sentCount++;
-            }
-            catch (ReviewReminderDeliveryUnavailableException)
-            {
-                await TryReleaseClaimAsync(preferences.UserId, dispatchDate, cancellationToken);
-                throw;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                await TryReleaseClaimAsync(preferences.UserId, dispatchDate, CancellationToken.None);
-                throw;
-            }
-            catch
-            {
-                await TryReleaseClaimAsync(preferences.UserId, dispatchDate, cancellationToken);
-                failedCount++;
             }
         }
 
@@ -139,17 +293,21 @@ public sealed class ReviewReminderDispatchService(
             skippedZeroDueCount,
             skippedOutsideWindowCount,
             skippedAlreadyDispatchedCount,
-            failedCount);
+            failedCount,
+            pushSentCount,
+            pushPrunedCount,
+            pushFailedCount);
     }
 
     private async Task TryReleaseClaimAsync(
         string userId,
         DateOnly dispatchDate,
+        string channel,
         CancellationToken cancellationToken)
     {
         try
         {
-            await dispatchRepository.ReleaseClaimAsync(userId, dispatchDate, cancellationToken);
+            await dispatchRepository.ReleaseClaimAsync(userId, dispatchDate, channel, cancellationToken);
         }
         catch
         {

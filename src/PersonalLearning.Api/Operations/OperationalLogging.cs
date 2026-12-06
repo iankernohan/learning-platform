@@ -91,7 +91,7 @@ internal static partial class OperationalLogging
     [LoggerMessage(
         EventId = 1007,
         Level = LogLevel.Information,
-        Message = "Review reminder dispatch completed: OptedInUsersChecked={OptedInUsersChecked}, SentCount={SentCount}, SkippedZeroDueCount={SkippedZeroDueCount}, SkippedOutsideWindowCount={SkippedOutsideWindowCount}, SkippedAlreadyDispatchedCount={SkippedAlreadyDispatchedCount}, FailedCount={FailedCount}")]
+        Message = "Review reminder dispatch completed: OptedInUsersChecked={OptedInUsersChecked}, SentCount={SentCount}, SkippedZeroDueCount={SkippedZeroDueCount}, SkippedOutsideWindowCount={SkippedOutsideWindowCount}, SkippedAlreadyDispatchedCount={SkippedAlreadyDispatchedCount}, FailedCount={FailedCount}, PushSentCount={PushSentCount}, PushPrunedCount={PushPrunedCount}, PushFailedCount={PushFailedCount}")]
     public static partial void LogReminderDispatchCompleted(
         ILogger logger,
         int optedInUsersChecked,
@@ -99,5 +99,8 @@ internal static partial class OperationalLogging
         int skippedZeroDueCount,
         int skippedOutsideWindowCount,
         int skippedAlreadyDispatchedCount,
-        int failedCount);
+        int failedCount,
+        int pushSentCount,
+        int pushPrunedCount,
+        int pushFailedCount);
 }

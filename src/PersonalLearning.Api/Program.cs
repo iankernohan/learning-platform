@@ -294,16 +294,27 @@ else
 
 builder.Services.AddScoped<IReviewReminderDispatchRepository, ReviewReminderDispatchRepository>();
 builder.Services.AddScoped<ReviewReminderDispatchService>();
+var webPushSection = builder.Configuration.GetSection("WebPush");
+var webPushOptions = new WebPushOptions(
+    webPushSection.GetValue<bool>("Enabled"),
+    webPushSection["Subject"],
+    webPushSection["PublicKey"],
+    webPushSection["PrivateKey"]);
+webPushOptions.Validate();
+builder.Services.AddSingleton(webPushOptions);
+builder.Services.AddScoped<IPushSubscriptionRepository, PushSubscriptionRepository>();
+builder.Services.AddScoped<PushSubscriptionService>();
+
 var remindersSection = builder.Configuration.GetSection("ReviewReminders");
 var remindersEnabled = remindersSection.GetValue<bool>("Enabled");
 var reminderReviewUrlText = remindersSection["ReviewAppUrl"];
 Uri reminderReviewUrl;
 if (string.IsNullOrWhiteSpace(reminderReviewUrlText))
 {
-    if (remindersEnabled)
+    if (remindersEnabled || webPushOptions.Enabled)
     {
         throw new InvalidOperationException(
-            "ReviewReminders:ReviewAppUrl must be configured when ReviewReminders:Enabled is true.");
+            "ReviewReminders:ReviewAppUrl must be configured when ReviewReminders:Enabled or WebPush:Enabled is true.");
     }
 
     reminderReviewUrl = new Uri("https://localhost/?view=review");
@@ -336,16 +347,21 @@ else
     builder.Services.AddSingleton<IReviewReminderSender, UnavailableReviewReminderSender>();
 }
 
-var webPushSection = builder.Configuration.GetSection("WebPush");
-var webPushOptions = new WebPushOptions(
-    webPushSection.GetValue<bool>("Enabled"),
-    webPushSection["Subject"],
-    webPushSection["PublicKey"],
-    webPushSection["PrivateKey"]);
-webPushOptions.Validate();
-builder.Services.AddSingleton(webPushOptions);
-builder.Services.AddScoped<IPushSubscriptionRepository, PushSubscriptionRepository>();
-builder.Services.AddScoped<PushSubscriptionService>();
+if (webPushOptions.IsConfigured)
+{
+    builder.Services.AddHttpClient<IWebPushReminderSender, LibWebPushReminderSender>(client =>
+    {
+        client.Timeout = LibWebPushReminderSender.DefaultTimeout;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false
+    });
+}
+else
+{
+    builder.Services.AddSingleton<IWebPushReminderSender, UnavailableWebPushReminderSender>();
+}
 
 var app = builder.Build();
 

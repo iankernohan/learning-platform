@@ -170,17 +170,314 @@ public sealed class ReviewReminderDispatchServiceTests
     }
 
     [Fact]
-    public async Task ThrowsUnavailableWhenSenderIsNotConfigured()
+    public async Task ThrowsUnavailableWhenBothSendersAreNotConfigured()
     {
         var service = CreateService(
             [],
             new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>>(),
             new InMemoryDispatchRepository(),
             new UnavailableReviewReminderSender(),
-            FixedUtcNow);
+            FixedUtcNow,
+            new UnavailableWebPushReminderSender());
 
         await Assert.ThrowsAsync<ReviewReminderDeliveryUnavailableException>(() =>
             service.DispatchAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task DispatchesPushWhenEmailSenderIsUnavailableAndUpdatesLastUsedAt()
+    {
+        var userId = "user-push";
+        var prefs = new ReviewPreferencesRecord(
+            userId,
+            emailRemindersEnabled: false,
+            reminderEmail: null,
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9,
+            pushRemindersEnabled: true);
+        var candidate = CreateDueCandidate(
+            userId,
+            Guid.NewGuid(),
+            "Secret Concept Name",
+            "Secret Subject",
+            "Secret Topic",
+            FixedUtcNow.AddDays(-1),
+            SchedulingCardState.Review);
+
+        var subscription = CreatePushSubscription(userId, "https://web.push.apple.com/sub-1");
+        var pushRepo = new InMemoryPushSubscriptionRepository([subscription]);
+        var pushSender = new FakeWebPushSender();
+        var dispatchRepo = new InMemoryDispatchRepository();
+
+        var service = CreateService(
+            [prefs],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>> { [userId] = [candidate] },
+            dispatchRepo,
+            new UnavailableReviewReminderSender(),
+            FixedUtcNow,
+            pushSender,
+            pushRepo);
+
+        var first = await service.DispatchAsync(CancellationToken.None);
+        var second = await service.DispatchAsync(CancellationToken.None);
+
+        Assert.Equal(1, first.OptedInUsersChecked);
+        Assert.Equal(0, first.SentCount);
+        Assert.Equal(1, first.PushSentCount);
+        Assert.Equal(0, first.PushPrunedCount);
+        Assert.Equal(0, first.PushFailedCount);
+
+        Assert.Equal(0, second.PushSentCount);
+        Assert.Equal(1, second.SkippedAlreadyDispatchedCount);
+
+        var sent = Assert.Single(pushSender.SentPayloads);
+        Assert.Equal(1, sent.Payload.DueCount);
+        Assert.Equal(1, sent.Payload.OverdueCount);
+        Assert.DoesNotContain("Secret Concept Name", sent.Payload.ToJson());
+        Assert.DoesNotContain("Question prompt?", sent.Payload.ToJson());
+        Assert.Equal(FixedUtcNow, pushRepo.Subscriptions[0].LastUsedAt);
+    }
+
+    [Fact]
+    public async Task DispatchesEmailAndPushIndependentlyWithoutCrossChannelBlocking()
+    {
+        var userId = "user-both";
+        var prefs = new ReviewPreferencesRecord(
+            userId,
+            emailRemindersEnabled: true,
+            reminderEmail: "both@example.test",
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9,
+            pushRemindersEnabled: true);
+        var candidate = CreateDueCandidate(
+            userId,
+            Guid.NewGuid(),
+            "Dual Coding",
+            null,
+            null,
+            FixedUtcNow.AddHours(-2),
+            SchedulingCardState.Review);
+
+        var subscription = CreatePushSubscription(userId, "https://fcm.googleapis.com/fcm/send/abc");
+        var pushRepo = new InMemoryPushSubscriptionRepository([subscription]);
+        var emailSender = new FakeReminderSender();
+        var pushSender = new FakeWebPushSender();
+        var dispatchRepo = new InMemoryDispatchRepository();
+        // Pre-claim email only for today.
+        dispatchRepo.Claims.Add((userId, DateOnly.FromDateTime(FixedUtcNow.UtcDateTime), ReviewReminderDispatch.EmailChannel));
+
+        var service = CreateService(
+            [prefs],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>> { [userId] = [candidate] },
+            dispatchRepo,
+            emailSender,
+            FixedUtcNow,
+            pushSender,
+            pushRepo);
+
+        var result = await service.DispatchAsync(CancellationToken.None);
+
+        Assert.Equal(0, result.SentCount);
+        Assert.Equal(1, result.PushSentCount);
+        Assert.Equal(0, result.SkippedAlreadyDispatchedCount);
+        Assert.Empty(emailSender.SentMessages);
+        Assert.Single(pushSender.SentPayloads);
+    }
+
+    [Fact]
+    public async Task PrunesGoneSubscriptionsAndKeepsClaimWhenAnotherDeviceSucceeds()
+    {
+        var userId = "user-multi-device";
+        var prefs = new ReviewPreferencesRecord(
+            userId,
+            emailRemindersEnabled: false,
+            reminderEmail: null,
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9,
+            pushRemindersEnabled: true);
+        var candidate = CreateDueCandidate(
+            userId,
+            Guid.NewGuid(),
+            "Retrieval Practice",
+            null,
+            null,
+            FixedUtcNow.AddHours(-2),
+            SchedulingCardState.Review);
+
+        var subOk = CreatePushSubscription(userId, "https://web.push.apple.com/ok");
+        var subGone = CreatePushSubscription(userId, "https://web.push.apple.com/gone");
+        var subFail = CreatePushSubscription(userId, "https://web.push.apple.com/fail");
+        var pushRepo = new InMemoryPushSubscriptionRepository([subOk, subGone, subFail]);
+        var pushSender = new FakeWebPushSender();
+        pushSender.ResultsByEndpoint[subGone.Endpoint] = new WebPushDeliveryResult(WebPushDeliveryStatus.SubscriptionGone, 410);
+        pushSender.ResultsByEndpoint[subFail.Endpoint] = new WebPushDeliveryResult(WebPushDeliveryStatus.Failed, 502);
+        var dispatchRepo = new InMemoryDispatchRepository();
+
+        var service = CreateService(
+            [prefs],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>> { [userId] = [candidate] },
+            dispatchRepo,
+            new UnavailableReviewReminderSender(),
+            FixedUtcNow,
+            pushSender,
+            pushRepo);
+
+        var result = await service.DispatchAsync(CancellationToken.None);
+
+        Assert.Equal(1, result.PushSentCount);
+        Assert.Equal(1, result.PushPrunedCount);
+        Assert.Equal(1, result.PushFailedCount);
+        Assert.DoesNotContain(pushRepo.Subscriptions, s => s.Id == subGone.Id);
+        Assert.Contains(pushRepo.Subscriptions, s => s.Id == subOk.Id);
+        Assert.Contains(pushRepo.Subscriptions, s => s.Id == subFail.Id);
+        Assert.Single(dispatchRepo.Claims);
+    }
+
+    [Fact]
+    public async Task ReleasesPushClaimWhenAllDevicesFailSoRetryCanSucceed()
+    {
+        var userId = "user-push-retry";
+        var prefs = new ReviewPreferencesRecord(
+            userId,
+            emailRemindersEnabled: false,
+            reminderEmail: null,
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9,
+            pushRemindersEnabled: true);
+        var candidate = CreateDueCandidate(
+            userId,
+            Guid.NewGuid(),
+            "Elaboration",
+            null,
+            null,
+            FixedUtcNow.AddHours(-1),
+            SchedulingCardState.Review);
+
+        var sub = CreatePushSubscription(userId, "https://web.push.apple.com/retry");
+        var pushRepo = new InMemoryPushSubscriptionRepository([sub]);
+        var pushSender = new FakeWebPushSender();
+        pushSender.ResultsByEndpoint[sub.Endpoint] = new WebPushDeliveryResult(WebPushDeliveryStatus.Failed, 503);
+        var dispatchRepo = new InMemoryDispatchRepository();
+
+        var service = CreateService(
+            [prefs],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>> { [userId] = [candidate] },
+            dispatchRepo,
+            new UnavailableReviewReminderSender(),
+            FixedUtcNow,
+            pushSender,
+            pushRepo);
+
+        var first = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(0, first.PushSentCount);
+        Assert.Equal(1, first.PushFailedCount);
+        Assert.Empty(dispatchRepo.Claims);
+
+        pushSender.ResultsByEndpoint.Clear();
+        var second = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(1, second.PushSentCount);
+        Assert.Equal(0, second.PushFailedCount);
+        Assert.Single(dispatchRepo.Claims);
+    }
+
+    [Fact]
+    public async Task SuppressesPushWhenZeroDueOrOutsideWindow()
+    {
+        var zeroUser = "user-push-zero";
+        var windowUser = "user-push-window";
+        var zeroPrefs = new ReviewPreferencesRecord(
+            zeroUser,
+            emailRemindersEnabled: false,
+            reminderEmail: null,
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9,
+            pushRemindersEnabled: true);
+        var windowPrefs = new ReviewPreferencesRecord(
+            windowUser,
+            emailRemindersEnabled: false,
+            reminderEmail: null,
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 18,
+            pushRemindersEnabled: true);
+
+        var subZero = CreatePushSubscription(zeroUser, "https://web.push.apple.com/zero");
+        var subWindow = CreatePushSubscription(windowUser, "https://web.push.apple.com/window");
+        var pushRepo = new InMemoryPushSubscriptionRepository([subZero, subWindow]);
+        var pushSender = new FakeWebPushSender();
+        var dispatchRepo = new InMemoryDispatchRepository();
+
+        var service = CreateService(
+            [zeroPrefs, windowPrefs],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>>
+            {
+                [zeroUser] = [],
+                [windowUser] = [CreateDueCandidate(windowUser, Guid.NewGuid(), "Topic", null, null, FixedUtcNow.AddHours(-1), SchedulingCardState.Review)]
+            },
+            dispatchRepo,
+            new UnavailableReviewReminderSender(),
+            FixedUtcNow,
+            pushSender,
+            pushRepo);
+
+        var result = await service.DispatchAsync(CancellationToken.None);
+
+        Assert.Equal(1, result.SkippedZeroDueCount);
+        Assert.Equal(1, result.SkippedOutsideWindowCount);
+        Assert.Equal(0, result.PushSentCount);
+        Assert.Empty(pushSender.SentPayloads);
+        Assert.Empty(dispatchRepo.Claims);
+    }
+
+    [Fact]
+    public async Task ReleasesPushClaimWhenCanceledBeforeAnyDeviceSucceeds()
+    {
+        var userId = "user-push-cancel";
+        var prefs = new ReviewPreferencesRecord(
+            userId,
+            emailRemindersEnabled: false,
+            reminderEmail: null,
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9,
+            pushRemindersEnabled: true);
+        var candidate = CreateDueCandidate(
+            userId,
+            Guid.NewGuid(),
+            "Cancel Topic",
+            null,
+            null,
+            FixedUtcNow.AddHours(-1),
+            SchedulingCardState.Review);
+
+        var sub = CreatePushSubscription(userId, "https://web.push.apple.com/cancel");
+        var pushRepo = new InMemoryPushSubscriptionRepository([sub]);
+        var cts = new CancellationTokenSource();
+        var pushSender = new CancelingWebPushSender(cts);
+        var dispatchRepo = new InMemoryDispatchRepository();
+
+        var service = CreateService(
+            [prefs],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>> { [userId] = [candidate] },
+            dispatchRepo,
+            new UnavailableReviewReminderSender(),
+            FixedUtcNow,
+            pushSender,
+            pushRepo);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => service.DispatchAsync(cts.Token));
+        Assert.Empty(dispatchRepo.Claims);
+    }
+
+    private sealed class CancelingWebPushSender(CancellationTokenSource cts) : IWebPushReminderSender
+    {
+        public Task<WebPushDeliveryResult> SendAsync(
+            PersonalLearning.Domain.Notifications.PushSubscriptionRecord subscription,
+            WebPushReminderPayload payload,
+            CancellationToken cancellationToken)
+        {
+            cts.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new WebPushDeliveryResult(WebPushDeliveryStatus.Sent, 201));
+        }
     }
 
     private static ReviewReminderDispatchService CreateService(
@@ -188,15 +485,32 @@ public sealed class ReviewReminderDispatchServiceTests
         IReadOnlyDictionary<string, IReadOnlyList<ReviewSelectionCandidate>> candidatesByUser,
         IReviewReminderDispatchRepository dispatchRepository,
         IReviewReminderSender sender,
-        DateTimeOffset utcNow) =>
+        DateTimeOffset utcNow,
+        IWebPushReminderSender? webPushSender = null,
+        IPushSubscriptionRepository? pushSubscriptionRepository = null) =>
         new(
             new FakePreferencesRepository(optedInPreferences),
             dispatchRepository,
             new FakeSessionRepository(candidatesByUser),
             new FakeSchedulingEngine(),
             sender,
+            webPushSender ?? new UnavailableWebPushReminderSender(),
+            pushSubscriptionRepository ?? new InMemoryPushSubscriptionRepository([]),
             new ReviewReminderDispatchOptions(ReviewUrl),
             new FixedTimeProvider(utcNow));
+
+    private static PersonalLearning.Domain.Notifications.PushSubscriptionRecord CreatePushSubscription(
+        string userId,
+        string endpoint) =>
+        new(
+            Guid.NewGuid(),
+            userId,
+            endpoint,
+            "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U",
+            "tBHItJI5svbpez7KI4CCXg",
+            "Test Browser",
+            FixedUtcNow,
+            FixedUtcNow);
 
     private static ReviewSelectionCandidate CreateDueCandidate(
         string userId,
@@ -249,15 +563,84 @@ public sealed class ReviewReminderDispatchServiceTests
 
     private sealed class InMemoryDispatchRepository : IReviewReminderDispatchRepository
     {
-        public HashSet<(string UserId, DateOnly DispatchDate)> Claims { get; } = [];
+        public HashSet<(string UserId, DateOnly DispatchDate, string Channel)> Claims { get; } = [];
 
         public Task<bool> TryClaimDispatchAsync(ReviewReminderDispatch dispatch, CancellationToken cancellationToken) =>
-            Task.FromResult(Claims.Add((dispatch.UserId, dispatch.DispatchDate)));
+            Task.FromResult(Claims.Add((dispatch.UserId, dispatch.DispatchDate, dispatch.Channel)));
 
-        public Task ReleaseClaimAsync(string userId, DateOnly dispatchDate, CancellationToken cancellationToken)
+        public Task ReleaseClaimAsync(string userId, DateOnly dispatchDate, string channel, CancellationToken cancellationToken)
         {
-            Claims.Remove((userId, dispatchDate));
+            Claims.Remove((userId, dispatchDate, channel));
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class InMemoryPushSubscriptionRepository(
+        IEnumerable<PersonalLearning.Domain.Notifications.PushSubscriptionRecord> initial)
+        : IPushSubscriptionRepository
+    {
+        public List<PersonalLearning.Domain.Notifications.PushSubscriptionRecord> Subscriptions { get; } = [.. initial];
+
+        public Task<IReadOnlyList<PersonalLearning.Domain.Notifications.PushSubscriptionRecord>> ListByUserAsync(
+            string userId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<PersonalLearning.Domain.Notifications.PushSubscriptionRecord>>(
+                Subscriptions.Where(s => s.UserId == userId).ToArray());
+
+        public Task<PersonalLearning.Domain.Notifications.PushSubscriptionRecord?> FindByEndpointAsync(
+            string userId,
+            string endpoint,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Subscriptions.FirstOrDefault(s => s.UserId == userId && s.Endpoint == endpoint));
+
+        public Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken) =>
+            Task.FromResult(Subscriptions.Count(s => s.UserId == userId));
+
+        public Task AddAsync(
+            PersonalLearning.Domain.Notifications.PushSubscriptionRecord subscription,
+            CancellationToken cancellationToken)
+        {
+            Subscriptions.Add(subscription);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateAsync(
+            PersonalLearning.Domain.Notifications.PushSubscriptionRecord subscription,
+            CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task MarkUsedAsync(string userId, Guid id, DateTimeOffset usedAt, CancellationToken cancellationToken)
+        {
+            var match = Subscriptions.FirstOrDefault(s => s.UserId == userId && s.Id == id);
+            match?.MarkUsed(usedAt);
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> DeleteAsync(string userId, Guid id, CancellationToken cancellationToken)
+        {
+            var removed = Subscriptions.RemoveAll(s => s.UserId == userId && s.Id == id);
+            return Task.FromResult(removed > 0);
+        }
+    }
+
+    private sealed class FakeWebPushSender : IWebPushReminderSender
+    {
+        public Dictionary<string, WebPushDeliveryResult> ResultsByEndpoint { get; } = [];
+
+        public List<(PersonalLearning.Domain.Notifications.PushSubscriptionRecord Subscription, WebPushReminderPayload Payload)> SentPayloads { get; } = [];
+
+        public Task<WebPushDeliveryResult> SendAsync(
+            PersonalLearning.Domain.Notifications.PushSubscriptionRecord subscription,
+            WebPushReminderPayload payload,
+            CancellationToken cancellationToken)
+        {
+            if (ResultsByEndpoint.TryGetValue(subscription.Endpoint, out var configuredResult))
+            {
+                return Task.FromResult(configuredResult);
+            }
+
+            SentPayloads.Add((subscription, payload));
+            return Task.FromResult(new WebPushDeliveryResult(WebPushDeliveryStatus.Sent, 201));
         }
     }
 

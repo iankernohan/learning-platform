@@ -46,7 +46,10 @@ public static class ReviewReminderEndpoints
                 result.SkippedZeroDueCount,
                 result.SkippedOutsideWindowCount,
                 result.SkippedAlreadyDispatchedCount,
-                result.FailedCount);
+                result.FailedCount,
+                result.PushSentCount,
+                result.PushPrunedCount,
+                result.PushFailedCount);
 
             return TypedResults.Ok(new ReviewReminderDispatchResponse(
                 result.ExecutedAtUtc,
@@ -55,7 +58,10 @@ public static class ReviewReminderEndpoints
                 result.SkippedZeroDueCount,
                 result.SkippedOutsideWindowCount,
                 result.SkippedAlreadyDispatchedCount,
-                result.FailedCount));
+                result.FailedCount,
+                result.PushSentCount,
+                result.PushPrunedCount,
+                result.PushFailedCount));
         }
         catch (ReviewReminderDeliveryUnavailableException exception)
         {
@@ -86,4 +92,7 @@ public sealed record ReviewReminderDispatchResponse(
     int SkippedZeroDueCount,
     int SkippedOutsideWindowCount,
     int SkippedAlreadyDispatchedCount,
-    int FailedCount);
+    int FailedCount,
+    int PushSentCount = 0,
+    int PushPrunedCount = 0,
+    int PushFailedCount = 0);

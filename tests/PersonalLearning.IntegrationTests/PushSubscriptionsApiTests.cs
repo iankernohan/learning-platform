@@ -345,6 +345,10 @@ public sealed class PushSubscriptionsApiTests
             builder.UseSetting("Authentication:Audience", Audience);
             builder.UseSetting("Authentication:SigningKey", Convert.ToBase64String(_signingKey));
             builder.UseSetting("WebPush:Enabled", webPushEnabled.ToString());
+            if (webPushEnabled)
+            {
+                builder.UseSetting("ReviewReminders:ReviewAppUrl", "https://app.example.test/?view=review");
+            }
             if (vapidSubject is not null)
             {
                 builder.UseSetting("WebPush:Subject", vapidSubject);
