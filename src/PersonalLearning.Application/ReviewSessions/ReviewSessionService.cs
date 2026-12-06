@@ -15,7 +15,7 @@ public sealed class ReviewSessionService(
     ReviewSelectionPolicy selectionPolicy,
     IProviderConsentGate providerConsent,
     IAnswerEvaluator answerEvaluator,
-    AnswerEvaluationValidator evaluationValidator,
+    PedagogicalAnswerEvaluationValidator evaluationValidator,
     ISchedulingEngine schedulingEngine)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -210,8 +210,7 @@ public sealed class ReviewSessionService(
             input,
             allowFollowUp,
             cancellationToken);
-        ArgumentNullException.ThrowIfNull(evaluationValidator);
-        var result = new PedagogicalAnswerEvaluationValidator().Validate(evaluated, input, allowFollowUp);
+        var result = evaluationValidator.Validate(evaluated, input, allowFollowUp);
         var updatedTurnsJson = updatedTurns.Count > 0
             ? JsonSerializer.Serialize(updatedTurns, JsonOptions)
             : null;
@@ -223,7 +222,9 @@ public sealed class ReviewSessionService(
             isFollowUp ? answer : null,
             JsonSerializer.Serialize(result, JsonOptions),
             cancellationToken,
-            updatedTurnsJson);
+            updatedTurnsJson,
+            context.FollowUpTurnsJson,
+            context.FollowUpAnswer);
         if (!saved)
         {
             var latest = await repository.GetCurrentAnswerContextAsync(

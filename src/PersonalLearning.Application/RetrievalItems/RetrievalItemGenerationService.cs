@@ -14,7 +14,7 @@ public sealed class RetrievalItemGenerationService(
     IRetrievalItemRepository retrievalItemRepository,
     IProviderConsentGate providerConsent,
     IRetrievalItemGenerator generator,
-    RetrievalItemGenerationValidator validator)
+    PedagogicalRetrievalItemGenerationValidator validator)
 {
     public async Task<IReadOnlyList<RetrievalItem>?> GenerateAsync(
         Guid sourceId,
@@ -89,9 +89,7 @@ public sealed class RetrievalItemGenerationService(
                 relationship.Type,
                 relationship.Evidence))
             .ToArray();
-        ArgumentNullException.ThrowIfNull(validator);
-        var pedagogicalValidator = new PedagogicalRetrievalItemGenerationValidator();
-        pedagogicalValidator.ValidateKnowledge(source.OriginalContent, approvedConcepts, approvedConnections);
+        validator.ValidateKnowledge(source.OriginalContent, approvedConcepts, approvedConnections);
         var contract = await generator.GenerateAsync(
             new RetrievalItemGenerationRequest(
                 source.Id,
@@ -99,7 +97,7 @@ public sealed class RetrievalItemGenerationService(
                 approvedConcepts,
                 approvedConnections),
             cancellationToken);
-        pedagogicalValidator.Validate(contract, source.OriginalContent, approvedConcepts, approvedConnections);
+        validator.Validate(contract, source.OriginalContent, approvedConcepts, approvedConnections);
 
         var now = DateTimeOffset.UtcNow;
         var conceptsById = approvedConcepts.ToDictionary(concept => concept.Id);

@@ -300,7 +300,7 @@ public sealed class RetrievalItemGenerationServiceTests
             retrievalItems,
             consentGate ?? new FakeConsentGate(isGranted: true),
             generator,
-            new RetrievalItemGenerationValidator());
+            new PedagogicalRetrievalItemGenerationValidator());
 
     private static KnowledgeConcept CreateConcept(
         Guid sourceId,
