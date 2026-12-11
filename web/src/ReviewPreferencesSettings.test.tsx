@@ -155,11 +155,14 @@ describe('review preference settings', () => {
     render(<ReviewPreferencesSettings token="access" />)
 
     expect(await screen.findByDisplayValue('10')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Email recall reminders' })).toBeTruthy()
+    expect(screen.getByText(/Receive an email only when FSRS schedules items for recall/i)).toBeTruthy()
+    expect(screen.queryByText(/daily email digest/i)).toBeNull()
     fireEvent.change(screen.getByLabelText(/Target session duration/), { target: { value: '25' } })
     fireEvent.change(screen.getByLabelText(/Maximum due items per session/), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText(/Maximum new items per UTC day/), { target: { value: '2' } })
     fireEvent.change(screen.getByLabelText(/Desired retention/), { target: { value: '85' } })
-    fireEvent.click(screen.getByRole('switch', { name: /Enable daily email digest/ }))
+    fireEvent.click(screen.getByRole('switch', { name: /Enable email recall reminders/ }))
     fireEvent.change(screen.getByLabelText(/Reminder email address/), { target: { value: 'learner@example.com' } })
     fireEvent.change(screen.getByLabelText(/Reminder timezone/), { target: { value: 'America/New_York' } })
     fireEvent.change(screen.getByLabelText(/Preferred reminder hour/), { target: { value: '8' } })
@@ -190,12 +193,12 @@ describe('review preference settings', () => {
     expect(putCall?.[1].headers).toHaveProperty('Authorization')
   })
 
-  it('requires an email address when daily email digest is enabled', async () => {
+  it('requires an email address when email recall reminders are enabled', async () => {
     mockPushApis()
     render(<ReviewPreferencesSettings token="access" />)
 
     expect(await screen.findByDisplayValue('10')).toBeTruthy()
-    fireEvent.click(screen.getByRole('switch', { name: /Enable daily email digest/ }))
+    fireEvent.click(screen.getByRole('switch', { name: /Enable email recall reminders/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Save review settings' }))
 
     expect(await screen.findByText(/Enter a reminder email address/)).toBeTruthy()

@@ -33,6 +33,32 @@ export interface ReviewFollowUpTurn {
   answer: string
 }
 
+export interface CurrentItemSchedule {
+  state: string
+  due: string
+  lastReview: string | null
+  stability: number | null
+  difficulty: number | null
+  retrievability: number | null
+}
+
+export interface RatingPreview {
+  nextDueAt: string
+  intervalDays: number
+  intervalHours: number
+}
+
+export type RatingPreviews = Record<ReviewRating, RatingPreview>
+
+export interface ConfirmedSchedule {
+  state: string
+  nextDueAt: string
+  stability: number | null
+  difficulty: number | null
+  rating?: ReviewRating | null
+  reviewedAt?: string | null
+}
+
 export interface ReviewSessionItem {
   sessionItemId: string
   retrievalItemId: string
@@ -44,6 +70,8 @@ export interface ReviewSessionItem {
   followUpAnswer: string | null
   followUpTurns?: ReviewFollowUpTurn[] | null
   evaluation: AnswerEvaluation | null
+  schedule?: CurrentItemSchedule | null
+  ratingPreviews?: RatingPreviews | null
 }
 
 export interface ReviewSession {
@@ -56,6 +84,8 @@ export interface ReviewSession {
     completedItems: number
     totalItems: number
   }
+  lastConfirmedSchedule?: ConfirmedSchedule | null
+  remainingDueCount?: number | null
 }
 
 export interface ReviewHistoryItem {
@@ -68,6 +98,8 @@ export interface ReviewHistoryItem {
   followUpAnswer: string | null
   evaluation: AnswerEvaluation
   confirmedRating: ReviewRating
+  resultingDueAt?: string | null
+  resultingState?: string | null
 }
 
 async function request<T>(
@@ -134,6 +166,10 @@ export function startOrResumeReview(
     'POST',
     conceptId ? { conceptId } : undefined,
   )
+}
+
+export function endReviewSession(token: string, sessionId: string): Promise<ReviewSession> {
+  return request(token, `/api/v1/review-sessions/${sessionId}/end`, 'POST')
 }
 
 export function submitReviewAnswer(

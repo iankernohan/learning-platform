@@ -186,7 +186,7 @@ describe('review flow', () => {
     expect((screen.getByLabelText('Again') as HTMLInputElement).checked).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirm rating' }))
-    expect(await screen.findByText('Review session complete. No due items remain.')).toBeTruthy()
+    expect(await screen.findByText('All caught up. No due items remain.')).toBeTruthy()
     expect(onSessionComplete).toHaveBeenCalledTimes(1)
   })
 
@@ -372,5 +372,139 @@ describe('review flow', () => {
       cache: 'no-store',
       headers: { Authorization: 'Bearer access' },
     })
+  })
+
+  it('displays Recall review heading, predicted FSRS intervals on all 4 ratings, and post-rating next recall confirmation', async () => {
+    const ratingPreviews = {
+      Again: { nextDueAt: '2026-12-12T12:00:00Z', intervalDays: 1, intervalHours: 24 },
+      Hard: { nextDueAt: '2026-12-13T12:00:00Z', intervalDays: 2, intervalHours: 48 },
+      Good: { nextDueAt: '2026-12-15T12:00:00Z', intervalDays: 4, intervalHours: 96 },
+      Easy: { nextDueAt: '2026-12-19T12:00:00Z', intervalDays: 8, intervalHours: 192 },
+    }
+    const evaluated = session({
+      answer: 'A neural network learns patterns.',
+      evaluation: evaluation(),
+      ratingPreviews,
+    })
+    const confirmedNext: ReviewSession = {
+      ...session({
+        sessionItemId: 'session-item-2',
+        retrievalItemId: 'retrieval-2',
+        prompt: 'What is gradient descent?',
+        position: 1,
+        answer: null,
+        evaluation: null,
+      }, { completedItems: 1, currentItemNumber: 2, totalItems: 2 }),
+      lastConfirmedSchedule: {
+        state: 'Review',
+        nextDueAt: '2026-12-15T12:00:00Z',
+        stability: 4.2,
+        difficulty: 3.1,
+        rating: 'Good',
+        reviewedAt: '2026-12-11T12:00:00Z',
+      },
+      remainingDueCount: 1,
+    }
+    fetchMock
+      .mockResolvedValueOnce(response(session({ ratingPreviews })))
+      .mockResolvedValueOnce(response(evaluated))
+      .mockResolvedValueOnce(response(confirmedNext))
+
+    render(<ReviewFlow token="access" />)
+
+    expect(screen.getByRole('heading', { name: 'Recall review' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    await screen.findByText('What does a neural network learn?')
+
+    fireEvent.change(screen.getByLabelText('Your answer'), {
+      target: { value: 'A neural network learns patterns.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit answer' }))
+
+    expect(await screen.findByText('Next recall: 1d')).toBeTruthy()
+    expect(screen.getByText('Next recall: 2d')).toBeTruthy()
+    expect(screen.getByText('Next recall: 4d')).toBeTruthy()
+    expect(screen.getByText('Next recall: 8d')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rating' }))
+
+    expect(await screen.findByText(/Scheduled next recall in 4 days/)).toBeTruthy()
+    expect(screen.getByText('What is gradient descent?')).toBeTruthy()
+  })
+
+  it('supports End session and shows remaining due count with Continue reviewing instead of claiming no due items remain', async () => {
+    const endedSession: ReviewSession = {
+      ...session(null, { completedItems: 1, totalItems: 3 }),
+      remainingDueCount: 3,
+    }
+    const resumedSession = session({
+      sessionItemId: 'session-item-3',
+      prompt: 'Resumed recall item?',
+    }, { completedItems: 0, totalItems: 3 })
+
+    fetchMock
+      .mockResolvedValueOnce(response(session({}, { completedItems: 1, currentItemNumber: 2, totalItems: 3 })))
+      .mockResolvedValueOnce(response(endedSession))
+      .mockResolvedValueOnce(response(resumedSession))
+
+    const onSessionComplete = vi.fn()
+    render(<ReviewFlow token="access" onSessionComplete={onSessionComplete} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    await screen.findByText('What does a neural network learn?')
+
+    fireEvent.click(screen.getByRole('button', { name: 'End session' }))
+
+    expect(await screen.findByRole('heading', { name: 'Session ended' })).toBeTruthy()
+    expect(screen.getByText('3 due items remain for recall.')).toBeTruthy()
+    expect(screen.queryByText(/No due items remain/i)).toBeNull()
+    expect(onSessionComplete).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/review-sessions/session-1/end', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer access' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue reviewing' }))
+    expect(await screen.findByText('Resumed recall item?')).toBeTruthy()
+  })
+
+  it('shows remaining due count on session completion when more items are due and shows resulting next recall in history', async () => {
+    const completedWithMoreDue: ReviewSession = {
+      ...session(null, { completedItems: 1, totalItems: 1 }),
+      remainingDueCount: 2,
+    }
+    fetchMock
+      .mockResolvedValueOnce(response(session({ answer: 'Saved answer', evaluation: evaluation() }, { totalItems: 1 })))
+      .mockResolvedValueOnce(response(completedWithMoreDue))
+      .mockResolvedValueOnce(response({
+        items: [{
+          id: 'review-1',
+          retrievalItemId: 'retrieval-1',
+          reviewedAt: '2026-12-11T12:00:00Z',
+          prompt: 'What does a neural network learn?',
+          exerciseType: 'Recall',
+          answer: 'Saved answer',
+          followUpAnswer: null,
+          evaluation: evaluation(),
+          confirmedRating: 'Good',
+          resultingDueAt: '2099-12-15T12:00:00Z',
+          resultingState: 'Review',
+        }],
+      }))
+
+    render(<ReviewFlow token="access" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    await screen.findByRole('button', { name: 'Confirm rating' })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rating' }))
+
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeTruthy()
+    expect(screen.getByText('2 due items remain for recall.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Continue reviewing' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show review history' }))
+    expect(await screen.findByText('Review')).toBeTruthy()
+    expect(screen.getByText(/Next recall:.*2099/)).toBeTruthy()
   })
 })

@@ -662,6 +662,8 @@ public sealed class KnowledgeApiTests
         Assert.Equal(
             "A neural network is a model that learns patterns.",
             firstItem.GetProperty("concepts")[0].GetProperty("evidence").GetString());
+        Assert.Equal("New", firstItem.GetProperty("schedule").GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, firstItem.GetProperty("schedule").GetProperty("lastReview").ValueKind);
 
         SchedulingState reviewedState;
         SchedulingState initialState;
@@ -676,6 +678,9 @@ public sealed class KnowledgeApiTests
             Assert.Equal(itemId, initialState.CardId);
             Assert.Equal(SchedulingCardState.New, initialState.State);
             Assert.Null(initialState.LastReview);
+            Assert.Equal(
+                initialState.Due,
+                firstItem.GetProperty("schedule").GetProperty("due").GetDateTimeOffset());
         }
 
         var reviewTime = DateTimeOffset.UtcNow.AddSeconds(1);
@@ -719,6 +724,20 @@ public sealed class KnowledgeApiTests
         Assert.Equal(HttpStatusCode.OK, itemResponse.StatusCode);
         Assert.Equal(itemId, sourceItems.RootElement[0].GetProperty("id").GetGuid());
         Assert.Equal(itemId, item.RootElement.GetProperty("id").GetGuid());
+        Assert.Equal("Review", sourceItems.RootElement[0].GetProperty("schedule").GetProperty("state").GetString());
+        Assert.Equal(
+            reviewedState.Due,
+            sourceItems.RootElement[0].GetProperty("schedule").GetProperty("due").GetDateTimeOffset());
+        Assert.Equal("Review", item.RootElement.GetProperty("schedule").GetProperty("state").GetString());
+        Assert.Equal(
+            reviewedState.Due,
+            item.RootElement.GetProperty("schedule").GetProperty("due").GetDateTimeOffset());
+        Assert.Equal(
+            reviewedState.Stability,
+            item.RootElement.GetProperty("schedule").GetProperty("stability").GetDouble());
+        Assert.Equal(
+            reviewedState.Difficulty,
+            item.RootElement.GetProperty("schedule").GetProperty("difficulty").GetDouble());
 
         using var sourcesResponse = await owner.GetAsync("/api/v1/sources");
         using var sources = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync());

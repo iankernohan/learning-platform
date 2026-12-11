@@ -174,14 +174,48 @@ public sealed class ReviewSessionService(
             new ReviewSessionLaunchScope(conceptId, includeEarlyNew));
     }
 
+    public async Task<ReviewSessionSnapshot?> StartOrResumeDailySnapshotAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken,
+        Guid? conceptId = null,
+        bool includeEarlyNew = false)
+    {
+        var session = await StartOrResumeDailyAsync(now, cancellationToken, conceptId, includeEarlyNew);
+        return session is null
+            ? null
+            : await BuildSnapshotAsync(session, now, lastConfirmedSchedule: null, cancellationToken);
+    }
+
     public Task<ReviewSession?> EndAsync(
         Guid sessionId,
         DateTimeOffset endedAt,
         CancellationToken cancellationToken) =>
         repository.EndAsync(sessionId, currentUser.Subject, endedAt, cancellationToken);
 
+    public async Task<ReviewSessionSnapshot?> EndSnapshotAsync(
+        Guid sessionId,
+        DateTimeOffset endedAt,
+        CancellationToken cancellationToken)
+    {
+        var session = await EndAsync(sessionId, endedAt, cancellationToken);
+        return session is null
+            ? null
+            : await BuildSnapshotAsync(session, endedAt, lastConfirmedSchedule: null, cancellationToken);
+    }
+
     public Task<ReviewSession?> GetAsync(Guid sessionId, CancellationToken cancellationToken) =>
         repository.GetByIdAndUserAsync(sessionId, currentUser.Subject, cancellationToken);
+
+    public async Task<ReviewSessionSnapshot?> GetSessionSnapshotAsync(
+        Guid sessionId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var session = await GetAsync(sessionId, cancellationToken);
+        return session is null
+            ? null
+            : await BuildSnapshotAsync(session, now, lastConfirmedSchedule: null, cancellationToken);
+    }
 
     public async Task<ReviewSession?> SubmitAnswerAsync(
         Guid sessionId,
@@ -291,6 +325,25 @@ public sealed class ReviewSessionService(
         return await GetAsync(sessionId, cancellationToken);
     }
 
+    public async Task<ReviewSessionSnapshot?> SubmitAnswerSnapshotAsync(
+        Guid sessionId,
+        Guid sessionItemId,
+        string answer,
+        bool isFollowUp,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var session = await SubmitAnswerAsync(
+            sessionId,
+            sessionItemId,
+            answer,
+            isFollowUp,
+            cancellationToken);
+        return session is null
+            ? null
+            : await BuildSnapshotAsync(session, now, lastConfirmedSchedule: null, cancellationToken);
+    }
+
     public async Task<ReviewConfirmationResult> ConfirmRatingAsync(
         Guid sessionId,
         Guid sessionItemId,
@@ -314,10 +367,111 @@ public sealed class ReviewSessionService(
             cancellationToken);
     }
 
+    public async Task<ReviewConfirmationSessionResult> ConfirmRatingWithDetailsAsync(
+        Guid sessionId,
+        Guid sessionItemId,
+        SchedulingRating rating,
+        DateTimeOffset reviewedAt,
+        CancellationToken cancellationToken)
+    {
+        if (!Enum.IsDefined(rating))
+        {
+            throw new ArgumentOutOfRangeException(nameof(rating));
+        }
+
+        var utcReviewedAt = reviewedAt.ToUniversalTime();
+        var preferences = await GetPreferencesAsync(cancellationToken);
+        var outcome = await repository.ConfirmCurrentItemDetailedAsync(
+            sessionId,
+            currentUser.Subject,
+            sessionItemId,
+            rating,
+            utcReviewedAt,
+            state => schedulingEngine.Review(state, rating, utcReviewedAt, preferences.DesiredRetention),
+            cancellationToken);
+
+        if (outcome.Result is not (ReviewConfirmationResult.Confirmed or ReviewConfirmationResult.AlreadyConfirmed))
+        {
+            return new ReviewConfirmationSessionResult(outcome.Result, null);
+        }
+
+        var session = await GetAsync(sessionId, cancellationToken);
+        if (session is null)
+        {
+            return new ReviewConfirmationSessionResult(ReviewConfirmationResult.NotFound, null);
+        }
+
+        var confirmedSchedule = outcome.ResultingState is null
+            ? null
+            : new ReviewConfirmedSchedule(
+                outcome.ResultingState,
+                rating,
+                outcome.ResultingState.LastReview?.ToUniversalTime() ?? utcReviewedAt);
+
+        var snapshot = await BuildSnapshotAsync(session, utcReviewedAt, confirmedSchedule, cancellationToken);
+        return new ReviewConfirmationSessionResult(outcome.Result, snapshot);
+    }
+
     public Task<IReadOnlyList<ReviewLog>> GetHistoryAsync(
         int limit,
         CancellationToken cancellationToken) =>
         repository.GetHistoryAsync(currentUser.Subject, Math.Clamp(limit, 1, 50), cancellationToken);
+
+    private async Task<ReviewSessionSnapshot> BuildSnapshotAsync(
+        ReviewSession session,
+        DateTimeOffset now,
+        ReviewConfirmedSchedule? lastConfirmedSchedule,
+        CancellationToken cancellationToken)
+    {
+        var utcNow = now.ToUniversalTime();
+        var preferences = await GetPreferencesAsync(cancellationToken);
+        var context = await repository.GetSelectionContextAsync(currentUser.Subject, utcNow, cancellationToken);
+        var remainingDueCount = BuildDueSummary(context, preferences, utcNow, schedulingEngine).TotalDueCount;
+
+        var orderedItems = session.Items.OrderBy(item => item.Order).ToArray();
+        var current = session.CompletedAt is null &&
+                      session.CurrentItemIndex >= 0 &&
+                      session.CurrentItemIndex < orderedItems.Length
+            ? orderedItems[session.CurrentItemIndex]
+            : null;
+
+        ReviewSessionCurrentItemSchedule? currentSchedule = null;
+        if (current is not null)
+        {
+            var state = context.Candidates
+                .FirstOrDefault(candidate => candidate.Id == current.RetrievalItemId)?.SchedulingState
+                ?? await repository.GetSchedulingStateAsync(current.RetrievalItemId, currentUser.Subject, cancellationToken);
+
+            if (state is not null)
+            {
+                double? retrievability = state.State != SchedulingCardState.New &&
+                                         state.Stability is not null &&
+                                         state.LastReview is not null
+                    ? schedulingEngine.GetRetrievability(state, utcNow)
+                    : null;
+                var previewStates = schedulingEngine.PreviewRatings(state, utcNow, preferences.DesiredRetention);
+                var previews = new Dictionary<SchedulingRating, ReviewRatingPreview>(4);
+                foreach (var ratingOption in Enum.GetValues<SchedulingRating>())
+                {
+                    var previewState = previewStates[ratingOption];
+                    var nextDueAt = previewState.Due.ToUniversalTime();
+                    var interval = nextDueAt - utcNow;
+                    previews[ratingOption] = new ReviewRatingPreview(
+                        nextDueAt,
+                        Math.Max(0, interval.TotalDays),
+                        Math.Max(0, interval.TotalHours));
+                }
+
+                currentSchedule = new ReviewSessionCurrentItemSchedule(state, retrievability, previews);
+            }
+        }
+
+        return new ReviewSessionSnapshot(
+            session,
+            currentSchedule,
+            lastConfirmedSchedule,
+            remainingDueCount);
+    }
 
     private static AnswerEvaluationResult? Deserialize(string? json) =>
         json is null ? null : JsonSerializer.Deserialize<AnswerEvaluationResult>(json, JsonOptions);
@@ -348,3 +502,28 @@ public sealed class ReviewSessionService(
     private Task<ReviewPreferencesRecord> GetPreferencesAsync(CancellationToken cancellationToken) =>
         preferencesService.GetAsync(cancellationToken);
 }
+
+public sealed record ReviewRatingPreview(
+    DateTimeOffset NextDueAt,
+    double IntervalDays,
+    double IntervalHours);
+
+public sealed record ReviewSessionCurrentItemSchedule(
+    SchedulingState State,
+    double? Retrievability,
+    IReadOnlyDictionary<SchedulingRating, ReviewRatingPreview> RatingPreviews);
+
+public sealed record ReviewConfirmedSchedule(
+    SchedulingState State,
+    SchedulingRating Rating,
+    DateTimeOffset ReviewedAt);
+
+public sealed record ReviewSessionSnapshot(
+    ReviewSession Session,
+    ReviewSessionCurrentItemSchedule? CurrentItemSchedule,
+    ReviewConfirmedSchedule? LastConfirmedSchedule,
+    int RemainingDueCount);
+
+public sealed record ReviewConfirmationSessionResult(
+    ReviewConfirmationResult Result,
+    ReviewSessionSnapshot? Snapshot);

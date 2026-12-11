@@ -7,7 +7,30 @@ public sealed record ReviewSessionResponse(
     DateTimeOffset StartedAt,
     DateTimeOffset? CompletedAt,
     ReviewSessionCurrentItemResponse? CurrentItem,
-    ReviewSessionProgressResponse Progress);
+    ReviewSessionProgressResponse Progress,
+    ConfirmedScheduleResponse? LastConfirmedSchedule = null,
+    int? RemainingDueCount = null);
+
+public sealed record CurrentItemScheduleResponse(
+    string State,
+    DateTimeOffset Due,
+    DateTimeOffset? LastReview,
+    double? Stability,
+    double? Difficulty,
+    double? Retrievability);
+
+public sealed record RatingPreviewResponse(
+    DateTimeOffset NextDueAt,
+    double IntervalDays,
+    double IntervalHours);
+
+public sealed record ConfirmedScheduleResponse(
+    string State,
+    DateTimeOffset NextDueAt,
+    double? Stability,
+    double? Difficulty,
+    string? Rating = null,
+    DateTimeOffset? ReviewedAt = null);
 
 public sealed record ReviewSessionCurrentItemResponse(
     Guid SessionItemId,
@@ -19,7 +42,9 @@ public sealed record ReviewSessionCurrentItemResponse(
     string? Answer,
     string? FollowUpAnswer,
     AnswerEvaluationResponse? Evaluation,
-    IReadOnlyList<ReviewFollowUpTurn>? FollowUpTurns = null);
+    IReadOnlyList<ReviewFollowUpTurn>? FollowUpTurns = null,
+    CurrentItemScheduleResponse? Schedule = null,
+    IReadOnlyDictionary<string, RatingPreviewResponse>? RatingPreviews = null);
 
 public sealed record AnswerEvaluationResponse(
     string Correctness,
@@ -85,4 +110,6 @@ public sealed record ReviewHistoryItemResponse(
     string Answer,
     string? FollowUpAnswer,
     AnswerEvaluationResponse Evaluation,
-    string ConfirmedRating);
+    string ConfirmedRating,
+    DateTimeOffset? ResultingDueAt = null,
+    string? ResultingState = null);

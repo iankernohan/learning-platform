@@ -8,6 +8,7 @@ import {
   updateRetrievalItem,
 } from './retrievalItems'
 import type { RetrievalItem, RetrievalItemUpdate } from './retrievalItems'
+import { formatNextRecallStatus } from './fsrsScheduleFormat'
 import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
 
 const exerciseTypes = ['Recall', 'Explanation', 'Application']
@@ -181,8 +182,8 @@ export function RetrievalItems({
               sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2, bgcolor: 'background.paper' }}
             >
               <Stack component="article" spacing={1.5}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                     <Chip size="small" variant="outlined" label={item.exerciseType} />
                     <Chip
                       size="small"
@@ -190,7 +191,20 @@ export function RetrievalItems({
                       color={item.isActive ? 'success' : 'default'}
                       variant="outlined"
                     />
+                    {item.schedule && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        color={item.schedule.state === 'New' ? 'primary' : 'default'}
+                        label={item.schedule.state}
+                      />
+                    )}
                   </Stack>
+                  {item.schedule && (
+                    <Typography variant="caption" color="text.secondary">
+                      {formatNextRecallStatus(item.schedule.due)}
+                    </Typography>
+                  )}
                 </Stack>
                 {editingItemId === item.id && draft ? (
                   <Stack spacing={1.5}>

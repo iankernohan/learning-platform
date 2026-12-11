@@ -1312,6 +1312,70 @@ public sealed class ReviewSessionsApiTests
             resumed.RootElement.GetProperty("currentItem").GetProperty("answer").GetString());
     }
 
+    [PostgresFact]
+    public async Task SchedulePreviewsMatchConfirmedDueDatesAndHistorySurfacesResultingSchedule()
+    {
+        var utcNow = DateTimeOffset.UtcNow;
+        var fixedNow = new DateTimeOffset(utcNow.Ticks - (utcNow.Ticks % TimeSpan.TicksPerSecond), TimeSpan.Zero);
+        await using var factory = new ReviewApiFactory(
+            useUnavailableEvaluator: false,
+            timeProvider: new FixedTimeProvider(fixedNow));
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+
+        var itemIds = await SeedItemsAsync(factory, "owner", count: 2);
+        await SetDueItemsAsync(factory, itemIds);
+        await UpdatePreferencesAsync(owner, targetDuration: 10, maximumDue: 20, maximumNew: 5, retention: 0.8);
+
+        using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        Assert.Equal(2, started.RootElement.GetProperty("remainingDueCount").GetInt32());
+        Assert.Equal(JsonValueKind.Null, started.RootElement.GetProperty("lastConfirmedSchedule").ValueKind);
+
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var firstItem = started.RootElement.GetProperty("currentItem");
+        var firstSessionItemId = firstItem.GetProperty("sessionItemId").GetGuid();
+        var schedule = firstItem.GetProperty("schedule");
+        Assert.Equal("Review", schedule.GetProperty("state").GetString());
+        Assert.True(schedule.GetProperty("retrievability").GetDouble() > 0);
+
+        var previews = firstItem.GetProperty("ratingPreviews");
+        foreach (var ratingName in new[] { "Again", "Hard", "Good", "Easy" })
+        {
+            var preview = previews.GetProperty(ratingName);
+            Assert.True(preview.GetProperty("intervalDays").GetDouble() >= 1);
+            Assert.True(preview.GetProperty("intervalHours").GetDouble() >= 24);
+        }
+
+        var predictedGoodDueAt = previews.GetProperty("Good").GetProperty("nextDueAt").GetDateTimeOffset();
+
+        using var answer = await SubmitAsync(owner, sessionId, firstSessionItemId, "A neural network learns patterns.");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+
+        using var confirm = await ConfirmAsync(owner, sessionId, firstSessionItemId, "Good");
+        Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
+        using var confirmed = JsonDocument.Parse(await confirm.Content.ReadAsStringAsync());
+        var lastConfirmed = confirmed.RootElement.GetProperty("lastConfirmedSchedule");
+        Assert.Equal("Review", lastConfirmed.GetProperty("state").GetString());
+        Assert.Equal("Good", lastConfirmed.GetProperty("rating").GetString());
+        Assert.Equal(predictedGoodDueAt, lastConfirmed.GetProperty("nextDueAt").GetDateTimeOffset());
+        Assert.Equal(1, confirmed.RootElement.GetProperty("remainingDueCount").GetInt32());
+
+        using var end = await owner.PostAsync($"/api/v1/review-sessions/{sessionId}/end", null);
+        Assert.Equal(HttpStatusCode.OK, end.StatusCode);
+        using var ended = JsonDocument.Parse(await end.Content.ReadAsStringAsync());
+        Assert.Equal(JsonValueKind.Null, ended.RootElement.GetProperty("currentItem").ValueKind);
+        Assert.Equal(1, ended.RootElement.GetProperty("remainingDueCount").GetInt32());
+
+        using var historyResponse = await owner.GetAsync("/api/v1/review-sessions/history");
+        Assert.Equal(HttpStatusCode.OK, historyResponse.StatusCode);
+        using var history = JsonDocument.Parse(await historyResponse.Content.ReadAsStringAsync());
+        var historyItem = Assert.Single(history.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal("Review", historyItem.GetProperty("resultingState").GetString());
+        Assert.Equal(predictedGoodDueAt, historyItem.GetProperty("resultingDueAt").GetDateTimeOffset());
+    }
+
     private static async Task<(Guid ConceptId, Guid[] ItemIds)> SeedConceptItemsAsync(
         ReviewApiFactory factory,
         string userId,
@@ -1539,7 +1603,8 @@ public sealed class ReviewSessionsApiTests
         bool useUnavailableEvaluator,
         string? followUpEvidence = null,
         double? desiredRetention = null,
-        bool enforceProviderConsent = false) :
+        bool enforceProviderConsent = false,
+        TimeProvider? timeProvider = null) :
         WebApplicationFactory<Program>,
         IAsyncDisposable
     {
@@ -1620,6 +1685,12 @@ public sealed class ReviewSessionsApiTests
                     services.RemoveAll<IProviderConsentGate>();
                     services.AddSingleton<IProviderConsentGate, PermissiveProviderConsentGate>();
                 }
+
+                if (timeProvider is not null)
+                {
+                    services.RemoveAll<TimeProvider>();
+                    services.AddSingleton(timeProvider);
+                }
             });
         }
 
@@ -1637,6 +1708,11 @@ public sealed class ReviewSessionsApiTests
             command.CommandText = $"DROP SCHEMA \"{_schema}\" CASCADE";
             await command.ExecuteNonQueryAsync();
         }
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 
     private sealed class FakeAnswerEvaluator(string? followUpEvidence) : IAnswerEvaluator

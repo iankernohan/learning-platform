@@ -19,11 +19,17 @@ import {
 import { alpha } from '@mui/material/styles'
 import {
   confirmReviewRating,
+  endReviewSession,
   getReviewHistory,
   startOrResumeReview,
   submitReviewAnswer,
 } from './reviewSessions'
 import type { ReviewHistoryItem, ReviewRating, ReviewSession } from './reviewSessions'
+import {
+  formatConfirmedScheduleMessage,
+  formatIntervalShort,
+  formatScheduleDate,
+} from './fsrsScheduleFormat'
 import {
   deactivateRetrievalItem,
   getRetrievalItem,
@@ -67,6 +73,7 @@ export function ReviewFlow({
   const [rating, setRating] = useState<ReviewRating | ''>('')
   const [evidenceOpen, setEvidenceOpen] = useState(false)
   const [followUpSkipped, setFollowUpSkipped] = useState(false)
+  const [lastConfirmedNotice, setLastConfirmedNotice] = useState('')
   const [history, setHistory] = useState<ReviewHistoryItem[]>([])
   const [historyLoaded, setHistoryLoaded] = useState(false)
   const [loading, setLoading] = useState(autoStart)
@@ -113,11 +120,16 @@ export function ReviewFlow({
     }
   }, [])
 
-  const loadSession = useCallback(async () => {
+  const loadSession = useCallback(async (fallbackToAllDue = false) => {
     setLoading(true)
     setError('')
+    setLastConfirmedNotice('')
     try {
-      applySession(await startOrResumeReview(token, conceptId))
+      let next = await startOrResumeReview(token, conceptId)
+      if (!next && fallbackToAllDue && conceptId) {
+        next = await startOrResumeReview(token, null)
+      }
+      applySession(next)
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -172,6 +184,7 @@ export function ReviewFlow({
     }
     setBusy(true)
     setError('')
+    setLastConfirmedNotice('')
     try {
       applySession(await submitReviewAnswer(
         token,
@@ -206,7 +219,27 @@ export function ReviewFlow({
     setBusy(true)
     setError('')
     try {
-      applySession(await confirmReviewRating(token, session.id, current.sessionItemId, selectedRating))
+      const next = await confirmReviewRating(token, session.id, current.sessionItemId, selectedRating)
+      setLastConfirmedNotice(
+        next.lastConfirmedSchedule
+          ? formatConfirmedScheduleMessage(next.lastConfirmedSchedule)
+          : '',
+      )
+      applySession(next)
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function endSession() {
+    if (!session) return
+    setBusy(true)
+    setError('')
+    setLastConfirmedNotice('')
+    try {
+      applySession(await endReviewSession(token, session.id))
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -292,14 +325,28 @@ export function ReviewFlow({
     <Stack spacing={2.5}>
       <Stack spacing={1.25}>
         <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-          <Typography component="h2" variant="h5">Daily review</Typography>
+          <Typography component="h2" variant="h5">Recall review</Typography>
           {session && (
-            <Chip
-              role="status"
-              size="small"
-              variant="outlined"
-              label={`${session.progress.completedItems} of ${session.progress.totalItems} items complete`}
-            />
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <Chip
+                role="status"
+                size="small"
+                variant="outlined"
+                label={`${session.progress.completedItems} of ${session.progress.totalItems} items complete`}
+              />
+              {current && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="secondary"
+                  disabled={busy}
+                  onClick={() => void endSession()}
+                  sx={{ minHeight: 44 }}
+                >
+                  End session
+                </Button>
+              )}
+            </Stack>
           )}
         </Stack>
         {session && session.progress.totalItems > 0 && (
@@ -318,6 +365,11 @@ export function ReviewFlow({
       </Stack>
 
       {error && <Alert severity="error">{error}</Alert>}
+      {lastConfirmedNotice && (
+        <Alert severity="success" role="status">
+          {lastConfirmedNotice}
+        </Alert>
+      )}
 
       {!session && (
         <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
@@ -337,19 +389,39 @@ export function ReviewFlow({
         </Paper>
       )}
 
-      {session && !current && (
-        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
-          <Stack spacing={1}>
-            <Typography component="h3" variant="h6">Session complete</Typography>
-            <Typography variant="body1" color="text.secondary">
-              Review session complete. No due items remain.
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Completed {session.progress.completedItems} {session.progress.completedItems === 1 ? 'item' : 'items'} in this session.
-            </Typography>
-          </Stack>
-        </Paper>
-      )}
+      {session && !current && (() => {
+        const remainingDue = session.remainingDueCount ?? 0
+        const endedEarly = session.progress.completedItems < session.progress.totalItems
+        return (
+          <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+            <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+              <Typography component="h3" variant="h6">
+                {endedEarly ? 'Session ended' : 'Session complete'}
+              </Typography>
+              <Typography variant="body1" color="text.secondary">
+                {remainingDue > 0
+                  ? `${remainingDue} due ${remainingDue === 1 ? 'item remains' : 'items remain'} for recall.`
+                  : 'All caught up. No due items remain.'}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {endedEarly
+                  ? `Completed ${session.progress.completedItems} of ${session.progress.totalItems} ${session.progress.totalItems === 1 ? 'item' : 'items'} in this session.`
+                  : `Completed ${session.progress.completedItems} ${session.progress.completedItems === 1 ? 'item' : 'items'} in this session.`}
+              </Typography>
+              {remainingDue > 0 && (
+                <Button
+                  variant="contained"
+                  onClick={() => void loadSession(true)}
+                  disabled={loading}
+                  sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+                >
+                  {loading ? 'Loading review…' : 'Continue reviewing'}
+                </Button>
+              )}
+            </Stack>
+          </Paper>
+        )
+      })()}
 
       {session && current && (
         <Stack spacing={2}>
@@ -648,6 +720,10 @@ export function ReviewFlow({
                     {ratingOptions.map((option) => {
                       const selected = rating === option.value
                       const isSuggested = evaluation.suggestedRating === option.value
+                      const preview = current.ratingPreviews?.[option.value]
+                      const intervalLabel = preview
+                        ? formatIntervalShort(preview.intervalDays, preview.intervalHours)
+                        : ''
                       return (
                         <Paper
                           key={option.value}
@@ -699,6 +775,19 @@ export function ReviewFlow({
                                 sx={{ height: 20, fontSize: '0.7rem' }}
                               />
                             </Stack>
+                            {intervalLabel && (
+                              <Typography
+                                variant="caption"
+                                sx={{
+                                  pl: 3.25,
+                                  fontWeight: 600,
+                                  fontVariantNumeric: 'tabular-nums',
+                                  color: selected ? 'primary.main' : 'text.primary',
+                                }}
+                              >
+                                Next recall: {intervalLabel}
+                              </Typography>
+                            )}
                             <Typography variant="caption" color="text.secondary" sx={{ pl: 3.25, lineHeight: 1.35 }}>
                               {option.description}
                             </Typography>
@@ -809,7 +898,7 @@ export function ReviewFlow({
       )}
 
       <Box>
-        <Button size="small" variant="outlined" onClick={() => void showHistory()} sx={{ minHeight: 40 }}>
+        <Button size="small" variant="outlined" onClick={() => void showHistory()} sx={{ minHeight: 44 }}>
           Show review history
         </Button>
         {historyError && <Alert severity="error" sx={{ mt: 1.5 }}>{historyError}</Alert>}
@@ -817,7 +906,7 @@ export function ReviewFlow({
           <Stack component="ul" spacing={1.25} sx={{ mt: 1.5, p: 0, listStyle: 'none' }}>
             {history.map((item) => (
               <Paper component="li" variant="outlined" key={item.id} sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2 }}>
-                <Stack spacing={0.5}>
+                <Stack spacing={0.75}>
                   <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                     <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
                       {item.prompt} — {item.confirmedRating}
@@ -829,6 +918,18 @@ export function ReviewFlow({
                   <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                     {item.evaluation.feedback}
                   </Typography>
+                  {(item.resultingDueAt || item.resultingState) && (
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                      {item.resultingState && (
+                        <Chip size="small" variant="outlined" label={item.resultingState} />
+                      )}
+                      {item.resultingDueAt && (
+                        <Typography variant="caption" color="text.secondary">
+                          Next recall: {formatScheduleDate(item.resultingDueAt, { includeYear: true })}
+                        </Typography>
+                      )}
+                    </Stack>
+                  )}
                 </Stack>
               </Paper>
             ))}

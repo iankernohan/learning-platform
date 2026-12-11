@@ -6,6 +6,13 @@ public sealed record UpdateRetrievalItemRequest(
     string? ReferenceAnswer,
     string? EvaluationRubric);
 
+public sealed record RetrievalItemScheduleResponse(
+    string State,
+    DateTimeOffset Due,
+    DateTimeOffset? LastReview,
+    double? Stability,
+    double? Difficulty);
+
 public sealed record RetrievalItemResponse(
     Guid Id,
     Guid SourceId,
@@ -17,7 +24,8 @@ public sealed record RetrievalItemResponse(
     RetrievalItemRelationshipResponse? Relationship,
     bool IsActive,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    RetrievalItemScheduleResponse? Schedule = null);
 
 public sealed record RetrievalItemConceptResponse(Guid ConceptId, string Evidence);
 

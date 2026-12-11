@@ -358,6 +358,23 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
         SchedulingRating rating,
         DateTimeOffset reviewedAt,
         Func<SchedulingState, SchedulingState> review,
+        CancellationToken cancellationToken) =>
+        (await ConfirmCurrentItemDetailedAsync(
+            sessionId,
+            userId,
+            sessionItemId,
+            rating,
+            reviewedAt,
+            review,
+            cancellationToken)).Result;
+
+    public async Task<ReviewConfirmationOutcome> ConfirmCurrentItemDetailedAsync(
+        Guid sessionId,
+        string userId,
+        Guid sessionItemId,
+        SchedulingRating rating,
+        DateTimeOffset reviewedAt,
+        Func<SchedulingState, SchedulingState> review,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(review);
@@ -376,9 +393,15 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             if (existing is not null)
             {
                 await transaction.CommitAsync(cancellationToken);
-                return existing.ConfirmedRating == rating.ToString()
-                    ? ReviewConfirmationResult.AlreadyConfirmed
-                    : ReviewConfirmationResult.Conflict;
+                if (existing.ConfirmedRating != rating.ToString())
+                {
+                    return new ReviewConfirmationOutcome(ReviewConfirmationResult.Conflict);
+                }
+
+                var existingState = System.Text.Json.JsonSerializer.Deserialize<SchedulingState>(
+                    existing.SchedulingStateJson,
+                    JsonOptions);
+                return new ReviewConfirmationOutcome(ReviewConfirmationResult.AlreadyConfirmed, existingState);
             }
 
             var session = await dbContext.ReviewSessions
@@ -389,7 +412,7 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             if (session is null)
             {
                 await transaction.CommitAsync(cancellationToken);
-                return ReviewConfirmationResult.NotFound;
+                return new ReviewConfirmationOutcome(ReviewConfirmationResult.NotFound);
             }
 
             var item = session.Items.SingleOrDefault(candidate => candidate.Id == sessionItemId);
@@ -401,7 +424,7 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
                 string.IsNullOrWhiteSpace(item.EvaluationJson))
             {
                 await transaction.CommitAsync(cancellationToken);
-                return ReviewConfirmationResult.Conflict;
+                return new ReviewConfirmationOutcome(ReviewConfirmationResult.Conflict);
             }
 
             var evaluation = System.Text.Json.JsonSerializer.Deserialize<AnswerEvaluationResult>(
@@ -410,7 +433,7 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             if (evaluation is null)
             {
                 await transaction.CommitAsync(cancellationToken);
-                return ReviewConfirmationResult.Conflict;
+                return new ReviewConfirmationOutcome(ReviewConfirmationResult.Conflict);
             }
 
             var state = await dbContext.RetrievalItemSchedulingStates
@@ -429,7 +452,7 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             if (state is null)
             {
                 await transaction.CommitAsync(cancellationToken);
-                return ReviewConfirmationResult.NotFound;
+                return new ReviewConfirmationOutcome(ReviewConfirmationResult.NotFound);
             }
 
             var updatedState = review(state.ToSchedulingState());
@@ -450,7 +473,7 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             session.CompleteCurrentItem(item, reviewedAt);
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return ReviewConfirmationResult.Confirmed;
+            return new ReviewConfirmationOutcome(ReviewConfirmationResult.Confirmed, updatedState);
         }
         catch
         {
@@ -458,6 +481,22 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             dbContext.ChangeTracker.Clear();
             throw;
         }
+    }
+
+    public async Task<SchedulingState?> GetSchedulingStateAsync(
+        Guid retrievalItemId,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        var record = await (
+            from state in dbContext.RetrievalItemSchedulingStates.AsNoTracking()
+            join item in dbContext.RetrievalItems.AsNoTracking()
+                on state.RetrievalItemId equals item.Id
+            where state.RetrievalItemId == retrievalItemId && item.UserId == userId
+            select state)
+            .SingleOrDefaultAsync(cancellationToken);
+        return record?.ToSchedulingState();
     }
 
     public async Task<IReadOnlyList<ReviewLog>> GetHistoryAsync(

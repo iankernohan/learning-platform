@@ -106,14 +106,14 @@ public static class ReviewSessionEndpoints
             return TypedResults.BadRequest(new { message = "A non-empty conceptId is required when filtering by concept." });
         }
 
-        var session = await service.StartOrResumeDailyAsync(
+        var snapshot = await service.StartOrResumeDailySnapshotAsync(
             timeProvider.GetUtcNow(),
             cancellationToken,
             conceptId,
             includeEarlyNew);
-        return session is null
+        return snapshot is null
             ? TypedResults.NoContent()
-            : TypedResults.Ok(ToResponse(session));
+            : TypedResults.Ok(ToResponse(snapshot));
     }
 
     private static async Task<IResult> EndSessionAsync(
@@ -122,27 +122,32 @@ public static class ReviewSessionEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var session = await service.EndAsync(sessionId, timeProvider.GetUtcNow(), cancellationToken);
-        return session is null
+        var snapshot = await service.EndSnapshotAsync(sessionId, timeProvider.GetUtcNow(), cancellationToken);
+        return snapshot is null
             ? TypedResults.NotFound()
-            : TypedResults.Ok(ToResponse(session));
+            : TypedResults.Ok(ToResponse(snapshot));
     }
 
     private static async Task<IResult> GetAsync(
         Guid sessionId,
         ReviewSessionService service,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var session = await service.GetAsync(sessionId, cancellationToken);
-        return session is null
+        var snapshot = await service.GetSessionSnapshotAsync(
+            sessionId,
+            timeProvider.GetUtcNow(),
+            cancellationToken);
+        return snapshot is null
             ? TypedResults.NotFound()
-            : TypedResults.Ok(ToResponse(session));
+            : TypedResults.Ok(ToResponse(snapshot));
     }
 
     private static async Task<IResult> SubmitAnswerAsync(
         Guid sessionId,
         SubmitReviewAnswerRequest request,
         ReviewSessionService service,
+        TimeProvider timeProvider,
         HttpContext httpContext,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
@@ -157,15 +162,16 @@ public static class ReviewSessionEndpoints
         var logger = loggerFactory.CreateLogger(OperationalLogging.CategoryName);
         try
         {
-            var session = await service.SubmitAnswerAsync(
+            var snapshot = await service.SubmitAnswerSnapshotAsync(
                 sessionId,
                 request.SessionItemId,
                 request.Answer,
                 request.IsFollowUp,
+                timeProvider.GetUtcNow(),
                 cancellationToken);
-            return session is null
+            return snapshot is null
                 ? TypedResults.NotFound()
-                : TypedResults.Ok(ToResponse(session));
+                : TypedResults.Ok(ToResponse(snapshot));
         }
         catch (AnswerEvaluationUnavailableException)
         {
@@ -241,26 +247,25 @@ public static class ReviewSessionEndpoints
             return TypedResults.BadRequest(new { message = "Choose Again, Hard, Good, or Easy." });
         }
 
-        var result = await service.ConfirmRatingAsync(
+        var confirmation = await service.ConfirmRatingWithDetailsAsync(
             sessionId,
             request.SessionItemId,
             rating,
             timeProvider.GetUtcNow(),
             cancellationToken);
-        if (result == ReviewConfirmationResult.NotFound)
+        if (confirmation.Result == ReviewConfirmationResult.NotFound)
         {
             return TypedResults.NotFound();
         }
 
-        if (result == ReviewConfirmationResult.Conflict)
+        if (confirmation.Result == ReviewConfirmationResult.Conflict)
         {
             return TypedResults.Conflict(new { message = "Submit and review feedback before confirming a rating." });
         }
 
-        var session = await service.GetAsync(sessionId, cancellationToken);
-        return session is null
+        return confirmation.Snapshot is null
             ? TypedResults.NotFound()
-            : TypedResults.Ok(ToResponse(session));
+            : TypedResults.Ok(ToResponse(confirmation.Snapshot));
     }
 
     private static async Task<IResult> GetHistoryAsync(
@@ -274,6 +279,7 @@ public static class ReviewSessionEndpoints
             var evaluation = JsonSerializer.Deserialize<AnswerEvaluationResult>(
                 log.EvaluationJson,
                 JsonOptions)!;
+            var resultingSchedule = TryParseSchedulingState(log.SchedulingStateJson);
             return new ReviewHistoryItemResponse(
                 log.Id,
                 log.RetrievalItemId,
@@ -283,12 +289,32 @@ public static class ReviewSessionEndpoints
                 log.Answer,
                 log.FollowUpAnswer,
                 ToResponse(evaluation),
-                log.ConfirmedRating);
+                log.ConfirmedRating,
+                resultingSchedule?.Due.ToUniversalTime(),
+                resultingSchedule?.State.ToString());
         }).ToArray()));
     }
 
-    private static ReviewSessionResponse ToResponse(ReviewSession session)
+    private static SchedulingState? TryParseSchedulingState(string? schedulingStateJson)
     {
+        if (string.IsNullOrWhiteSpace(schedulingStateJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<SchedulingState>(schedulingStateJson, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static ReviewSessionResponse ToResponse(ReviewSessionSnapshot snapshot)
+    {
+        var session = snapshot.Session;
         var orderedItems = session.Items.OrderBy(item => item.Order).ToArray();
         var current = session.CompletedAt is null &&
                       session.CurrentItemIndex >= 0 &&
@@ -298,6 +324,27 @@ public static class ReviewSessionEndpoints
         var followUpTurns = string.IsNullOrWhiteSpace(current?.FollowUpTurnsJson)
             ? null
             : JsonSerializer.Deserialize<ReviewFollowUpTurn[]>(current.FollowUpTurnsJson, JsonOptions);
+
+        CurrentItemScheduleResponse? scheduleResponse = null;
+        IReadOnlyDictionary<string, RatingPreviewResponse>? ratingPreviews = null;
+        if (snapshot.CurrentItemSchedule is { } currentSchedule)
+        {
+            var state = currentSchedule.State;
+            scheduleResponse = new CurrentItemScheduleResponse(
+                state.State.ToString(),
+                state.Due.ToUniversalTime(),
+                state.LastReview?.ToUniversalTime(),
+                state.Stability,
+                state.Difficulty,
+                currentSchedule.Retrievability);
+            ratingPreviews = currentSchedule.RatingPreviews.ToDictionary(
+                entry => entry.Key.ToString(),
+                entry => new RatingPreviewResponse(
+                    entry.Value.NextDueAt,
+                    entry.Value.IntervalDays,
+                    entry.Value.IntervalHours));
+        }
+
         var currentItem = current is null
             ? null
             : new ReviewSessionCurrentItemResponse(
@@ -314,17 +361,30 @@ public static class ReviewSessionEndpoints
                     : ToResponse(JsonSerializer.Deserialize<AnswerEvaluationResult>(
                         current.EvaluationJson,
                         JsonOptions)!),
-                followUpTurns);
+                followUpTurns,
+                scheduleResponse,
+                ratingPreviews);
         var progress = new ReviewSessionProgressResponse(
             current is null ? null : current.Order + 1,
             orderedItems.Count(item => item.CompletedAt is not null),
             orderedItems.Length);
+        var lastConfirmedSchedule = snapshot.LastConfirmedSchedule is { } confirmed
+            ? new ConfirmedScheduleResponse(
+                confirmed.State.State.ToString(),
+                confirmed.State.Due.ToUniversalTime(),
+                confirmed.State.Stability,
+                confirmed.State.Difficulty,
+                confirmed.Rating.ToString(),
+                confirmed.ReviewedAt)
+            : null;
         return new ReviewSessionResponse(
             session.Id,
             session.StartedAt,
             session.CompletedAt,
             currentItem,
-            progress);
+            progress,
+            lastConfirmedSchedule,
+            snapshot.RemainingDueCount);
     }
 
     private static AnswerEvaluationResponse ToResponse(AnswerEvaluationResult evaluation)

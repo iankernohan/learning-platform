@@ -1,6 +1,8 @@
 using PersonalLearning.Api.Operations;
-using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.AiConsent;
+using PersonalLearning.Application.Identity;
+using PersonalLearning.Application.RetrievalItems;
+using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Domain.RetrievalItems;
 
 namespace PersonalLearning.Api.RetrievalItems;
@@ -109,6 +111,8 @@ public static class RetrievalItemEndpoints
     private static async Task<IResult> GenerateAsync(
         Guid sourceId,
         RetrievalItemGenerationService service,
+        ISchedulingStateRepository schedulingStateRepository,
+        ICurrentUser currentUser,
         HttpContext httpContext,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
@@ -117,9 +121,18 @@ public static class RetrievalItemEndpoints
         try
         {
             var generated = await service.GenerateAsync(sourceId, cancellationToken);
-            return generated is null
-                ? TypedResults.NotFound()
-                : TypedResults.Ok(generated.Select(ToResponse).ToArray());
+            if (generated is null)
+            {
+                return TypedResults.NotFound();
+            }
+
+            var schedules = await schedulingStateRepository.GetByRetrievalItemIdsAsync(
+                generated.Select(item => item.Id).ToArray(),
+                currentUser.Subject,
+                cancellationToken);
+            return TypedResults.Ok(generated
+                .Select(item => ToResponse(item, schedules.GetValueOrDefault(item.Id)))
+                .ToArray());
         }
         catch (NoApprovedRetrievalConceptsException)
         {
@@ -198,24 +211,46 @@ public static class RetrievalItemEndpoints
     private static async Task<IResult> GetBySourceAsync(
         Guid sourceId,
         RetrievalItemGenerationService service,
+        ISchedulingStateRepository schedulingStateRepository,
+        ICurrentUser currentUser,
         CancellationToken cancellationToken)
     {
         var items = await service.GetBySourceAsync(sourceId, cancellationToken);
-        return items is null
-            ? TypedResults.NotFound()
-            : TypedResults.Ok(items.Select(ToResponse).ToArray());
+        if (items is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var schedules = await schedulingStateRepository.GetByRetrievalItemIdsAsync(
+            items.Select(item => item.Id).ToArray(),
+            currentUser.Subject,
+            cancellationToken);
+        return TypedResults.Ok(items
+            .Select(item => ToResponse(item, schedules.GetValueOrDefault(item.Id)))
+            .ToArray());
     }
 
     private static async Task<IResult> GetByIdAsync(
         Guid itemId,
         RetrievalItemGenerationService service,
+        ISchedulingStateRepository schedulingStateRepository,
+        ICurrentUser currentUser,
         CancellationToken cancellationToken)
     {
         var item = await service.GetByIdAsync(itemId, cancellationToken);
-        return item is null ? TypedResults.NotFound() : TypedResults.Ok(ToResponse(item));
+        if (item is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var schedules = await schedulingStateRepository.GetByRetrievalItemIdsAsync(
+            [item.Id],
+            currentUser.Subject,
+            cancellationToken);
+        return TypedResults.Ok(ToResponse(item, schedules.GetValueOrDefault(item.Id)));
     }
 
-    private static RetrievalItemResponse ToResponse(RetrievalItem item) =>
+    private static RetrievalItemResponse ToResponse(RetrievalItem item, SchedulingState? schedule = null) =>
         new(
             item.Id,
             item.SourceId,
@@ -232,5 +267,13 @@ public static class RetrievalItemEndpoints
                 : null,
             item.IsActive,
             item.CreatedAt,
-            item.UpdatedAt);
+            item.UpdatedAt,
+            schedule is null
+                ? null
+                : new RetrievalItemScheduleResponse(
+                    schedule.State.ToString(),
+                    schedule.Due,
+                    schedule.LastReview,
+                    schedule.Stability,
+                    schedule.Difficulty));
 }
