@@ -57,6 +57,12 @@ public sealed class DashboardApiTests
         Assert.All(root.GetProperty("weeklyAccuracy").EnumerateArray(), week =>
             Assert.Equal(JsonValueKind.Null, week.GetProperty("accuracy").ValueKind));
         Assert.Equal(0, root.GetProperty("missedConcepts").GetArrayLength());
+        var upcoming = root.GetProperty("upcomingSchedule");
+        Assert.Equal(JsonValueKind.Null, upcoming.GetProperty("nextDueAt").ValueKind);
+        Assert.Equal(0, upcoming.GetProperty("dueWithin24HoursCount").GetInt32());
+        Assert.Equal(0, upcoming.GetProperty("dueWithin7DaysCount").GetInt32());
+        Assert.Equal(0, upcoming.GetProperty("dueWithin30DaysCount").GetInt32());
+        Assert.Equal(7, upcoming.GetProperty("dailyForecast").GetArrayLength());
     }
 
     [PostgresFact]
@@ -176,6 +182,13 @@ public sealed class DashboardApiTests
         Assert.Equal(4, counts.GetProperty("activeRetrievalItems").GetInt32());
         Assert.Equal(2, counts.GetProperty("due").GetProperty("due").GetInt32());
         Assert.Equal(1, counts.GetProperty("due").GetProperty("overdue").GetInt32());
+
+        var upcoming = body.RootElement.GetProperty("upcomingSchedule");
+        Assert.Equal(now.AddHours(24), upcoming.GetProperty("nextDueAt").GetDateTimeOffset());
+        Assert.Equal(1, upcoming.GetProperty("dueWithin24HoursCount").GetInt32());
+        Assert.Equal(2, upcoming.GetProperty("dueWithin7DaysCount").GetInt32());
+        Assert.Equal(2, upcoming.GetProperty("dueWithin30DaysCount").GetInt32());
+        Assert.Equal(7, upcoming.GetProperty("dailyForecast").GetArrayLength());
     }
 
     [PostgresFact]

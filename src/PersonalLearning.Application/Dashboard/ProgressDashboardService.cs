@@ -10,6 +10,8 @@ public sealed class ProgressDashboardService(
     public const int AccuracyWeekCount = 4;
     public const int MissedConceptWindowDays = 30;
     public const int MaximumMissedConcepts = 5;
+    public const int UpcomingForecastDayCount = 7;
+    public const int UpcomingWindowDays = 30;
 
     public async Task<ProgressDashboard> GetAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -31,11 +33,60 @@ public sealed class ProgressDashboardService(
             utcNow,
             MaximumMissedConcepts,
             cancellationToken);
+        var upcomingData = await repository.GetUpcomingScheduleDataAsync(
+            userId,
+            utcNow,
+            utcNow.AddDays(UpcomingWindowDays),
+            cancellationToken);
 
         return new ProgressDashboard(
             counts,
             BuildWeeklyAccuracy(samples, firstWeekStart, utcNow),
-            RankMissedConcepts(missed));
+            RankMissedConcepts(missed),
+            BuildUpcomingSchedule(upcomingData, utcNow));
+    }
+
+    public static UpcomingSchedule BuildUpcomingSchedule(
+        UpcomingScheduleData data,
+        DateTimeOffset now)
+    {
+        var utcNow = now.ToUniversalTime();
+        var within24HoursEnd = utcNow.AddHours(24);
+        var within7DaysEnd = utcNow.AddDays(7);
+        var within30DaysEnd = utcNow.AddDays(UpcomingWindowDays);
+
+        var futureDues = data.FutureDueWithin30Days
+            .Select(due => due.ToUniversalTime())
+            .Where(due => due > utcNow)
+            .ToArray();
+
+        var dueWithin24HoursCount = futureDues.Count(due => due <= within24HoursEnd);
+        var dueWithin7DaysCount = futureDues.Count(due => due <= within7DaysEnd);
+        var dueWithin30DaysCount = futureDues.Count(due => due <= within30DaysEnd);
+
+        var todayUtc = DateOnly.FromDateTime(utcNow.UtcDateTime);
+        var dailyCounts = futureDues
+            .GroupBy(due => DateOnly.FromDateTime(due.UtcDateTime))
+            .ToDictionary(group => group.Key, group => group.Count());
+
+        var dailyForecast = Enumerable.Range(0, UpcomingForecastDayCount)
+            .Select(offset =>
+            {
+                var date = todayUtc.AddDays(offset);
+                return new UpcomingDayForecast(date, dailyCounts.GetValueOrDefault(date, 0));
+            })
+            .ToArray();
+
+        var nextDueAt = data.NextDueAt is { } earliest && earliest.ToUniversalTime() > utcNow
+            ? earliest.ToUniversalTime()
+            : (futureDues.Length > 0 ? futureDues.Min() : (DateTimeOffset?)null);
+
+        return new UpcomingSchedule(
+            nextDueAt,
+            dueWithin24HoursCount,
+            dueWithin7DaysCount,
+            dueWithin30DaysCount,
+            dailyForecast);
     }
 
     public static IReadOnlyList<WeeklyAccuracy> BuildWeeklyAccuracy(

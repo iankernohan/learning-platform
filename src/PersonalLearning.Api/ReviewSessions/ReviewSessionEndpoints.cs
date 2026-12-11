@@ -73,7 +73,8 @@ public static class ReviewSessionEndpoints
                     topic.LowestRetrievability))
                 .ToArray(),
             summary.UpcomingNewCount,
-            summary.CappedNewCount));
+            summary.CappedNewCount,
+            summary.NextDueAt));
     }
 
     private static async Task<IResult> StartOrResumeDailyAsync(

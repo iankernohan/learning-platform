@@ -134,6 +134,11 @@ public sealed class ReviewSessionService(
             .ThenBy(topic => topic.ConceptId)
             .ToArray();
 
+        DateTimeOffset? nextDueAt = context.Candidates
+            .Where(candidate => candidate.IsActive && candidate.SchedulingState.Due > utcNow)
+            .Select(candidate => (DateTimeOffset?)candidate.SchedulingState.Due.ToUniversalTime())
+            .Min();
+
         var summary = new DueReviewsSummary(
             totalDueCount,
             overdueCount,
@@ -142,7 +147,8 @@ public sealed class ReviewSessionService(
             remainingBacklog,
             topics,
             upcomingNewCount,
-            cappedNewCount);
+            cappedNewCount,
+            nextDueAt);
 
         return (summary, latestDueAt);
     }

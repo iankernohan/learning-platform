@@ -105,5 +105,32 @@ public sealed class ProgressDashboardRepository(LearningDbContext dbContext) : I
         return rows.Select(row => new MissedConcept(row.Id, row.Name, row.Count)).ToArray();
     }
 
+    public async Task<UpcomingScheduleData> GetUpcomingScheduleDataAsync(
+        string userId,
+        DateTimeOffset now,
+        DateTimeOffset until,
+        CancellationToken cancellationToken)
+    {
+        var futureSchedule = dbContext.RetrievalItems
+            .AsNoTracking()
+            .Where(item => item.UserId == userId && item.IsActive)
+            .Join(
+                dbContext.RetrievalItemSchedulingStates.AsNoTracking(),
+                item => item.Id,
+                state => state.RetrievalItemId,
+                (_, state) => state.Due)
+            .Where(due => due > now);
+
+        var nextDueAt = await futureSchedule
+            .Select(due => (DateTimeOffset?)due)
+            .MinAsync(cancellationToken);
+
+        var withinWindow = await futureSchedule
+            .Where(due => due <= until)
+            .ToArrayAsync(cancellationToken);
+
+        return new UpcomingScheduleData(nextDueAt?.ToUniversalTime(), withinWindow);
+    }
+
     private sealed record EvaluationRow(DateTimeOffset ReviewedAt, string? Correctness);
 }

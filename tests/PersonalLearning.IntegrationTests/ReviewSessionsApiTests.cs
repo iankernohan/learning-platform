@@ -1146,6 +1146,7 @@ public sealed class ReviewSessionsApiTests
         Assert.Equal(0, dueDoc.RootElement.GetProperty("overdueCount").GetInt32());
         Assert.Equal(0, dueDoc.RootElement.GetProperty("newCount").GetInt32());
         Assert.Equal(1, dueDoc.RootElement.GetProperty("upcomingNewCount").GetInt32());
+        Assert.NotEqual(JsonValueKind.Null, dueDoc.RootElement.GetProperty("nextDueAt").ValueKind);
         Assert.Empty(dueDoc.RootElement.GetProperty("topics").EnumerateArray());
 
         using var normalStart = await owner.PostAsync("/api/v1/review-sessions/daily", null);

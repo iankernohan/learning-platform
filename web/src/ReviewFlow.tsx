@@ -60,11 +60,13 @@ export function ReviewFlow({
   token,
   autoStart = false,
   conceptId = null,
+  includeEarlyNew = false,
   onSessionComplete,
 }: {
   token: string
   autoStart?: boolean
   conceptId?: string | null
+  includeEarlyNew?: boolean
   onSessionComplete?: () => void
 }) {
   const [initialToken] = useState(token)
@@ -125,9 +127,9 @@ export function ReviewFlow({
     setError('')
     setLastConfirmedNotice('')
     try {
-      let next = await startOrResumeReview(token, conceptId)
+      let next = await startOrResumeReview(token, conceptId, includeEarlyNew)
       if (!next && fallbackToAllDue && conceptId) {
-        next = await startOrResumeReview(token, null)
+        next = await startOrResumeReview(token, null, includeEarlyNew)
       }
       applySession(next)
     } catch (reason) {
@@ -135,12 +137,12 @@ export function ReviewFlow({
     } finally {
       setLoading(false)
     }
-  }, [applySession, conceptId, token])
+  }, [applySession, conceptId, includeEarlyNew, token])
 
   useEffect(() => {
     if (!autoStart) return
     let active = true
-    startOrResumeReview(initialToken, conceptId)
+    startOrResumeReview(initialToken, conceptId, includeEarlyNew)
       .then((next) => {
         if (active) applySession(next)
       })
@@ -151,7 +153,7 @@ export function ReviewFlow({
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [autoStart, applySession, conceptId, initialToken])
+  }, [autoStart, applySession, conceptId, includeEarlyNew, initialToken])
 
   useEffect(() => {
     if (!readyToConfirm || busy) return

@@ -8,7 +8,8 @@ public sealed record DueReviewsSummary(
     int RemainingBacklogCount,
     IReadOnlyList<DueTopicSummary> Topics,
     int UpcomingNewCount = 0,
-    int CappedNewCount = 0);
+    int CappedNewCount = 0,
+    DateTimeOffset? NextDueAt = null);
 
 public sealed record DueTopicSummary(
     Guid ConceptId,

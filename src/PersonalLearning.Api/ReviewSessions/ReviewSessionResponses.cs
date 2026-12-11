@@ -86,7 +86,8 @@ public sealed record DueReviewsResponse(
     int RemainingBacklogCount,
     IReadOnlyList<DueTopicResponse> Topics,
     int UpcomingNewCount = 0,
-    int CappedNewCount = 0);
+    int CappedNewCount = 0,
+    DateTimeOffset? NextDueAt = null);
 
 public sealed record DueTopicResponse(
     Guid ConceptId,

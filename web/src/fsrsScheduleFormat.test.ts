@@ -4,6 +4,7 @@ import {
   formatIntervalShort,
   formatIntervalWords,
   formatNextRecallStatus,
+  formatRelativeRecallTime,
 } from './fsrsScheduleFormat'
 
 describe('fsrsScheduleFormat', () => {
@@ -47,5 +48,13 @@ describe('fsrsScheduleFormat', () => {
     expect(formatNextRecallStatus('2027-01-05T12:00:00Z', { now, timeZone: 'UTC', locale: 'en-US' })).toBe(
       'Next recall: Jan 5, 2027',
     )
+  })
+
+  it('formats relative recall times across minutes, hours, and days', () => {
+    const now = new Date('2026-12-11T12:00:00Z')
+    expect(formatRelativeRecallTime('2026-12-11T12:30:00Z', { now })).toBe('in 30 minutes')
+    expect(formatRelativeRecallTime('2026-12-11T18:00:00Z', { now })).toBe('in 6 hours')
+    expect(formatRelativeRecallTime('2026-12-12T12:00:00Z', { now })).toBe('in 1 day')
+    expect(formatRelativeRecallTime('2026-12-15T12:00:00Z', { now })).toBe('in 4 days')
   })
 })
