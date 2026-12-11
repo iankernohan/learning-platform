@@ -562,6 +562,9 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
                     b.Property<int>("DueCount")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset>("LatestDueAtNotified")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("OverdueCount")
                         .HasColumnType("integer");
 
@@ -574,8 +577,9 @@ namespace PersonalLearning.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "DispatchDate", "Channel")
-                        .IsUnique();
+                    b.HasIndex("UserId", "DispatchDate", "Channel", "LatestDueAtNotified")
+                        .IsUnique()
+                        .HasDatabaseName("IX_review_reminder_dispatches_watermark");
 
                     b.ToTable("review_reminder_dispatches", (string)null);
                 });

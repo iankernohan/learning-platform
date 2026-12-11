@@ -2,7 +2,7 @@ name: Dispatch Review Reminders
 
 on:
   schedule:
-    - cron: '17 */2 * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions: {}
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   dispatch:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Dispatch due review reminders
         env:
@@ -60,11 +60,11 @@ jobs:
           trap 'rm -f "$response_file"' EXIT
 
           # Warm up the API container (handles Render free-tier cold starts safely).
-          ready_max_attempts=4
+          ready_max_attempts=8
           ready_ok=0
           last_ready_code="000"
           for attempt in $(seq 1 "$ready_max_attempts"); do
-            last_ready_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 45 "$ready_url" || true)
+            last_ready_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 "$ready_url" || true)
             last_ready_code="${last_ready_code:-000}"
             echo "Readiness check attempt ${attempt}/${ready_max_attempts}: HTTP ${last_ready_code}"
             if [ "$last_ready_code" = "200" ]; then

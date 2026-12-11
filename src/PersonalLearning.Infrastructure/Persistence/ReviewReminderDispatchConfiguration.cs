@@ -21,7 +21,15 @@ public sealed class ReviewReminderDispatchConfiguration : IEntityTypeConfigurati
         builder.Property(dispatch => dispatch.OverdueCount).IsRequired();
         builder.Property(dispatch => dispatch.TopicCount).IsRequired();
         builder.Property(dispatch => dispatch.DispatchedAt).IsRequired();
-        builder.HasIndex(dispatch => new { dispatch.UserId, dispatch.DispatchDate, dispatch.Channel })
-            .IsUnique();
+        builder.Property(dispatch => dispatch.LatestDueAtNotified).IsRequired();
+        builder.HasIndex(dispatch => new
+        {
+            dispatch.UserId,
+            dispatch.DispatchDate,
+            dispatch.Channel,
+            dispatch.LatestDueAtNotified
+        })
+            .IsUnique()
+            .HasDatabaseName("IX_review_reminder_dispatches_watermark");
     }
 }

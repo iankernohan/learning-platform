@@ -10,17 +10,17 @@ public static class ReviewReminderEmailFormatter
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var dueWord = message.TotalDueCount == 1 ? "review" : "reviews";
+        var itemWord = message.TotalDueCount == 1 ? "item" : "items";
         var subject = message.OverdueCount > 0
-            ? $"Personal Learning: {message.TotalDueCount} {dueWord} due ({message.OverdueCount} overdue)"
-            : $"Personal Learning: {message.TotalDueCount} {dueWord} due";
+            ? $"Personal Learning: {message.TotalDueCount} {itemWord} ready for recall ({message.OverdueCount} overdue)"
+            : $"Personal Learning: {message.TotalDueCount} {itemWord} ready for recall";
 
         var body = new StringBuilder();
         body.Append("You have ")
             .Append(message.TotalDueCount)
             .Append(' ')
-            .Append(dueWord)
-            .Append(" due");
+            .Append(itemWord)
+            .Append(" ready for recall");
 
         if (message.OverdueCount > 0)
         {
@@ -34,7 +34,7 @@ public static class ReviewReminderEmailFormatter
         if (message.TopTopics.Count > 0)
         {
             body.AppendLine();
-            body.AppendLine("Top due topics:");
+            body.AppendLine("Topics ready for recall:");
             foreach (var topic in message.TopTopics)
             {
                 var safeName = SanitizeSingleLine(topic.ConceptName);
@@ -60,9 +60,9 @@ public static class ReviewReminderEmailFormatter
         }
 
         body.AppendLine();
-        body.Append("Start your review: ").AppendLine(message.ReviewUrl.ToString());
+        body.Append("Start your recall session: ").AppendLine(message.ReviewUrl.ToString());
         body.AppendLine();
-        body.AppendLine("You are receiving this digest because daily email reminders are enabled in your review settings.");
+        body.AppendLine("You are receiving this recall reminder because email recall reminders are enabled in your review settings.");
 
         return new FormattedReviewReminderEmail(subject, body.ToString());
     }

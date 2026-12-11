@@ -20,7 +20,8 @@ public sealed class ReviewReminderDispatch
         int overdueCount,
         int topicCount,
         DateTimeOffset dispatchedAt,
-        string channel = EmailChannel)
+        string channel = EmailChannel,
+        DateTimeOffset? latestDueAtNotified = null)
     {
         if (id == Guid.Empty)
         {
@@ -42,8 +43,9 @@ public sealed class ReviewReminderDispatch
         DueCount = dueCount;
         OverdueCount = overdueCount;
         TopicCount = topicCount;
-        DispatchedAt = dispatchedAt;
+        DispatchedAt = dispatchedAt.ToUniversalTime();
         Channel = normalizedChannel;
+        LatestDueAtNotified = (latestDueAtNotified ?? dispatchedAt).ToUniversalTime();
     }
 
     public Guid Id { get; private set; }
@@ -61,4 +63,6 @@ public sealed class ReviewReminderDispatch
     public int TopicCount { get; private set; }
 
     public DateTimeOffset DispatchedAt { get; private set; }
+
+    public DateTimeOffset LatestDueAtNotified { get; private set; }
 }
