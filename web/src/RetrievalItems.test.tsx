@@ -244,4 +244,40 @@ describe('source-linked retrieval items', () => {
       headers: { Authorization: expect.any(String) },
     })
   })
+
+  it('displays each retrieval item FSRS state and next recall date or Due now status', async () => {
+    const futureItem: RetrievalItem = {
+      ...item,
+      id: 'item-future',
+      prompt: 'Future scheduled prompt?',
+      schedule: {
+        state: 'New',
+        due: '2099-12-15T12:00:00Z',
+        lastReview: null,
+        stability: null,
+        difficulty: null,
+      },
+    }
+    const dueItem: RetrievalItem = {
+      ...item,
+      id: 'item-due',
+      prompt: 'Due review prompt?',
+      schedule: {
+        state: 'Review',
+        due: '2020-01-01T12:00:00Z',
+        lastReview: '2019-12-20T12:00:00Z',
+        stability: 10,
+        difficulty: 5,
+      },
+    }
+    fetchMock.mockResolvedValueOnce(response([futureItem, dueItem]))
+    render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
+
+    expect(await screen.findByText('New')).toBeTruthy()
+    expect(screen.getByText('Review')).toBeTruthy()
+    expect(screen.getByText(/Next recall:.*2099/)).toBeTruthy()
+    expect(screen.getByText('Due now')).toBeTruthy()
+  })
 })

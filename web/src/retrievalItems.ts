@@ -10,6 +10,14 @@ export interface RetrievalItemRelationship {
   evidence: string
 }
 
+export interface RetrievalItemSchedule {
+  state: string
+  due: string
+  lastReview: string | null
+  stability: number | null
+  difficulty: number | null
+}
+
 export interface RetrievalItem {
   id: string
   sourceId: string
@@ -22,6 +30,7 @@ export interface RetrievalItem {
   isActive: boolean
   createdAt: string
   updatedAt: string
+  schedule?: RetrievalItemSchedule | null
 }
 
 export interface RetrievalItemUpdate {

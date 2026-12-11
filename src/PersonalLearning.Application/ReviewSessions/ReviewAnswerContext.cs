@@ -1,3 +1,5 @@
+using PersonalLearning.Application.Scheduling;
+
 namespace PersonalLearning.Application.ReviewSessions;
 
 public sealed record ReviewAnswerContext(
@@ -23,3 +25,7 @@ public enum ReviewConfirmationResult
     NotFound,
     Conflict
 }
+
+public sealed record ReviewConfirmationOutcome(
+    ReviewConfirmationResult Result,
+    SchedulingState? ResultingState = null);

@@ -349,7 +349,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
 
     const trimmedEmail = values.reminderEmail.trim()
     if (values.emailRemindersEnabled && !trimmedEmail) {
-      setSaveError('Enter a reminder email address when daily email reminders are enabled.')
+      setSaveError('Enter a reminder email address when email recall reminders are enabled.')
       return
     }
 
@@ -403,7 +403,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
                 Review session
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                Configure daily workload limits and FSRS target retention.
+                Configure workload limits, new-item caps, and FSRS target retention.
               </Typography>
             </Box>
 
@@ -488,15 +488,15 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
                 Reminders
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                Opt in to privacy-safe daily email digests and Web Push notifications when reviews are due.
+                Opt in to privacy-safe email and Web Push reminders sent only when FSRS schedules items for recall.
               </Typography>
             </Box>
 
             <Stack spacing={2}>
               <Box>
-                <Typography component="h3" variant="h6">Daily email reminders</Typography>
+                <Typography component="h3" variant="h6">Email recall reminders</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                  Receive a daily email digest when reviews are due. Emails include only due counts, topic titles, and a link into review—never your notes or answers.
+                  Receive an email only when FSRS schedules items for recall, starting after your preferred local hour. Emails include only due counts, topic titles, and a link into review—never your notes or answers.
                 </Typography>
               </Box>
               <FormControlLabel
@@ -508,7 +508,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
                     onChange={(event) => edit('emailRemindersEnabled', event.target.checked)}
                   />
                 }
-                label="Enable daily email digest"
+                label="Enable email recall reminders"
               />
               <TextField
                 label="Reminder email address"
@@ -555,7 +555,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
               <Box>
                 <Typography component="h3" variant="h6">Push notifications</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                  Receive Web Push reminders on your registered devices when reviews are due. Notifications include only due counts and a link into review—never your notes or answers.
+                  Receive Web Push reminders on your registered devices only when FSRS schedules items for recall, starting after your preferred local hour. Notifications include only due counts and a link into review—never your notes or answers.
                 </Typography>
               </Box>
               <FormControlLabel

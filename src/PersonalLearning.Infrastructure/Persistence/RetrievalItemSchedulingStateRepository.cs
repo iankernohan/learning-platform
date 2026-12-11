@@ -37,4 +37,27 @@ public sealed class RetrievalItemSchedulingStateRepository(LearningDbContext dbC
         await transaction.CommitAsync(cancellationToken);
         return current.ToSchedulingState();
     }
+
+    public async Task<IReadOnlyDictionary<Guid, SchedulingState>> GetByRetrievalItemIdsAsync(
+        IReadOnlyCollection<Guid> retrievalItemIds,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        if (retrievalItemIds.Count == 0)
+        {
+            return new Dictionary<Guid, SchedulingState>();
+        }
+
+        var distinctIds = retrievalItemIds.Distinct().ToArray();
+        var rows = await (
+            from state in dbContext.RetrievalItemSchedulingStates.AsNoTracking()
+            join item in dbContext.RetrievalItems.AsNoTracking()
+                on state.RetrievalItemId equals item.Id
+            where item.UserId == userId && distinctIds.Contains(state.RetrievalItemId)
+            select state)
+            .ToArrayAsync(cancellationToken);
+
+        return rows.ToDictionary(row => row.RetrievalItemId, row => row.ToSchedulingState());
+    }
 }

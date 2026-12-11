@@ -563,6 +563,133 @@ public sealed class ReviewSessionServiceTests
         Assert.Null(missing);
     }
 
+    [Fact]
+    public async Task SnapshotIncludesRatingPreviewsMatchingFsrsEngineAndUsersDesiredRetention()
+    {
+        var repository = new FakeReviewSessionRepository();
+        var itemId = repository.Item.RetrievalItemId;
+        var currentState = new SchedulingState(
+            itemId,
+            SchedulingCardState.Review,
+            null,
+            12.5,
+            4.25,
+            Now.AddHours(-2),
+            Now.AddDays(-10));
+        repository.SelectionContext = new ReviewSelectionContext(
+            [
+                new ReviewSelectionCandidate(
+                    itemId,
+                    "Question",
+                    RetrievalExerciseType.Recall,
+                    true,
+                    Now.AddDays(-20),
+                    currentState)
+            ],
+            new HashSet<Guid>());
+        var engine = new PersonalLearning.Infrastructure.Scheduling.FsrsSchedulingEngine();
+        var preferencesRepository = new FakeReviewPreferencesRepository(
+            new ReviewPreferencesRecord("owner", desiredRetention: 0.8));
+        var service = new ReviewSessionService(
+            new FakeCurrentUser("owner"),
+            repository,
+            new ReviewPreferencesService(new FakeCurrentUser("owner"), preferencesRepository),
+            new ReviewSelectionPolicy(engine),
+            new FakeConsentGate(isGranted: true),
+            new FakeEvaluator(),
+            new PedagogicalAnswerEvaluationValidator(),
+            engine);
+
+        var snapshot = await service.StartOrResumeDailySnapshotAsync(Now, CancellationToken.None);
+
+        Assert.NotNull(snapshot);
+        Assert.NotNull(snapshot.CurrentItemSchedule);
+        Assert.Equal(1, snapshot.RemainingDueCount);
+        Assert.Equal(currentState, snapshot.CurrentItemSchedule.State);
+        Assert.Equal(engine.GetRetrievability(currentState, Now), snapshot.CurrentItemSchedule.Retrievability);
+
+        var expectedPreviews = engine.PreviewRatings(currentState, Now, desiredRetention: 0.8);
+        foreach (var rating in Enum.GetValues<SchedulingRating>())
+        {
+            var preview = snapshot.CurrentItemSchedule.RatingPreviews[rating];
+            Assert.Equal(expectedPreviews[rating].Due, preview.NextDueAt);
+            Assert.Equal((expectedPreviews[rating].Due - Now).TotalDays, preview.IntervalDays, 6);
+            Assert.Equal((expectedPreviews[rating].Due - Now).TotalHours, preview.IntervalHours, 6);
+        }
+
+        await service.SubmitAnswerSnapshotAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            "My answer",
+            isFollowUp: false,
+            Now,
+            CancellationToken.None);
+
+        var confirmation = await service.ConfirmRatingWithDetailsAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            SchedulingRating.Easy,
+            Now,
+            CancellationToken.None);
+
+        Assert.Equal(ReviewConfirmationResult.Confirmed, confirmation.Result);
+        Assert.NotNull(confirmation.Snapshot);
+        Assert.NotNull(confirmation.Snapshot.LastConfirmedSchedule);
+        Assert.Equal(SchedulingRating.Easy, confirmation.Snapshot.LastConfirmedSchedule.Rating);
+        Assert.Equal(
+            expectedPreviews[SchedulingRating.Easy].Due,
+            confirmation.Snapshot.LastConfirmedSchedule.State.Due);
+        Assert.Equal(0, confirmation.Snapshot.RemainingDueCount);
+
+        var retry = await service.ConfirmRatingWithDetailsAsync(
+            repository.Session.Id,
+            repository.Item.Id,
+            SchedulingRating.Easy,
+            Now,
+            CancellationToken.None);
+        Assert.Equal(ReviewConfirmationResult.AlreadyConfirmed, retry.Result);
+        Assert.Equal(
+            expectedPreviews[SchedulingRating.Easy].Due,
+            retry.Snapshot?.LastConfirmedSchedule?.State.Due);
+    }
+
+    [Fact]
+    public async Task SnapshotLeavesRetrievabilityNullForNewItemAndPreviewsTwentyFourHourSchedule()
+    {
+        var repository = new FakeReviewSessionRepository();
+        var itemId = repository.Item.RetrievalItemId;
+        var engine = new PersonalLearning.Infrastructure.Scheduling.FsrsSchedulingEngine();
+        var initialState = engine.Initialize(itemId, Now.AddHours(-30));
+        repository.SelectionContext = new ReviewSelectionContext(
+            [
+                new ReviewSelectionCandidate(
+                    itemId,
+                    "Question",
+                    RetrievalExerciseType.Recall,
+                    true,
+                    Now.AddHours(-30),
+                    initialState)
+            ],
+            new HashSet<Guid>());
+        var service = new ReviewSessionService(
+            new FakeCurrentUser("owner"),
+            repository,
+            new ReviewPreferencesService(new FakeCurrentUser("owner"), new FakeReviewPreferencesRepository()),
+            new ReviewSelectionPolicy(engine),
+            new FakeConsentGate(isGranted: true),
+            new FakeEvaluator(),
+            new PedagogicalAnswerEvaluationValidator(),
+            engine);
+
+        var snapshot = await service.GetSessionSnapshotAsync(repository.Session.Id, Now, CancellationToken.None);
+
+        Assert.NotNull(snapshot?.CurrentItemSchedule);
+        Assert.Null(snapshot.CurrentItemSchedule.Retrievability);
+        Assert.Equal(SchedulingCardState.New, snapshot.CurrentItemSchedule.State.State);
+        Assert.Equal(TimeSpan.FromDays(2), snapshot.CurrentItemSchedule.RatingPreviews[SchedulingRating.Good].NextDueAt - Now);
+        Assert.Equal(TimeSpan.FromDays(8), snapshot.CurrentItemSchedule.RatingPreviews[SchedulingRating.Easy].NextDueAt - Now);
+    }
+
     private static ReviewSessionService Service(
         FakeReviewSessionRepository repository,
         FakeEvaluator evaluator,
@@ -724,6 +851,8 @@ public sealed class ReviewSessionServiceTests
 
         public DateTimeOffset? ReviewedAt { get; private set; }
 
+        public SchedulingState? ConfirmedState { get; private set; }
+
         public FakeReviewSessionRepository()
         {
             Item = new ReviewSessionItem(
@@ -839,7 +968,24 @@ public sealed class ReviewSessionServiceTests
             return Task.FromResult(true);
         }
 
-        public Task<ReviewConfirmationResult> ConfirmCurrentItemAsync(
+        public async Task<ReviewConfirmationResult> ConfirmCurrentItemAsync(
+            Guid sessionId,
+            string userId,
+            Guid sessionItemId,
+            SchedulingRating rating,
+            DateTimeOffset reviewedAt,
+            Func<SchedulingState, SchedulingState> review,
+            CancellationToken cancellationToken) =>
+            (await ConfirmCurrentItemDetailedAsync(
+                sessionId,
+                userId,
+                sessionItemId,
+                rating,
+                reviewedAt,
+                review,
+                cancellationToken)).Result;
+
+        public Task<ReviewConfirmationOutcome> ConfirmCurrentItemDetailedAsync(
             Guid sessionId,
             string userId,
             Guid sessionItemId,
@@ -850,33 +996,43 @@ public sealed class ReviewSessionServiceTests
         {
             if (sessionId != Session.Id || userId != "owner")
             {
-                return Task.FromResult(ReviewConfirmationResult.NotFound);
+                return Task.FromResult(new ReviewConfirmationOutcome(ReviewConfirmationResult.NotFound));
             }
 
             if (Item.CompletedAt is not null)
             {
                 return Task.FromResult(ConfirmedRating == rating
-                    ? ReviewConfirmationResult.AlreadyConfirmed
-                    : ReviewConfirmationResult.Conflict);
+                    ? new ReviewConfirmationOutcome(ReviewConfirmationResult.AlreadyConfirmed, ConfirmedState)
+                    : new ReviewConfirmationOutcome(ReviewConfirmationResult.Conflict));
             }
 
             if (sessionItemId != Item.Id)
             {
-                return Task.FromResult(ReviewConfirmationResult.Conflict);
+                return Task.FromResult(new ReviewConfirmationOutcome(ReviewConfirmationResult.Conflict));
             }
 
             ConfirmedRating = rating;
             ReviewedAt = reviewedAt;
-            review(new SchedulingState(
-                Item.RetrievalItemId,
-                SchedulingCardState.New,
-                null,
-                null,
-                null,
-                Now,
-                null));
+            var currentState = SelectionContext.Candidates
+                .FirstOrDefault(candidate => candidate.Id == Item.RetrievalItemId)?.SchedulingState
+                ?? new SchedulingState(
+                    Item.RetrievalItemId,
+                    SchedulingCardState.New,
+                    null,
+                    null,
+                    null,
+                    Now,
+                    null);
+            ConfirmedState = review(currentState);
+            SelectionContext = new ReviewSelectionContext(
+                SelectionContext.Candidates
+                    .Select(candidate => candidate.Id == Item.RetrievalItemId
+                        ? candidate with { SchedulingState = ConfirmedState }
+                        : candidate)
+                    .ToArray(),
+                SelectionContext.NewItemsPresentedToday);
             Session.CompleteCurrentItem(Item, reviewedAt);
-            return Task.FromResult(ReviewConfirmationResult.Confirmed);
+            return Task.FromResult(new ReviewConfirmationOutcome(ReviewConfirmationResult.Confirmed, ConfirmedState));
         }
 
         public Task<IReadOnlyList<ReviewLog>> GetHistoryAsync(

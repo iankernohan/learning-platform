@@ -58,6 +58,29 @@ public interface IReviewSessionRepository
         Func<SchedulingState, SchedulingState> review,
         CancellationToken cancellationToken);
 
+    async Task<ReviewConfirmationOutcome> ConfirmCurrentItemDetailedAsync(
+        Guid sessionId,
+        string userId,
+        Guid sessionItemId,
+        SchedulingRating rating,
+        DateTimeOffset reviewedAt,
+        Func<SchedulingState, SchedulingState> review,
+        CancellationToken cancellationToken) =>
+        new(await ConfirmCurrentItemAsync(
+            sessionId,
+            userId,
+            sessionItemId,
+            rating,
+            reviewedAt,
+            review,
+            cancellationToken));
+
+    Task<SchedulingState?> GetSchedulingStateAsync(
+        Guid retrievalItemId,
+        string userId,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<SchedulingState?>(null);
+
     Task<IReadOnlyList<ReviewLog>> GetHistoryAsync(
         string userId,
         int limit,

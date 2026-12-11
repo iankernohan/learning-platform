@@ -379,7 +379,7 @@ describe('authenticated source capture and navigation shell', () => {
     expect(screen.getByText('1 overdue')).toBeTruthy()
     expect(document.title).toBe('(3) Personal Learning & Retention Platform')
     fireEvent.click(screen.getByRole('button', { name: 'Start review' }))
-    expect(await screen.findByText('Daily review')).toBeTruthy()
+    expect(await screen.findByText('Recall review')).toBeTruthy()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/review-sessions/daily', expect.objectContaining({ method: 'POST' })))
   })
 
@@ -433,7 +433,7 @@ describe('authenticated source capture and navigation shell', () => {
     authChange(session('user-1', 'access-1'))
     const chip = await screen.findByRole('button', { name: 'Mitosis (2)' })
     fireEvent.click(chip)
-    expect(await screen.findByText('Daily review')).toBeTruthy()
+    expect(await screen.findByText('Recall review')).toBeTruthy()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/review-sessions/daily',
       expect.objectContaining({
@@ -501,7 +501,7 @@ describe('authenticated source capture and navigation shell', () => {
     window.history.replaceState({}, '', '/?tab=review')
     render(<App />)
     authChange(session('user-1', 'access-1'))
-    expect(await screen.findByText('Daily review')).toBeTruthy()
+    expect(await screen.findByText('Recall review')).toBeTruthy()
   })
 
   it('opens the Sources view directly when ?view=sources or ?tab=sources is present in the URL', async () => {
