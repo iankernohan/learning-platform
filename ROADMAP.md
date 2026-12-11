@@ -7,27 +7,28 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-12-06, `main` (commit `7616355`, CI run
-[47688866875](https://github.com/iankernohan/learning-platform/actions/runs/47688866875)
+As of 2026-12-11, `main` (commit `7711c16`, CI run
+[47697119003](https://github.com/iankernohan/learning-platform/actions/runs/47697119003)
 passed `backend`, `frontend`, and `container`; most recent `Deploy Pages` run
-[47690422908](https://github.com/iankernohan/learning-platform/actions/runs/47690422908)
-succeeded on `7616355`) contains the .NET modular monolith, installable React
-PWA frontend, PostgreSQL migrations, API container build, deployment/operations
-runbooks, design system documentation (`PRODUCT.md`, `DESIGN.md`), scheduled
-reminder dispatch workflow, and CI. Authentication, source capture (including
-auto-process capture and LLM-inferred metadata), selective auto-acceptance with
-a compact topic-grouped review inbox, source-grounded retrieval generation,
-retrieval-item editing/activation, conversational native React/MUI review
-sessions (with A2UI retired, due-topics summary, concept-filtered launch,
-retrievability-aware interleaved selection, natural pedagogical feedback, and
-optional 1–2 turn follow-ups), review preferences, opt-in daily email digest
-and Web Push (VAPID) notification settings with device management, and a
-read-only progress dashboard are available in the browser. The backend
-preserves sources, validates extracted knowledge and generated items, persists
-FSRS state and review history, selects or resumes owner-scoped daily sessions,
-applies per-user workload and desired-retention preferences, manages
-owner-scoped push subscriptions, and supports an idempotent,
-disabled-by-default multi-channel (`email` / `push`) reminder dispatch endpoint.
+[47697309606](https://github.com/iankernohan/learning-platform/actions/runs/47697309606)
+succeeded on `7711c16`) contains the .NET modular monolith, installable
+mobile-first React PWA frontend (with Light/Dark mode, bottom navigation, and
+dedicated `Sources` page from Milestone 14), PostgreSQL migrations, API
+container build, deployment/operations runbooks, design system documentation
+(`PRODUCT.md`, `DESIGN.md`), scheduled reminder dispatch workflow, and CI.
+Authentication, source capture (including auto-process capture and LLM-inferred
+metadata), selective auto-acceptance with a compact topic-grouped review inbox,
+source-grounded retrieval generation, retrieval-item editing/activation,
+conversational native React/MUI review sessions (with A2UI retired, due-topics
+summary, concept-filtered launch, retrievability-aware interleaved selection,
+natural pedagogical feedback, and optional 1–2 turn follow-ups), review
+preferences, opt-in email and Web Push (VAPID) notification settings with device
+management, and a read-only progress dashboard are available in the browser. The
+backend preserves sources, validates extracted knowledge and generated items,
+persists FSRS state and review history, selects or resumes owner-scoped review
+sessions, applies per-user workload and desired-retention preferences, manages
+owner-scoped push subscriptions, and supports an idempotent, disabled-by-default
+multi-channel (`email` / `push`) reminder dispatch endpoint.
 
 PRs #42–#45 added the knowledge and retrieval browser flows and gated OpenAI
 adapters for extraction, generation, and answer evaluation; PR #47 added
@@ -212,11 +213,21 @@ passed; `Deploy Pages` run
 succeeded; GitHub Milestone 13 has `0` open / `5` closed issues and is ready
 for owner closure).
 
-Following the owner's 2026-12-06 UI/UX revamp request (crisper modern sleek
-design, intuitive navigation with no out-of-place elements, mobile-first
-layout, Light/Dark mode toggle in Settings, and moving "Your sources" to its
-own dedicated page), **Milestone 14 — Mobile-First UI/UX Revamp & Dark Mode**
-(`#159`–`#162`) was planned with `#159` (`M14-1`) selected as `factory:ready`.
+All four issues in **Milestone 14 — Mobile-First UI/UX Revamp & Dark Mode**
+(`#159`–`#162`) were implemented and merged across PRs `#164`–`#167`
+(`7711c16`, CI run
+[47697119003](https://github.com/iankernohan/learning-platform/actions/runs/47697119003)
+passed `backend`, `frontend`, and `container`; `Deploy Pages` run
+[47697309606](https://github.com/iankernohan/learning-platform/actions/runs/47697309606)
+succeeded on `7711c16`; GitHub Milestone 14 has `0` open / `4` closed issues
+and is ready for owner closure alongside Milestone 13).
+
+Following the owner's 2026-12-11 live usage audit and **Owner Decision D7**
+(aligning the app and spec away from a "daily review platform" feel and back to
+FSRS-first recall scheduling, due-time notifications via Render-safe multi-daily
+GitHub Actions polling, and visible FSRS intervals/forecasts), **Milestone 15 —
+FSRS-First Recall Scheduling, Notifications & Transparency** (`#168`–`#171`)
+was planned with `#168` (`M15-1`) selected as `factory:ready`.
 
 ## Delivery sequence
 
@@ -238,32 +249,27 @@ capabilities or planned work outside those milestones.
 | 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), controlled activation readiness checklist (#67 / PR #117, `spec/provider-activation-readiness.md`), and owner `2026-11-29` OpenAI sign-offs (`O1`–`O3`, `O4` baseline bounds policy, `O6` residual-risk acceptance; PR #125) completed and verified. Owner waived further live Luna release-gate benchmarking on 2026-11-28 (#66 and #112 closed as `not planned`). Remaining: Render credential provisioning (`O4` secret entry) and explicit Stage 2 activation. | Deliverables verified; GitHub milestone closed; Stage 2 activation pending |
 | 11. Deployment & Operations Hardening | `#118`–`#121` (PRs #123, #124, #126, #127) and PRs #125, #128 merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30. Remaining: apply M12/M13 migrations + RLS and owner-gated Stage 2 OpenAI activation on Render. | Deliverables merged and Stage 1 verified live; GitHub milestone closed; Stage 2 AI activation remains owner-gated |
 | 12. Learning Experience & Workspace Overhaul | All 8 issues `#131`–`#138` merged and CI-verified across PRs #130 and #139–#146 (`80a8110`), with GitHub Pages deployed on `80a8110` (`47602701087`). Remaining operational steps: apply M12 EF Core migrations + Supabase RLS for `review_reminder_dispatches`, and run live end-to-end verification once Stage 2 AI is active. | Implemented and merged; GitHub milestone closed; production DB migration & live smoke test pending |
-| 13. PWA & iOS Web Push Review Reminders | All 5 issues `#148`–`#152` merged and CI-verified across PRs `#154`–`#158` (`7616355`, CI `47688866875`, Deploy Pages `47690422908`). Remaining operational steps: apply M13 EF Core migration + Supabase RLS for `push_subscriptions`, provision VAPID & GitHub Actions secrets, and run the live iPhone smoke-test checklist. | Implemented and merged; ready to close GitHub milestone; operational setup pending |
-| 14. Mobile-First UI/UX Revamp & Dark Mode | Planned per owner 2026-12-06 UI/UX direction: `#159` (M14-1 design system overhaul, Light/Dark theme engine & Settings Appearance toggle, `factory:ready`), `#160` (M14-2 mobile-first app shell, bottom navigation & dedicated Sources page), `#161` (M14-3 Review, Knowledge & Retrieval mobile UX polish), and `#162` (M14-4 Progress Dashboard & Settings layout redesign + final verification). | Planned (`#159` ready) |
+| 13. PWA & iOS Web Push Review Reminders | All 5 issues `#148`–`#152` merged and CI-verified across PRs `#154`–`#158` (`7616355`, CI `47688866875`, Deploy Pages `47690422908`). Remaining operational steps: apply M13 EF Core migration + Supabase RLS for `push_subscriptions`, provision VAPID & GitHub Actions secrets, and run the live iPhone smoke-test checklist. | Implemented and merged; ready to close GitHub milestone |
+| 14. Mobile-First UI/UX Revamp & Dark Mode | All 4 issues `#159`–`#162` merged and CI-verified across PRs `#164`–`#167` (`7711c16`, CI `47697119003`, Deploy Pages `47697309606`). | Implemented and merged; ready to close GitHub milestone |
+| 15. FSRS-First Recall Scheduling, Notifications & Transparency | Planned per Owner Decision D7 (2026-12-11): `#168` (`M15-1` day-scale FSRS `EnableShortTerm = false`, 24h initial recall delay, accurate due/overdue counts, `PreviewRatings`, safe session ending, `factory:ready`), `#169` (`M15-2` FSRS due-time notification dispatch with watermark dedup & Render-safe hourly GitHub Actions polling), `#170` (`M15-3` FSRS interval previews, post-rating confirmation, item/history schedule metadata & recall-focused UI copy), and `#171` (`M15-4` Upcoming recalls forecast on Progress Dashboard, caught-up next-recall banner & capture-to-practice-now UX). | Planned (`#168` ready) |
 
 ## Next work and dependencies
 
-### Engineering backlog — Milestone 14 (Mobile-First UI/UX Revamp & Dark Mode)
+### Engineering backlog — Milestone 15 (FSRS-First Recall Scheduling, Notifications & Transparency)
 
-1. **`#159` — M14-1 (`factory:ready`, P1):** Design system overhaul (`DESIGN.md`, `PRODUCT.md`), Light/Dark MUI theme engine (`localStorage` + dynamic `<meta name="theme-color">`), Settings Appearance toggle, and hardcoded light-color cleanup.
-2. **`#160` — M14-2 (P1, depends on `#159`):** Mobile-first app shell (compact top bar + safe-area fixed bottom nav on mobile, clean desktop header), moving "Your sources" off the main Capture screen onto its own dedicated `Sources` page, relocating `Sign out` to Settings Account, and `AuthForm` polish.
-3. **`#161` — M14-3 (P2, depends on `#159`, `#160`):** Polish `ReviewFlow` (remove nested bordered cards, thumb-friendly mobile FSRS rating grid), `KnowledgeReview` (clean back-to-Sources header, sleek inbox/sections), `RetrievalItems` (structured cards without raw bullets), and consistent `ProviderTransmissionNotice` styling.
-4. **`#162` — M14-4 (P2, depends on `#159`, `#160`):** Redesign `ProgressDashboard` (responsive KPI cards, weekly accuracy progress bars, missed-concepts badges) and `Settings` sections (`Appearance`, `Review session`, `Reminders`, `External AI & Privacy`, `Account`), plus final 375px/desktop Light & Dark verification.
+1. **`#168` — M15-1 (`factory:ready`, P1):** Day-scale FSRS scheduling (`EnableShortTerm = false`), 24h initial recall delay (`Due = CreatedAt + 24h`), `ISchedulingEngine.PreviewRatings`, accurate due/overdue counts (excluding future items and never counting `New` items as overdue), optional `includeEarlyNew` practice, and `POST /api/v1/review-sessions/{sessionId}/end`.
+2. **`#169` — M15-2 (P1, depends on `#168`):** FSRS due-time notification dispatch with per-user/per-channel `LatestDueAtNotified` watermark deduplication (additive EF Core migration), active/quiet-hour enforcement, recall-oriented email/push copy, and Render-safe multi-daily (hourly) GitHub Actions dispatch workflow hardening.
+3. **`#170` — M15-3 (P2, depends on `#168`):** Expose FSRS interval previews (`Again`/`Hard`/`Good`/`Easy`), post-rating next-recall confirmation, per-item FSRS state/due date, and review-history resulting schedule across API & UI; update `ReviewFlow`, `RetrievalItems`, and `ReviewPreferencesSettings` copy and add `"End session"` + accurate session completion status.
+4. **`#171` — M15-4 (P2, depends on `#168`, `#170`):** Add **Upcoming recalls** forecast (`NextDueAt`, 24h/7d/30d counts, 7-day buckets) to `ProgressDashboard`, display `"All caught up · next recall in …"` in `DueReviewStrip`, and update `CaptureCard` to explain the 24h first-recall schedule with optional `"Practice now"`.
 
-### Operational verification and owner-gated activation (parallel / independent)
+### Operational verification and owner-gated maintenance (parallel / independent)
 
-1. **Production Database Migrations & Supabase RLS (Required before using M12/M13 backend on Render):**
-   - Apply additive EF Core migrations (`20261206005517_AddReviewSessionItemFollowUpTurns`, `20261206025913_AddReviewReminders`, and upcoming M13 migrations) to Supabase PostgreSQL after confirming a backup (`spec/deployment-and-operations.md` §4.1).
-   - Enable default-deny RLS and revoke `anon`/`authenticated` privileges on `public.review_reminder_dispatches` (and `public.push_subscriptions` once M13-1 is applied) (`spec/deployment-and-operations.md` §4.2).
-2. **Stage 2 — Controlled OpenAI Activation on Render (`spec/deployment-and-operations.md` `D5`, `spec/provider-activation-readiness.md` `O4`):**
-   - Provision OpenAI environment variables (`<Workflow>__OpenAI__ApiKey`, `Enabled=true`, `DataTransmissionApproved=true`, `ProviderControlsVerified=true`, and the owner-confirmed baseline bounds) in **Render** secret environment variables (not Supabase) for `KnowledgeProcessing`, `RetrievalItemGeneration`, and `ReviewEvaluation`.
-   - Confirm Render startup logs show `Enabled=True, Provider=OpenAI, Model=gpt-6-luna` for each enabled workflow.
-   - *(Optional)* Provision `ReviewReminders__*` / `WebPush__*` secrets on Render and configure an external hourly/daily trigger when ready to enable proactive reminders (`#137`, `#148`–`#152`).
-3. **Live End-to-End MVP Smoke Test (owner-gated):**
-   - Grant AI provider consent in the UI (`ProviderConsentModal` / Settings, avoiding HTTP `428`) and exercise the full path in `spec/product-specification.md` §13 (capture → auto-process + selective auto-accept / review inbox → retrieval generation → conversational review with optional follow-up → FSRS rating update → progress dashboard).
-   - Monitor for Residual Risk **R1** (`422`/`502` strict-validator rejections or prompt/UX friction on live `gpt-6-luna`); open focused follow-up issues only if live usage reveals concrete defects or tuning needs.
-4. **Formal Decision Record Updates (owner-gated):**
-   - Update decision tables in `spec/deployment-and-operations.md` (§7 `D1`–`D5`) and `spec/provider-activation-readiness.md` (§6 `O4`–`O5`) once Stage 1/Stage 2 sign-offs are recorded.
+1. **Production Database Migrations & Supabase RLS (Required when deploying M15-2):**
+   - Apply the upcoming additive M15-2 EF Core migration (`review_reminder_dispatches` watermark column/index) to Supabase PostgreSQL after confirming a backup (`spec/deployment-and-operations.md` §4.1) and verify default-deny RLS remains enabled (`spec/deployment-and-operations.md` §4.2).
+2. **GitHub Milestone Housekeeping (owner-gated):**
+   - Close GitHub Milestones 13 and 14 (`0` open issues each; all PRs merged and CI/Pages verified).
+3. **Formal Decision Record Updates (owner-gated):**
+   - Keep decision tables in `spec/deployment-and-operations.md` (§7 `D1`–`D5`) and `spec/provider-activation-readiness.md` (§6 `O4`–`O5`) synchronized with live production environment status.
 
 ## Technical and safety boundaries
 

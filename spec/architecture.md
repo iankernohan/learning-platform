@@ -304,19 +304,19 @@ First evaluate maintained .NET-compatible implementations. If none is suitable, 
 The adapter should isolate library-specific types from the domain model.
 
 Responsibilities:
-- Initialize new items.
-- Process a final rating (Again, Hard, Good, Easy).
-- Calculate and return updated scheduling state.
-- Determine due date.
-- Handle learning, review, lapses, and relearning.
+- Initialize new items with an initial first-recall delay (`Due = CreatedAt + 24h`, Owner Decision D7a, 2026-12-11) rather than immediately due at capture time.
+- Run FSRS in day-scale spaced-repetition mode (`EnableShortTerm = false`, Owner Decision D7b) so confirmed ratings immediately schedule multi-day retention intervals rather than intra-day minute steps.
+- Process a final rating (`Again`, `Hard`, `Good`, `Easy`) and preview next-due intervals for all four ratings without mutating state (`PreviewRatings`, Owner Decision D7d).
+- Calculate and return updated scheduling state and estimated retrievability.
+- Determine due date and handle learning/review/relearning transitions safely for both new and pre-existing cards.
 
-The application chooses which due items to present. FSRS calculates item scheduling state; it does not define the entire daily workload policy.
+The application chooses which due items to present. FSRS calculates item scheduling state; it does not define the entire workload guardrail policy.
 
 Start with a configurable desired retention of 90%, subject to user adjustment.
 
-## 8. Review selection policy
+## 8. Recall selection policy
 
-The daily selection policy is separate from FSRS.
+The session workload guardrail policy is separate from FSRS.
 
 Initial defaults:
 - 10-minute target session
@@ -325,18 +325,17 @@ Initial defaults:
 - Desired retention 90%
 
 Prioritize:
-1. Due and overdue items.
-2. Items with lower estimated retrievability / greater forgetting risk.
-3. A reasonable mix of subjects and exercise types.
-4. New items only within the daily new-item cap.
+1. Reviewed items whose FSRS `Due <= now` (highest forgetting risk / lowest estimated retrievability first, then earliest due timestamp).
+2. A reasonable mix of subjects, concepts, and exercise types.
+3. Due `New` items (past their 24h initial recall delay, `Due <= now`) within the daily new-item cap. Never count `New` items as `overdue`, and do not count future-scheduled items (`Due > now`) as `due`. Support explicit opt-in early practice (`includeEarlyNew`) without altering due counts.
 
-Do not silently reschedule unfinished items. Persist session progress so the user can resume or end a session without losing completed review events.
+Do not silently reschedule unfinished items. Persist session progress so the user can resume or end a session safely (`POST /api/v1/review-sessions/{sessionId}/end`) without losing completed review events.
 
-Avoid a rigid promise that every due item must fit into one session. The system should communicate remaining backlog honestly.
+Avoid a rigid promise that every due item must fit into one session. The system should communicate remaining due backlog—or the next scheduled FSRS recall time when caught up—honestly.
 
 ## 9. A2UI architecture — Retired (Owner Decision D1, 2026-12-05)
 
-**Status:** **Retired from MVP** (pending removal in `#134`).
+**Status:** **Retired from MVP** (removed in `#134` / PR #142).
 
 ### Decision record (per §15)
 - **Context / problem:** A2UI v1.0 was implemented in Milestone 9 (`PR #59`) to explore declarative server-driven UI for the review flow. Inspection showed that the LLM never generates A2UI: `A2uiReviewPresentationBuilder` (457 LOC) deterministically serializes the exact same `ReviewSessionResponse` DTO into 6 flat MUI primitives (`Card`, `Column`, `Text`, `TextField`, `ChoicePicker`, `Button`) with 2 hardcoded actions, while `ReviewFlow.tsx` still maintains a duplicate React fallback (~750+ LOC total across backend and frontend). This added maintenance friction and degraded conversational UI quality without delivering dynamic agent-composed interfaces.
@@ -370,16 +369,16 @@ Document endpoints with OpenAPI.
 
 ## 11. Background processing
 
-Keep initial background processing simple.
+Keep initial background processing simple and compatible with Render free-tier container sleep (no always-on background daemon or paid worker required).
 
 Use a scheduled job only where independent execution is required. Potential tasks:
-- **Proactive Daily Email Digest & Web Push reminders (Owner Decisions D4, 2026-12-05, `#137`; D6, 2026-12-06, `#148`–`#152`):** An external scheduled trigger (Render Cron or GitHub Actions schedule) calls an idempotent, authenticated API endpoint to send opt-in daily email digests and/or W3C Web Push (VAPID) notifications when `dueCount > 0` (surviving container sleep; independently idempotent per channel per user/day; never including raw learning notes or answers in email or push payloads).
+- **FSRS Due-Time Recall Notifications via Email & Web Push (Owner Decisions D4, D6, and D7c — `#137`, `#148`–`#152`, `#169`):** A cold-start-safe external scheduled trigger (GitHub Actions `dispatch-review-reminders.yml` running multiple times daily, e.g., hourly `17 * * * *`) wakes `/health/ready` and calls `POST /api/v1/internal/reminders/dispatch`. Notifications fire **only** when genuinely due FSRS items exist (`dueCount > 0`, excluding future 24h-delayed or capped `New` items) inside the user's active local hours (respecting preferred reminder start hour and overnight quiet hours). Per-user/per-channel `LatestDueAtNotified` watermark deduplication ensures newly due items later the same day trigger timely recall alerts while preventing duplicate spam for already-notified items (with at most a next-day follow-up if overdue items remain unreviewed). Email and Web Push payloads never include raw learning notes, prompts, or answers.
 - Retry of queued source processing.
 - Cleanup of expired transient data.
 
-Jobs must be idempotent. Duplicate execution must not create duplicate retrieval items, sessions, reminder emails, or push notifications.
+Jobs must be idempotent. Duplicate or concurrent execution must not create duplicate retrieval items, sessions, reminder emails, or push notifications.
 
-The daily review list continues to be selected on demand from persisted FSRS states; do not add a scheduled LLM call merely to produce a daily list.
+The recall selection list continues to be computed on demand from persisted FSRS states; do not add a scheduled LLM call merely to produce a due list.
 
 ## 12. Security
 
