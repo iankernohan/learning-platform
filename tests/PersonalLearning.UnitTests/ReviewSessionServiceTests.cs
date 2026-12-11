@@ -401,6 +401,168 @@ public sealed class ReviewSessionServiceTests
         Assert.Null(repository.Item.FollowUpAnswer);
     }
 
+    [Fact]
+    public async Task BuildDueSummaryExcludesFutureNewItemsCappedNewItemsAndNewItemsFromOverdue()
+    {
+        var schedulingEngine = new FakeSchedulingEngine();
+        var conceptDue = new ReviewSelectionCandidateConcept(Guid.NewGuid(), "Reviewed Concept");
+        var conceptDueNew = new ReviewSelectionCandidateConcept(Guid.NewGuid(), "Due New Concept");
+        var conceptCappedNew = new ReviewSelectionCandidateConcept(Guid.NewGuid(), "Capped New Concept");
+        var conceptFreshNew = new ReviewSelectionCandidateConcept(Guid.NewGuid(), "Fresh New Concept");
+
+        var overdueReview = new ReviewSelectionCandidate(
+            Guid.NewGuid(),
+            "Overdue review",
+            RetrievalExerciseType.Recall,
+            true,
+            Now.AddDays(-10),
+            new SchedulingState(
+                Guid.NewGuid(),
+                SchedulingCardState.Review,
+                null,
+                5.0,
+                4.0,
+                Now.AddDays(-2),
+                Now.AddDays(-7)),
+            Concepts: [conceptDue]);
+
+        var dueNewPastStartOfDay = new ReviewSelectionCandidate(
+            Guid.NewGuid(),
+            "Due new past start of day",
+            RetrievalExerciseType.Recall,
+            true,
+            Now.AddDays(-3),
+            new SchedulingState(
+                Guid.NewGuid(),
+                SchedulingCardState.New,
+                null,
+                null,
+                null,
+                Now.AddDays(-2),
+                null),
+            Concepts: [conceptDueNew]);
+
+        var secondDueNew = new ReviewSelectionCandidate(
+            Guid.NewGuid(),
+            "Second due new (capped)",
+            RetrievalExerciseType.Recall,
+            true,
+            Now.AddDays(-2),
+            new SchedulingState(
+                Guid.NewGuid(),
+                SchedulingCardState.New,
+                null,
+                null,
+                null,
+                Now.AddDays(-1),
+                null),
+            Concepts: [conceptCappedNew]);
+
+        var freshNewWithin24h = new ReviewSelectionCandidate(
+            Guid.NewGuid(),
+            "Fresh new within 24h",
+            RetrievalExerciseType.Recall,
+            true,
+            Now,
+            new SchedulingState(
+                Guid.NewGuid(),
+                SchedulingCardState.New,
+                null,
+                null,
+                null,
+                Now.AddHours(24),
+                null),
+            Concepts: [conceptFreshNew]);
+
+        var context = new ReviewSelectionContext(
+            [overdueReview, dueNewPastStartOfDay, secondDueNew, freshNewWithin24h],
+            new HashSet<Guid>());
+        var preferences = new ReviewPreferencesRecord(
+            "owner",
+            targetDurationMinutes: 10,
+            maximumDueItemsPerSession: 20,
+            maximumNewItemsPerUtcDay: 1);
+        var repository = new FakeReviewSessionRepository { SelectionContext = context };
+        var service = Service(
+            repository,
+            new FakeEvaluator(),
+            schedulingEngine,
+            new FakeReviewPreferencesRepository(preferences));
+
+        var summary = await service.GetDueSummaryAsync(Now, CancellationToken.None);
+
+        Assert.Equal(2, summary.TotalDueCount);
+        Assert.Equal(1, summary.OverdueCount);
+        Assert.Equal(1, summary.NewCount);
+        Assert.Equal(2, summary.EstimatedSessionLimit);
+        Assert.Equal(0, summary.RemainingBacklogCount);
+        Assert.Equal(1, summary.UpcomingNewCount);
+        Assert.Equal(1, summary.CappedNewCount);
+        Assert.Equal(2, summary.Topics.Count);
+        Assert.DoesNotContain(summary.Topics, t => t.ConceptId == conceptFreshNew.ConceptId);
+        Assert.DoesNotContain(summary.Topics, t => t.ConceptId == conceptCappedNew.ConceptId);
+    }
+
+    [Fact]
+    public async Task BuildDueSummaryReturnsZeroWhenDailyNewCapIsExhaustedAndNoReviewItemsAreDue()
+    {
+        var schedulingEngine = new FakeSchedulingEngine();
+        var dueNew = new ReviewSelectionCandidate(
+            Guid.NewGuid(),
+            "Due new",
+            RetrievalExerciseType.Recall,
+            true,
+            Now.AddDays(-2),
+            new SchedulingState(
+                Guid.NewGuid(),
+                SchedulingCardState.New,
+                null,
+                null,
+                null,
+                Now.AddDays(-1),
+                null));
+
+        var context = new ReviewSelectionContext(
+            [dueNew],
+            new HashSet<Guid>([Guid.NewGuid()]));
+        var preferences = new ReviewPreferencesRecord(
+            "owner",
+            targetDurationMinutes: 10,
+            maximumDueItemsPerSession: 20,
+            maximumNewItemsPerUtcDay: 1);
+        var repository = new FakeReviewSessionRepository { SelectionContext = context };
+        var service = Service(
+            repository,
+            new FakeEvaluator(),
+            schedulingEngine,
+            new FakeReviewPreferencesRepository(preferences));
+
+        var summary = await service.GetDueSummaryAsync(Now, CancellationToken.None);
+
+        Assert.Equal(0, summary.TotalDueCount);
+        Assert.Equal(0, summary.OverdueCount);
+        Assert.Equal(0, summary.NewCount);
+        Assert.Equal(0, summary.EstimatedSessionLimit);
+        Assert.Equal(0, summary.RemainingBacklogCount);
+        Assert.Equal(0, summary.UpcomingNewCount);
+        Assert.Equal(1, summary.CappedNewCount);
+        Assert.Empty(summary.Topics);
+    }
+
+    [Fact]
+    public async Task EndAsyncCompletesOwnersSessionAndReturnsNullForOtherSession()
+    {
+        var repository = new FakeReviewSessionRepository();
+        var service = Service(repository, new FakeEvaluator(), new FakeSchedulingEngine());
+
+        var ended = await service.EndAsync(repository.Session.Id, Now.AddMinutes(5), CancellationToken.None);
+        var missing = await service.EndAsync(Guid.NewGuid(), Now.AddMinutes(5), CancellationToken.None);
+
+        Assert.NotNull(ended);
+        Assert.Equal(Now.AddMinutes(5), ended.CompletedAt);
+        Assert.Null(missing);
+    }
+
     private static ReviewSessionService Service(
         FakeReviewSessionRepository repository,
         FakeEvaluator evaluator,
@@ -505,7 +667,7 @@ public sealed class ReviewSessionServiceTests
         public double? LastDesiredRetention { get; private set; }
 
         public SchedulingState Initialize(Guid cardId, DateTimeOffset createdAt) =>
-            new(cardId, SchedulingCardState.New, null, null, null, createdAt, null);
+            new(cardId, SchedulingCardState.New, null, null, null, createdAt.ToUniversalTime().AddHours(24), null);
 
         public SchedulingState Review(
             SchedulingState state,
@@ -517,6 +679,18 @@ public sealed class ReviewSessionServiceTests
             LastDesiredRetention = desiredRetention;
             return state with { LastReview = reviewedAt, Due = reviewedAt.AddDays(1) };
         }
+
+        public IReadOnlyDictionary<SchedulingRating, SchedulingState> PreviewRatings(
+            SchedulingState state,
+            DateTimeOffset now,
+            double? desiredRetention = null) =>
+            new Dictionary<SchedulingRating, SchedulingState>
+            {
+                [SchedulingRating.Again] = state with { LastReview = now, Due = now.AddDays(1) },
+                [SchedulingRating.Hard] = state with { LastReview = now, Due = now.AddDays(1) },
+                [SchedulingRating.Good] = state with { LastReview = now, Due = now.AddDays(2) },
+                [SchedulingRating.Easy] = state with { LastReview = now, Due = now.AddDays(4) }
+            };
 
         public double GetRetrievability(SchedulingState state, DateTimeOffset now) => 0.9;
     }
@@ -563,18 +737,36 @@ public sealed class ReviewSessionServiceTests
             Session.AddItem(Item);
         }
 
+        public ReviewSelectionContext SelectionContext { get; set; } = new([], new HashSet<Guid>());
+
         public Task<ReviewSelectionContext> GetSelectionContextAsync(
             string userId,
             DateTimeOffset now,
             CancellationToken cancellationToken) =>
-            Task.FromResult(new ReviewSelectionContext([], new HashSet<Guid>()));
+            Task.FromResult(SelectionContext);
 
         public Task<ReviewSession?> StartOrResumeAsync(
             string userId,
             DateTimeOffset now,
             Func<ReviewSelectionContext, IReadOnlyList<ReviewSelectionItem>> selectItems,
-            CancellationToken cancellationToken) =>
+            CancellationToken cancellationToken,
+            ReviewSessionLaunchScope? scope = null) =>
             Task.FromResult<ReviewSession?>(userId == "owner" ? Session : null);
+
+        public Task<ReviewSession?> EndAsync(
+            Guid sessionId,
+            string userId,
+            DateTimeOffset endedAt,
+            CancellationToken cancellationToken)
+        {
+            if (sessionId != Session.Id || userId != "owner")
+            {
+                return Task.FromResult<ReviewSession?>(null);
+            }
+
+            Session.Complete(endedAt);
+            return Task.FromResult<ReviewSession?>(Session);
+        }
 
         public Task<ReviewSession?> GetByIdAndUserAsync(
             Guid sessionId,

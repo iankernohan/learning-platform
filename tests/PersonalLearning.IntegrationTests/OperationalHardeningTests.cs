@@ -819,7 +819,10 @@ public sealed class OperationalHardeningTests
         public Task<ReviewSelectionContext> GetSelectionContextAsync(string userId, DateTimeOffset now, CancellationToken cancellationToken) =>
             Task.FromResult(new ReviewSelectionContext([], new HashSet<Guid>()));
 
-        public Task<ReviewSession?> StartOrResumeAsync(string userId, DateTimeOffset now, Func<ReviewSelectionContext, IReadOnlyList<ReviewSelectionItem>> selectItems, CancellationToken cancellationToken) =>
+        public Task<ReviewSession?> StartOrResumeAsync(string userId, DateTimeOffset now, Func<ReviewSelectionContext, IReadOnlyList<ReviewSelectionItem>> selectItems, CancellationToken cancellationToken, ReviewSessionLaunchScope? scope = null) =>
+            Task.FromResult<ReviewSession?>(null);
+
+        public Task<ReviewSession?> EndAsync(Guid sessionId, string userId, DateTimeOffset endedAt, CancellationToken cancellationToken) =>
             Task.FromResult<ReviewSession?>(null);
 
         public Task<ReviewSession?> GetByIdAndUserAsync(Guid sessionId, string userId, CancellationToken cancellationToken) =>

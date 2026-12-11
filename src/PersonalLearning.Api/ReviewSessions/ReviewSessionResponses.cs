@@ -49,7 +49,9 @@ public sealed record ConfirmReviewRatingRequest(
     Guid SessionItemId,
     string? Rating);
 
-public sealed record StartReviewSessionRequest(Guid? ConceptId);
+public sealed record StartReviewSessionRequest(
+    Guid? ConceptId = null,
+    bool IncludeEarlyNew = false);
 
 public sealed record DueReviewsResponse(
     int TotalDueCount,
@@ -57,7 +59,9 @@ public sealed record DueReviewsResponse(
     int NewCount,
     int EstimatedSessionLimit,
     int RemainingBacklogCount,
-    IReadOnlyList<DueTopicResponse> Topics);
+    IReadOnlyList<DueTopicResponse> Topics,
+    int UpcomingNewCount = 0,
+    int CappedNewCount = 0);
 
 public sealed record DueTopicResponse(
     Guid ConceptId,

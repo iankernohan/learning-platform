@@ -30,54 +30,125 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
         string userId,
         DateTimeOffset now,
         Func<ReviewSelectionContext, IReadOnlyList<ReviewSelectionItem>> selectItems,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ReviewSessionLaunchScope? scope = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         ArgumentNullException.ThrowIfNull(selectItems);
         now = now.ToUniversalTime();
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({userId}, 0))",
-            cancellationToken);
-
-        var existing = await dbContext.ReviewSessions
-            .Include(session => session.Items)
-            .Where(session => session.UserId == userId && session.CompletedAt == null)
-            .OrderByDescending(session => session.StartedAt)
-            .ThenBy(session => session.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (existing is not null)
+        try
         {
-            await transaction.CommitAsync(cancellationToken);
-            return existing;
-        }
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({userId}, 0))",
+                cancellationToken);
 
-        var selectionContext = await LoadSelectionContextAsync(userId, now, cancellationToken);
-        var selectedItems = selectItems(selectionContext);
-        if (selectedItems.Count == 0)
-        {
-            await transaction.CommitAsync(cancellationToken);
-            return null;
-        }
+            var existing = await dbContext.ReviewSessions
+                .Include(session => session.Items)
+                .Where(session => session.UserId == userId && session.CompletedAt == null)
+                .OrderByDescending(session => session.StartedAt)
+                .ThenBy(session => session.Id)
+                .FirstOrDefaultAsync(cancellationToken);
 
-        var session = new ReviewSession(userId, now);
-        foreach (var (selection, order) in selectedItems.Select((selection, order) => (selection, order)))
-        {
-            session.AddItem(new ReviewSessionItem(
-                session.Id,
+            var requestedConceptId = scope?.ConceptId;
+            var includeEarlyNew = scope?.IncludeEarlyNew ?? false;
+
+            if (existing is not null &&
+                await ExistingSessionMatchesScopeAsync(
+                    existing,
+                    userId,
+                    now,
+                    requestedConceptId,
+                    includeEarlyNew,
+                    cancellationToken))
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return existing;
+            }
+
+            var selectionContext = await LoadSelectionContextAsync(
                 userId,
-                selection.RetrievalItemId,
-                order,
-                selection.Prompt,
-                selection.ExerciseType,
-                selection.IsNew));
-        }
+                now,
+                cancellationToken,
+                ignoreUnfinishedSessionId: existing?.Id);
+            var selectedItems = selectItems(selectionContext);
+            if (selectedItems.Count == 0)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return null;
+            }
 
-        dbContext.ReviewSessions.Add(session);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return session;
+            existing?.Complete(now);
+
+            var session = new ReviewSession(userId, now);
+            foreach (var (selection, order) in selectedItems.Select((selection, order) => (selection, order)))
+            {
+                session.AddItem(new ReviewSessionItem(
+                    session.Id,
+                    userId,
+                    selection.RetrievalItemId,
+                    order,
+                    selection.Prompt,
+                    selection.ExerciseType,
+                    selection.IsNew));
+            }
+
+            dbContext.ReviewSessions.Add(session);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return session;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    public async Task<ReviewSession?> EndAsync(
+        Guid sessionId,
+        string userId,
+        DateTimeOffset endedAt,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        endedAt = endedAt.ToUniversalTime();
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM review_sessions WHERE \"Id\" = {sessionId} AND \"UserId\" = {userId} FOR UPDATE",
+                cancellationToken);
+
+            var session = await dbContext.ReviewSessions
+                .Include(reviewSession => reviewSession.Items)
+                .SingleOrDefaultAsync(
+                    reviewSession => reviewSession.Id == sessionId && reviewSession.UserId == userId,
+                    cancellationToken);
+            if (session is null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return null;
+            }
+
+            if (session.CompletedAt is null)
+            {
+                session.Complete(endedAt);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return session;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     public Task<ReviewSession?> GetByIdAndUserAsync(
@@ -378,10 +449,87 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
             .Take(limit)
             .ToArrayAsync(cancellationToken);
 
+    private async Task<bool> ExistingSessionMatchesScopeAsync(
+        ReviewSession existing,
+        string userId,
+        DateTimeOffset now,
+        Guid? requestedConceptId,
+        bool includeEarlyNew,
+        CancellationToken cancellationToken)
+    {
+        if (requestedConceptId is null && !includeEarlyNew)
+        {
+            return true;
+        }
+
+        var existingItemIds = existing.Items
+            .Select(item => item.RetrievalItemId)
+            .Distinct()
+            .ToArray();
+
+        if (requestedConceptId is not null && existingItemIds.Length > 0)
+        {
+            var matchingConceptItemCount = await (
+                from link in dbContext.RetrievalItemConcepts.AsNoTracking()
+                join concept in dbContext.KnowledgeConcepts.AsNoTracking()
+                    on link.ConceptId equals concept.Id
+                where existingItemIds.Contains(link.RetrievalItemId) &&
+                      link.ConceptId == requestedConceptId.Value &&
+                      concept.UserId == userId
+                select link.RetrievalItemId)
+                .Distinct()
+                .CountAsync(cancellationToken);
+
+            if (matchingConceptItemCount != existingItemIds.Length)
+            {
+                return false;
+            }
+        }
+
+        if (includeEarlyNew)
+        {
+            var hasEarlyNewInExisting = existingItemIds.Length > 0 &&
+                await dbContext.RetrievalItemSchedulingStates
+                    .AsNoTracking()
+                    .AnyAsync(
+                        state => existingItemIds.Contains(state.RetrievalItemId) &&
+                                 state.State == nameof(SchedulingCardState.New) &&
+                                 state.Due > now,
+                        cancellationToken);
+
+            if (!hasEarlyNewInExisting)
+            {
+                var hasEligibleEarlyNew = await (
+                    from item in dbContext.RetrievalItems.AsNoTracking()
+                    join state in dbContext.RetrievalItemSchedulingStates.AsNoTracking()
+                        on item.Id equals state.RetrievalItemId
+                    where item.UserId == userId &&
+                          item.IsActive &&
+                          state.State == nameof(SchedulingCardState.New) &&
+                          state.LastReview == null &&
+                          state.Due > now &&
+                          (requestedConceptId == null ||
+                           dbContext.RetrievalItemConcepts.Any(link =>
+                               link.RetrievalItemId == item.Id &&
+                               link.ConceptId == requestedConceptId.Value))
+                    select item.Id)
+                    .AnyAsync(cancellationToken);
+
+                if (hasEligibleEarlyNew)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     private async Task<ReviewSelectionContext> LoadSelectionContextAsync(
         string userId,
         DateTimeOffset now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? ignoreUnfinishedSessionId = null)
     {
         var candidates = await (
             from item in dbContext.RetrievalItems.AsNoTracking()
@@ -441,9 +589,13 @@ public sealed class ReviewSessionRepository(LearningDbContext dbContext) : IRevi
                 session.UserId == userId &&
                 session.StartedAt >= utcDayStart &&
                 session.StartedAt < nextUtcDayStart)
-            .SelectMany(session => session.Items)
-            .Where(item => item.IsNew)
-            .Select(item => item.RetrievalItemId)
+            .SelectMany(session => session.Items, (session, item) => new { session, item })
+            .Where(entry =>
+                entry.item.IsNew &&
+                (entry.item.CompletedAt != null ||
+                 (entry.session.CompletedAt == null &&
+                  (ignoreUnfinishedSessionId == null || entry.session.Id != ignoreUnfinishedSessionId.Value))))
+            .Select(entry => entry.item.RetrievalItemId)
             .Distinct()
             .ToHashSetAsync(cancellationToken);
 

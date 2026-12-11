@@ -3,6 +3,10 @@ using PersonalLearning.Application.Scheduling;
 
 namespace PersonalLearning.Application.ReviewSessions;
 
+public sealed record ReviewSessionLaunchScope(
+    Guid? ConceptId = null,
+    bool IncludeEarlyNew = false);
+
 public interface IReviewSessionRepository
 {
     Task<ReviewSelectionContext> GetSelectionContextAsync(
@@ -14,6 +18,13 @@ public interface IReviewSessionRepository
         string userId,
         DateTimeOffset now,
         Func<ReviewSelectionContext, IReadOnlyList<ReviewSelectionItem>> selectItems,
+        CancellationToken cancellationToken,
+        ReviewSessionLaunchScope? scope = null);
+
+    Task<ReviewSession?> EndAsync(
+        Guid sessionId,
+        string userId,
+        DateTimeOffset endedAt,
         CancellationToken cancellationToken);
 
     Task<ReviewSession?> GetByIdAndUserAsync(

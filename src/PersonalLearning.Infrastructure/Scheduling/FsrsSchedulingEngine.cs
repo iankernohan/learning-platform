@@ -8,21 +8,13 @@ namespace PersonalLearning.Infrastructure.Scheduling;
 public sealed class FsrsSchedulingEngine : ISchedulingEngine
 {
     public const double DefaultDesiredRetention = 0.9;
+    public static readonly TimeSpan DefaultInitialRecallDelay = TimeSpan.FromHours(24);
 
     private readonly Scheduler _scheduler;
 
     public FsrsSchedulingEngine(double desiredRetention = DefaultDesiredRetention)
     {
-        if (!double.IsFinite(desiredRetention) || desiredRetention is <= 0 or >= 1)
-        {
-            throw new ArgumentOutOfRangeException(nameof(desiredRetention));
-        }
-
-        _scheduler = new Scheduler(new FsrsConfig
-        {
-            DesiredRetention = desiredRetention,
-            EnableFuzzing = false
-        });
+        _scheduler = CreateScheduler(desiredRetention);
     }
 
     public SchedulingState Initialize(Guid cardId, DateTimeOffset createdAt)
@@ -38,7 +30,7 @@ public sealed class FsrsSchedulingEngine : ISchedulingEngine
             null,
             null,
             null,
-            createdAt.ToUniversalTime(),
+            createdAt.ToUniversalTime().Add(DefaultInitialRecallDelay),
             null));
     }
 
@@ -63,6 +55,27 @@ public sealed class FsrsSchedulingEngine : ISchedulingEngine
             reviewedAt.ToUniversalTime()).Card);
     }
 
+    public IReadOnlyDictionary<SchedulingRating, SchedulingState> PreviewRatings(
+        SchedulingState state,
+        DateTimeOffset now,
+        double? desiredRetention = null)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var scheduler = desiredRetention is null
+            ? _scheduler
+            : CreateScheduler(desiredRetention.Value);
+        var card = ToCard(state);
+        var utcNow = now.ToUniversalTime();
+
+        return new Dictionary<SchedulingRating, SchedulingState>
+        {
+            [SchedulingRating.Again] = FromCard(scheduler.ReviewCard(card.Copy(), Rating.Again, utcNow).Card),
+            [SchedulingRating.Hard] = FromCard(scheduler.ReviewCard(card.Copy(), Rating.Hard, utcNow).Card),
+            [SchedulingRating.Good] = FromCard(scheduler.ReviewCard(card.Copy(), Rating.Good, utcNow).Card),
+            [SchedulingRating.Easy] = FromCard(scheduler.ReviewCard(card.Copy(), Rating.Easy, utcNow).Card)
+        };
+    }
+
     public double GetRetrievability(SchedulingState state, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(state);
@@ -79,7 +92,9 @@ public sealed class FsrsSchedulingEngine : ISchedulingEngine
         return new Scheduler(new FsrsConfig
         {
             DesiredRetention = desiredRetention,
-            EnableFuzzing = false
+            EnableFuzzing = false,
+            LearningSteps = [],
+            RelearningSteps = []
         });
     }
 
