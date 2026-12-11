@@ -22,10 +22,10 @@ The MVP must support:
 5. Selective review and correction of extracted knowledge.
 6. Generation of reviewable retrieval items.
 7. FSRS spaced-repetition scheduling.
-8. Daily mixed-format review sessions.
+8. FSRS-scheduled mixed-format recall sessions (when items become due, plus optional early practice of new items).
 9. AI-assisted answer evaluation.
 10. User-confirmed recall ratings.
-11. Basic progress and review history.
+11. Basic progress, review history, and upcoming recall schedule.
 12. ~~A2UI support as a controlled presentation layer~~ **Retired (Owner Decision D1, 2026-12-05):** The conversational review interface uses ordinary, deterministic React/MUI components driven by typed JSON API contracts rather than A2UI.
 
 ## 3. Out of scope
@@ -71,6 +71,11 @@ Individual questions/exercises generated from approved knowledge. One concept ma
 
 Each retrieval item has its own FSRS state.
 
+**Owner Decision D7 (2026-12-11):**
+- Newly generated retrieval items are scheduled for their **first recall 24 hours after creation** (`Due = CreatedAt + 24h`) rather than immediately due at capture time, so uploading notes does not immediately nag the learner to recall what they just read. Optional on-demand early practice of newly captured items may be started explicitly without inflating due/overdue counts or triggering reminders.
+- FSRS runs in **day-scale spaced-repetition mode** (short-term intra-day learning steps disabled) so a learner's confirmed recall rating immediately schedules the item along FSRS's multi-day retention curve rather than bouncing back minutes later.
+- Never-reviewed `New` items are never counted as `overdue`, and items whose scheduled `Due` time is in the future are never counted as `due`.
+
 Generate approximately 1–3 useful retrieval items per meaningful concept as a starting heuristic, not a rigid quota. Avoid redundant or excessive questions.
 
 ## 7. Review methodology
@@ -84,23 +89,25 @@ Use a mixed review format with four exercise types:
 
 Free response is the default. Multiple choice may be used selectively but must not replace active retrieval.
 
-## 8. Daily review experience
+## 8. Recall review experience
 
-Initial configurable defaults:
+The application is an **FSRS-driven recall companion**, not a forced daily habit-checklist platform. When FSRS determines no items are due for recall, the workspace and notifications remain calm and silent while showing when the next recall is scheduled.
+
+Initial configurable defaults (workload guardrails when items are due):
 - Target session duration: 10 minutes.
 - Maximum due items per session: 20.
 - Maximum new items per day: 5.
 - Desired retention: 90%.
 
-Daily review behavior:
-1. Select due/overdue items.
-2. Prioritize forgetting risk and overdue items.
-3. Mix subjects and exercise types when sensible.
-4. Introduce new items within the cap.
-5. Present one question at a time.
-6. Permit purposeful conversational follow-ups.
-7. Give concise, useful feedback.
-8. Record answer, evaluation, final rating, and updated scheduling state.
+Recall session behavior:
+1. Select items whose FSRS `Due <= now` (prioritizing reviewed items with the highest forgetting risk / lowest estimated retrievability and earliest due timestamp).
+2. Mix subjects, concepts, and exercise types when sensible.
+3. Introduce due `New` items (past their 24h initial recall delay) within the daily new-item cap; support explicit opt-in early practice for fresh `New` items without altering due counts.
+4. Present one question at a time.
+5. Permit purposeful conversational follow-ups.
+6. Give concise, useful feedback.
+7. Show predicted FSRS next-recall intervals on `Again`, `Hard`, `Good`, and `Easy`, record answer, evaluation, final rating, and updated scheduling state, and confirm when the item is scheduled next.
+8. Communicate remaining due backlog (or caught-up next-recall time) accurately when a session completes or ends.
 
 Uncompleted items remain due. Do not silently discard or reschedule them. Persist session progress so sessions can be resumed or ended safely.
 
@@ -138,8 +145,9 @@ Do not prolong every question unnecessarily. A conversational follow-up does not
 Provide basic indicators:
 - Concepts captured
 - Active retrieval items
-- Due/overdue count
-- Review history
+- Due/overdue count (excluding future items and never counting unreviewed `New` items as overdue)
+- Upcoming recall schedule (next recall time and 7-day / 30-day due forecast)
+- Review history (including resulting next-recall schedule)
 - Accuracy trends
 - Frequently missed concepts
 
@@ -164,12 +172,12 @@ The MVP is successful when the user can complete this full path:
 3. Receive structured concepts and relationships.
 4. Review or correct flagged knowledge.
 5. Generate source-linked retrieval exercises.
-6. Start a daily review.
+6. Receive an FSRS-timed notification (or open the workspace) when items become due for recall.
 7. Answer questions in free response.
 8. Receive grounded feedback.
-9. Confirm recall difficulty.
-10. Have FSRS update the item's schedule.
-11. See review history and upcoming workload.
+9. Confirm recall difficulty with visible FSRS interval previews.
+10. Have FSRS update the item's multi-day schedule and display when it will be recalled next.
+11. See review history and upcoming recall workload.
 
 ## 14. Product principles
 
@@ -181,14 +189,20 @@ The MVP is successful when the user can complete this full path:
 - Avoid overwhelming the user with review debt.
 - Build the smallest useful product first.
 
-## 15. Owner decisions record (2026-12-05 — Milestone 12)
+## 15. Owner decisions record (2026-12-05 — Milestone 12+)
 
 On **2026-12-05**, the human owner approved the following five product and engineering decisions (accepting the orchestrator's recommendations):
 
 - **D1 — Retire A2UI from the MVP review flow:** Replace the deterministic A2UI layer in the review workflow with ordinary, deterministic React/MUI components for the conversational review experience (`#134`).
 - **D2 — Grounded pedagogical generation, feedback, and optional multi-turn follow-ups:** Retain strict verbatim source-evidence citations and fail-closed schema validation while allowing the LLM to author source-grounded retrieval questions, natural pedagogical feedback, and optional/skippable 1–2 turn follow-ups (`#135`).
 - **D3 — Selective auto-acceptance & compact review inbox:** Auto-accept high-confidence, unflagged, source-grounded concepts (without requiring verbatim `Definition` inside `Evidence`) and relationships by default; surface only flagged/low-confidence items in a compact topic-grouped review inbox while keeping edit/reject controls accessible everywhere (`#136`).
-- **D4 — Proactive review reminders (Tier 1 in-app + Tier 2 Daily Email Digest):** Pair in-app due indicators and tab badges (Tier 1) with an opt-in Daily Email Digest triggered by an idempotent external schedule (Tier 2) rather than Web Push first (`#137`). Payloads must include only due counts, topic titles (or generic reminder), and a direct link into review—never raw notes or answers. Specific transactional email provider provisioning remains subject to standard operational setup.
+- **D4 — Proactive review reminders (Tier 1 in-app + Tier 2 Email):** Pair in-app due indicators and tab badges (Tier 1) with opt-in email notifications triggered by an idempotent external schedule (Tier 2) rather than Web Push first (`#137`). Payloads must include only due counts, topic titles (or generic reminder), and a direct link into review—never raw notes or answers. *(Dispatch semantics refined by D7c on 2026-12-11.)*
 - **D5 — Adopt Impeccable (dev-time only):** Author `PRODUCT.md` and `DESIGN.md` and use [Impeccable](https://impeccable.style/) as a dev-time frontend design guardrail with zero runtime dependency (`#138`).
-- **D6 — PWA + iOS Web Push review reminders & GitHub Actions dispatch trigger (2026-12-06 — Milestone 13):** Extend the existing React/Vite web application into an installable Progressive Web App (PWA) with opt-in W3C Web Push (VAPID) review reminders targeting iOS 16.4+ Home Screen apps, Android, and desktop browsers (`#148`–`#152`), alongside the existing Daily Email Digest channel, triggered multiple times daily via a cold-start-safe GitHub Actions `schedule` workflow calling `POST /api/v1/internal/reminders/dispatch` (skipping cleanly until owner secrets are provisioned). Push notification payloads must remain strictly privacy-safe (due counts, generic reminder text, and a same-origin Review deep-link—never raw notes or answers). A separate native mobile app remains out of scope.
+- **D6 — PWA + iOS Web Push review reminders & GitHub Actions dispatch trigger (2026-12-06 — Milestone 13):** Extend the existing React/Vite web application into an installable Progressive Web App (PWA) with opt-in W3C Web Push (VAPID) review reminders targeting iOS 16.4+ Home Screen apps, Android, and desktop browsers (`#148`–`#152`), alongside the existing email channel, triggered multiple times daily via a cold-start-safe GitHub Actions `schedule` workflow calling `POST /api/v1/internal/reminders/dispatch` (skipping cleanly until owner secrets are provisioned). Push notification payloads must remain strictly privacy-safe (due counts, generic reminder text, and a same-origin Review deep-link—never raw notes or answers). A separate native mobile app remains out of scope.
+- **D7 — FSRS-First Recall Scheduling, Due-Time Notifications & Schedule Transparency (2026-12-11 — Milestone 15, `#168`–`#171`):** Realign the application and specification away from a "daily review platform" feel and back to FSRS-driven recall notifications:
+  - **D7a (Initial recall delay):** Initialize newly generated retrieval items with `Due = CreatedAt + 24h` so freshly captured notes are scheduled for first recall ~24 hours later rather than immediately due; allow explicit opt-in early practice without counting future/capped `New` items as due or overdue (`#168`, `#171`).
+  - **D7b (Day-scale FSRS scheduling & accurate due/overdue counts):** Disable FSRS short-term intra-day learning steps (`EnableShortTerm = false`) so confirmed recall ratings immediately schedule multi-day FSRS intervals without 10-minute bounce-back; ensure never-reviewed `New` items are never counted as `overdue` and `TotalDueCount` reflects genuinely due selectable items (`#168`).
+  - **D7c (Render-safe FSRS due-time notifications via multi-daily GitHub Actions polling):** Keep the zero-cost Render free-tier + GitHub Actions scheduled polling topology (`dispatch-review-reminders.yml`, running multiple times daily / hourly with cold-start retries), but replace the strict once-per-calendar-day lock with per-user/per-channel due-time watermark deduplication (`LatestDueAtNotified`). Notifications stay strictly silent when zero FSRS items are due, fire within the user's active hours when newly due items cross their FSRS `Due` timestamp (even later the same day), and never spam duplicate alerts for already-notified items (`#169`).
+  - **D7d (FSRS schedule visibility & recall-focused UX):** Expose FSRS interval previews on `Again`/`Hard`/`Good`/`Easy`, post-rating next-recall confirmation, per-item FSRS state/due date, review-history resulting schedule, safe session ending (`POST /end`), an **Upcoming recalls** forecast on `ProgressDashboard`, caught-up `"next recall in …"` home banner, and recall-focused wording throughout (`#170`, `#171`).
+
 
