@@ -49,6 +49,7 @@ public sealed class OpenApiAndCorsTests
             "/api/v1/retrieval-items/{itemId}",
             "/api/v1/review-sessions/daily",
             "/api/v1/review-sessions/{sessionId}",
+            "/api/v1/review-sessions/{sessionId}/end",
             "/api/v1/review-sessions/{sessionId}/answers",
             "/api/v1/review-sessions/{sessionId}/confirm",
             "/api/v1/review-sessions/history",

@@ -251,6 +251,22 @@ public sealed class ReviewSelectionPolicyTests
             selected.Select(item => item.RetrievalItemId));
     }
 
+    [Fact]
+    public void ExcludesFutureNewItemsWithinInitialDelayUnlessIncludeEarlyNewIsTrue()
+    {
+        var dueNew = Candidate(Guid.NewGuid(), state: SchedulingCardState.New, due: Now.AddMinutes(-1));
+        var freshNew = Candidate(Guid.NewGuid(), state: SchedulingCardState.New, due: Now.AddHours(24));
+
+        var normalSelected = _policy.Select(Context([freshNew, dueNew]), Now);
+        Assert.Equal(dueNew.Id, Assert.Single(normalSelected).RetrievalItemId);
+
+        var earlySelected = _policy.Select(Context([freshNew, dueNew]), Now, includeEarlyNew: true);
+        Assert.Equal(
+            new[] { dueNew.Id, freshNew.Id },
+            earlySelected.Select(item => item.RetrievalItemId));
+        Assert.All(earlySelected, item => Assert.True(item.IsNew));
+    }
+
     private static ReviewSelectionContext Context(
         IReadOnlyCollection<ReviewSelectionCandidate> candidates,
         IReadOnlySet<Guid>? presented = null) =>

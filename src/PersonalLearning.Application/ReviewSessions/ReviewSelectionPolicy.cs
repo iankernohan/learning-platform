@@ -19,7 +19,8 @@ public sealed class ReviewSelectionPolicy(ISchedulingEngine? schedulingEngine = 
         int maximumDueItemsPerSession = MaximumDueItemsPerSession,
         int maximumNewItemsPerUtcDay = MaximumNewItemsPerUtcDay,
         int targetDurationMinutes = ReviewPreferencesRecord.DefaultTargetDurationMinutes,
-        Guid? conceptId = null)
+        Guid? conceptId = null,
+        bool includeEarlyNew = false)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -47,31 +48,58 @@ public sealed class ReviewSelectionPolicy(ISchedulingEngine? schedulingEngine = 
             .Select(candidate => ToSelectionItem(candidate, isNew: false))
             .ToArray();
 
+        var remainingSessionBudget = Math.Max(0, sessionBudget - dueItems.Length);
+        var newItems = SelectNewCandidates(
+                context,
+                now,
+                maximumNewItemsPerUtcDay,
+                remainingSessionBudget,
+                conceptId,
+                includeEarlyNew)
+            .Select(candidate => ToSelectionItem(candidate, isNew: true))
+            .ToArray();
+
+        return dueItems.Concat(newItems).ToArray();
+    }
+
+    internal static IReadOnlyList<ReviewSelectionCandidate> SelectNewCandidates(
+        ReviewSelectionContext context,
+        DateTimeOffset now,
+        int maximumNewItemsPerUtcDay,
+        int? maxItemsToTake = null,
+        Guid? conceptId = null,
+        bool includeEarlyNew = false)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
         var remainingNewItemCapacity = Math.Max(
             0,
             maximumNewItemsPerUtcDay - context.NewItemsPresentedToday.Count);
-        var remainingSessionBudget = Math.Max(0, sessionBudget - dueItems.Length);
-        var effectiveMaxNewItems = Math.Min(remainingNewItemCapacity, remainingSessionBudget);
+        var effectiveMaxNewItems = maxItemsToTake is null
+            ? remainingNewItemCapacity
+            : Math.Min(remainingNewItemCapacity, Math.Max(0, maxItemsToTake.Value));
+
+        if (effectiveMaxNewItems == 0)
+        {
+            return [];
+        }
 
         var eligibleNew = context.Candidates
             .Where(candidate =>
                 candidate.IsActive &&
                 candidate.SchedulingState.State == SchedulingCardState.New &&
                 candidate.SchedulingState.LastReview is null &&
+                (includeEarlyNew || candidate.SchedulingState.Due <= now) &&
                 !context.NewItemsPresentedToday.Contains(candidate.Id) &&
                 MatchesConcept(candidate, conceptId))
-            .OrderBy(candidate => candidate.CreatedAt)
+            .OrderBy(candidate => candidate.SchedulingState.Due > now)
+            .ThenBy(candidate => candidate.CreatedAt)
             .ThenBy(candidate => candidate.Id)
             .ToArray();
 
-        var newItems = effectiveMaxNewItems == 0
-            ? []
-            : InterleaveAcrossTopicsAndTypes(eligibleNew)
-                .Take(effectiveMaxNewItems)
-                .Select(candidate => ToSelectionItem(candidate, isNew: true))
-                .ToArray();
-
-        return dueItems.Concat(newItems).ToArray();
+        return InterleaveAcrossTopicsAndTypes(eligibleNew)
+            .Take(effectiveMaxNewItems)
+            .ToArray();
     }
 
     private double GetRetrievability(SchedulingState state, DateTimeOffset now)

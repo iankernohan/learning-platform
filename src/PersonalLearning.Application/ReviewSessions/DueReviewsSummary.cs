@@ -6,7 +6,9 @@ public sealed record DueReviewsSummary(
     int NewCount,
     int EstimatedSessionLimit,
     int RemainingBacklogCount,
-    IReadOnlyList<DueTopicSummary> Topics);
+    IReadOnlyList<DueTopicSummary> Topics,
+    int UpcomingNewCount = 0,
+    int CappedNewCount = 0);
 
 public sealed record DueTopicSummary(
     Guid ConceptId,

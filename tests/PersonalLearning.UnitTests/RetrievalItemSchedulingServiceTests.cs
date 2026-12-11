@@ -31,7 +31,7 @@ public sealed class RetrievalItemSchedulingServiceTests
         Assert.Equal("owner", repository.UserId);
         Assert.Equal(result, repository.UpdatedState);
         Assert.Equal(reviewedAt, result.LastReview);
-        Assert.Equal(SchedulingCardState.Learning, result.State);
+        Assert.Equal(SchedulingCardState.Review, result.State);
         Assert.Equal(engine.Review(initialState, SchedulingRating.Good, reviewedAt), result);
     }
 

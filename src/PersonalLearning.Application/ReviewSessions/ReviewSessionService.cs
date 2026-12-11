@@ -41,30 +41,46 @@ public sealed class ReviewSessionService(
     {
         var startOfUtcDay = new DateTimeOffset(utcNow.UtcDateTime.Date, TimeSpan.Zero);
 
-        var activeDueCandidates = context.Candidates
-            .Where(candidate => candidate.IsActive && candidate.SchedulingState.Due <= utcNow)
+        var dueReviewCandidates = context.Candidates
+            .Where(candidate =>
+                candidate.IsActive &&
+                candidate.SchedulingState.State != SchedulingCardState.New &&
+                candidate.SchedulingState.Due <= utcNow)
             .ToArray();
 
-        var dueReviewCount = activeDueCandidates.Count(candidate =>
-            candidate.SchedulingState.State != SchedulingCardState.New);
-        var overdueCount = activeDueCandidates.Count(candidate =>
-            candidate.SchedulingState.State != SchedulingCardState.New &&
+        var dueReviewCount = dueReviewCandidates.Length;
+        var overdueCount = dueReviewCandidates.Count(candidate =>
             candidate.SchedulingState.Due < startOfUtcDay);
-        var eligibleNewCount = context.Candidates.Count(candidate =>
-            candidate.IsActive &&
-            candidate.SchedulingState.State == SchedulingCardState.New &&
-            candidate.SchedulingState.LastReview is null &&
-            !context.NewItemsPresentedToday.Contains(candidate.Id));
+
+        var allEligibleNewCandidates = context.Candidates
+            .Where(candidate =>
+                candidate.IsActive &&
+                candidate.SchedulingState.State == SchedulingCardState.New &&
+                candidate.SchedulingState.LastReview is null &&
+                !context.NewItemsPresentedToday.Contains(candidate.Id))
+            .ToArray();
+
+        var dueNewCandidates = allEligibleNewCandidates
+            .Where(candidate => candidate.SchedulingState.Due <= utcNow)
+            .ToArray();
+        var upcomingNewCount = allEligibleNewCandidates.Length - dueNewCandidates.Length;
+
+        var selectableNewCandidates = ReviewSelectionPolicy.SelectNewCandidates(
+            context,
+            utcNow,
+            preferences.MaximumNewItemsPerUtcDay);
+        var selectableNewCount = selectableNewCandidates.Count;
+        var cappedNewCount = Math.Max(0, dueNewCandidates.Length - selectableNewCount);
 
         var sessionBudget = ReviewSelectionPolicy.ComputeSessionItemBudget(preferences.TargetDurationMinutes);
         var maxDueForSession = Math.Min(preferences.MaximumDueItemsPerSession, sessionBudget);
         var selectedDueCount = Math.Min(dueReviewCount, maxDueForSession);
-        var remainingNewCap = Math.Max(0, preferences.MaximumNewItemsPerUtcDay - context.NewItemsPresentedToday.Count);
-        var selectedNewCount = Math.Min(eligibleNewCount, Math.Min(remainingNewCap, Math.Max(0, sessionBudget - selectedDueCount)));
+        var selectedNewCount = Math.Min(selectableNewCount, Math.Max(0, sessionBudget - selectedDueCount));
         var estimatedSessionLimit = selectedDueCount + selectedNewCount;
-        var remainingBacklog = Math.Max(0, dueReviewCount - selectedDueCount) +
-                               Math.Max(0, eligibleNewCount - selectedNewCount);
+        var totalDueCount = dueReviewCount + selectableNewCount;
+        var remainingBacklog = Math.Max(0, totalDueCount - estimatedSessionLimit);
 
+        var activeDueCandidates = dueReviewCandidates.Concat(selectableNewCandidates).ToArray();
         var topics = activeDueCandidates
             .SelectMany(candidate => (candidate.Concepts ?? [])
                 .Select(concept => (Concept: concept, Candidate: candidate)))
@@ -109,18 +125,21 @@ public sealed class ReviewSessionService(
             .ToArray();
 
         return new DueReviewsSummary(
-            activeDueCandidates.Length,
+            totalDueCount,
             overdueCount,
-            eligibleNewCount,
+            selectableNewCount,
             estimatedSessionLimit,
             remainingBacklog,
-            topics);
+            topics,
+            upcomingNewCount,
+            cappedNewCount);
     }
 
     public async Task<ReviewSession?> StartOrResumeDailyAsync(
         DateTimeOffset now,
         CancellationToken cancellationToken,
-        Guid? conceptId = null)
+        Guid? conceptId = null,
+        bool includeEarlyNew = false)
     {
         if (conceptId == Guid.Empty)
         {
@@ -137,9 +156,17 @@ public sealed class ReviewSessionService(
                 preferences.MaximumDueItemsPerSession,
                 preferences.MaximumNewItemsPerUtcDay,
                 preferences.TargetDurationMinutes,
-                conceptId),
-            cancellationToken);
+                conceptId,
+                includeEarlyNew),
+            cancellationToken,
+            new ReviewSessionLaunchScope(conceptId, includeEarlyNew));
     }
+
+    public Task<ReviewSession?> EndAsync(
+        Guid sessionId,
+        DateTimeOffset endedAt,
+        CancellationToken cancellationToken) =>
+        repository.EndAsync(sessionId, currentUser.Subject, endedAt, cancellationToken);
 
     public Task<ReviewSession?> GetAsync(Guid sessionId, CancellationToken cancellationToken) =>
         repository.GetByIdAndUserAsync(sessionId, currentUser.Subject, cancellationToken);
@@ -241,6 +268,7 @@ public sealed class ReviewSessionService(
                 currentUser.Subject,
                 cancellationToken);
             if (latest?.SessionItemId != sessionItemId ||
+                latest.SessionCompletedAt is not null ||
                 latest.Answer != (isFollowUp ? context.Answer : answer) ||
                 (isFollowUp && latest.FollowUpAnswer != answer))
             {

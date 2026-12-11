@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PersonalLearning.Application.Dashboard;
 using PersonalLearning.Application.ReviewSessions;
+using PersonalLearning.Application.Scheduling;
 using PersonalLearning.Domain.Knowledge;
 
 namespace PersonalLearning.Infrastructure.Persistence;
@@ -8,6 +9,7 @@ namespace PersonalLearning.Infrastructure.Persistence;
 public sealed class ProgressDashboardRepository(LearningDbContext dbContext) : IProgressDashboardRepository
 {
     private const string AgainRating = "Again";
+    private const string NewCardState = nameof(SchedulingCardState.New);
 
     public async Task<ProgressCounts> GetCountsAsync(
         string userId,
@@ -32,9 +34,11 @@ public sealed class ProgressDashboardRepository(LearningDbContext dbContext) : I
             dbContext.RetrievalItemSchedulingStates.AsNoTracking(),
             item => item.Id,
             state => state.RetrievalItemId,
-            (_, state) => state.Due);
-        var dueCount = await schedule.CountAsync(due => due <= now, cancellationToken);
-        var overdueCount = await schedule.CountAsync(due => due < startOfUtcDay, cancellationToken);
+            (_, state) => new { state.State, state.Due });
+        var dueCount = await schedule.CountAsync(entry => entry.Due <= now, cancellationToken);
+        var overdueCount = await schedule.CountAsync(
+            entry => entry.State != NewCardState && entry.Due < startOfUtcDay,
+            cancellationToken);
 
         return new ProgressCounts(
             sourceCount,

@@ -661,6 +661,14 @@ public sealed class ReviewReminderDispatchServiceTests
             string userId,
             DateTimeOffset now,
             Func<ReviewSelectionContext, IReadOnlyList<ReviewSelectionItem>> selectItems,
+            CancellationToken cancellationToken,
+            ReviewSessionLaunchScope? scope = null) =>
+            throw new NotImplementedException();
+
+        public Task<ReviewSession?> EndAsync(
+            Guid sessionId,
+            string userId,
+            DateTimeOffset endedAt,
             CancellationToken cancellationToken) =>
             throw new NotImplementedException();
 
@@ -706,6 +714,12 @@ public sealed class ReviewReminderDispatchServiceTests
             SchedulingState state,
             SchedulingRating rating,
             DateTimeOffset reviewedAt,
+            double? desiredRetention = null) =>
+            throw new NotImplementedException();
+
+        public IReadOnlyDictionary<SchedulingRating, SchedulingState> PreviewRatings(
+            SchedulingState state,
+            DateTimeOffset now,
             double? desiredRetention = null) =>
             throw new NotImplementedException();
 

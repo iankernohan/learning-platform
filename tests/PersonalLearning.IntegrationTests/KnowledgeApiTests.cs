@@ -432,14 +432,26 @@ public sealed class KnowledgeApiTests
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var persistedItem = await dbContext.RetrievalItems
+                .AsNoTracking()
+                .SingleAsync(item => item.Id == retrievalItemId);
             initialState = (await dbContext.RetrievalItemSchedulingStates
                 .AsNoTracking()
                 .SingleAsync(state => state.RetrievalItemId == retrievalItemId))
                 .ToSchedulingState();
             Assert.Equal(SchedulingCardState.New, initialState.State);
+            Assert.InRange(
+                (initialState.Due - persistedItem.CreatedAt.ToUniversalTime().AddHours(24)).Duration(),
+                TimeSpan.Zero,
+                TimeSpan.FromMilliseconds(1));
         }
 
-        using var startResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var defaultStartResponse = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        Assert.Equal(HttpStatusCode.NoContent, defaultStartResponse.StatusCode);
+
+        using var startResponse = await owner.PostAsync(
+            "/api/v1/review-sessions/daily",
+            JsonContent(new { includeEarlyNew = true }));
         using var started = JsonDocument.Parse(await startResponse.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK, startResponse.StatusCode);
         var sessionId = started.RootElement.GetProperty("id").GetGuid();
@@ -495,6 +507,9 @@ public sealed class KnowledgeApiTests
                 SchedulingRating.Good,
                 loggedState.LastReview!.Value);
             Assert.Equal(expectedState, loggedState);
+            Assert.Equal(SchedulingCardState.Review, persistedState.State);
+            Assert.Null(persistedState.Step);
+            Assert.True(persistedState.Due - persistedState.LastReview!.Value >= TimeSpan.FromDays(2));
             Assert.Equal(loggedState.State, persistedState.State);
             Assert.Equal(loggedState.Stability, persistedState.Stability);
             Assert.Equal(loggedState.Difficulty, persistedState.Difficulty);
@@ -1213,8 +1228,23 @@ public sealed class KnowledgeApiTests
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
-        var session = await dbContext.ReviewSessions.SingleAsync(reviewSession => reviewSession.Id == sessionId);
-        session.Complete(DateTimeOffset.UtcNow);
+        var now = DateTimeOffset.UtcNow;
+        var session = await dbContext.ReviewSessions
+            .Include(reviewSession => reviewSession.Items)
+            .SingleAsync(reviewSession => reviewSession.Id == sessionId);
+        foreach (var item in session.Items.OrderBy(item => item.Order))
+        {
+            if (item.CompletedAt is null && session.CompletedAt is null)
+            {
+                if (string.IsNullOrWhiteSpace(item.Answer) || string.IsNullOrWhiteSpace(item.EvaluationJson))
+                {
+                    item.SetEvaluation("Completed answer", null, "{}");
+                }
+
+                session.CompleteCurrentItem(item, now);
+            }
+        }
+
         await dbContext.SaveChangesAsync();
     }
 

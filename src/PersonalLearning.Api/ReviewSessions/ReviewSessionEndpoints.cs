@@ -24,6 +24,9 @@ public static class ReviewSessionEndpoints
             .Produces<ReviewSessionResponse>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status204NoContent)
             .Produces(StatusCodes.Status400BadRequest);
+        sessions.MapPost("/{sessionId:guid}/end", EndSessionAsync)
+            .Produces<ReviewSessionResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound);
         sessions.MapPost("/{sessionId:guid}/answers", SubmitAnswerAsync)
             .Produces<ReviewSessionResponse>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status400BadRequest)
@@ -68,7 +71,9 @@ public static class ReviewSessionEndpoints
                     topic.NewCount,
                     topic.EarliestDueAt,
                     topic.LowestRetrievability))
-                .ToArray()));
+                .ToArray(),
+            summary.UpcomingNewCount,
+            summary.CappedNewCount));
     }
 
     private static async Task<IResult> StartOrResumeDailyAsync(
@@ -78,6 +83,7 @@ public static class ReviewSessionEndpoints
         CancellationToken cancellationToken)
     {
         Guid? conceptId = null;
+        var includeEarlyNew = false;
         if (httpRequest.ContentLength is > 0 ||
             (httpRequest.ContentLength is null && httpRequest.HasJsonContentType()))
         {
@@ -87,6 +93,7 @@ public static class ReviewSessionEndpoints
                     JsonOptions,
                     cancellationToken);
                 conceptId = request?.ConceptId;
+                includeEarlyNew = request?.IncludeEarlyNew ?? false;
             }
             catch (JsonException)
             {
@@ -102,9 +109,22 @@ public static class ReviewSessionEndpoints
         var session = await service.StartOrResumeDailyAsync(
             timeProvider.GetUtcNow(),
             cancellationToken,
-            conceptId);
+            conceptId,
+            includeEarlyNew);
         return session is null
             ? TypedResults.NoContent()
+            : TypedResults.Ok(ToResponse(session));
+    }
+
+    private static async Task<IResult> EndSessionAsync(
+        Guid sessionId,
+        ReviewSessionService service,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var session = await service.EndAsync(sessionId, timeProvider.GetUtcNow(), cancellationToken);
+        return session is null
+            ? TypedResults.NotFound()
             : TypedResults.Ok(ToResponse(session));
     }
 
