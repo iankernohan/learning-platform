@@ -32,6 +32,8 @@ public sealed class ReviewReminderDispatchService(
     ReviewReminderDispatchOptions options,
     TimeProvider timeProvider)
 {
+    public const int QuietHoursStartLocalHour = 22;
+
     public async Task<ReviewReminderDispatchResult> DispatchAsync(CancellationToken cancellationToken)
     {
         if (!reminderSender.IsConfigured && !webPushSender.IsConfigured)
@@ -69,7 +71,7 @@ public sealed class ReviewReminderDispatchService(
 
             var timeZone = ResolveTimeZone(preferences.ReminderTimeZone);
             var localNow = TimeZoneInfo.ConvertTime(utcNow, timeZone);
-            if (localNow.Hour < preferences.ReminderHourLocal)
+            if (!IsWithinActiveReminderWindow(localNow.Hour, preferences.ReminderHourLocal))
             {
                 skippedOutsideWindowCount++;
                 continue;
@@ -79,13 +81,13 @@ public sealed class ReviewReminderDispatchService(
                 preferences.UserId,
                 utcNow,
                 cancellationToken);
-            var summary = ReviewSessionService.BuildDueSummary(
+            var (summary, latestDueAt) = ReviewSessionService.BuildDueSummaryWithLatestDue(
                 context,
                 preferences,
                 utcNow,
                 schedulingEngine);
 
-            if (summary.TotalDueCount <= 0)
+            if (summary.TotalDueCount <= 0 || latestDueAt is null)
             {
                 skippedZeroDueCount++;
                 continue;
@@ -116,7 +118,8 @@ public sealed class ReviewReminderDispatchService(
                     summary.OverdueCount,
                     topTopics.Length,
                     utcNow,
-                    ReviewReminderDispatch.EmailChannel);
+                    ReviewReminderDispatch.EmailChannel,
+                    latestDueAt.Value);
 
                 var claimed = await dispatchRepository.TryClaimDispatchAsync(emailDispatchRecord, cancellationToken);
                 if (!claimed)
@@ -141,9 +144,8 @@ public sealed class ReviewReminderDispatchService(
                     catch (ReviewReminderDeliveryUnavailableException)
                     {
                         await TryReleaseClaimAsync(
+                            emailDispatchRecord.Id,
                             preferences.UserId,
-                            dispatchDate,
-                            ReviewReminderDispatch.EmailChannel,
                             cancellationToken);
                         if (!webPushSender.IsConfigured)
                         {
@@ -155,18 +157,16 @@ public sealed class ReviewReminderDispatchService(
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
                         await TryReleaseClaimAsync(
+                            emailDispatchRecord.Id,
                             preferences.UserId,
-                            dispatchDate,
-                            ReviewReminderDispatch.EmailChannel,
                             CancellationToken.None);
                         throw;
                     }
                     catch
                     {
                         await TryReleaseClaimAsync(
+                            emailDispatchRecord.Id,
                             preferences.UserId,
-                            dispatchDate,
-                            ReviewReminderDispatch.EmailChannel,
                             cancellationToken);
                         failedCount++;
                     }
@@ -189,7 +189,8 @@ public sealed class ReviewReminderDispatchService(
                         summary.OverdueCount,
                         summary.Topics.Count,
                         utcNow,
-                        ReviewReminderDispatch.PushChannel);
+                        ReviewReminderDispatch.PushChannel,
+                        latestDueAt.Value);
 
                     var claimed = await dispatchRepository.TryClaimDispatchAsync(pushDispatchRecord, cancellationToken);
                     if (!claimed)
@@ -203,7 +204,8 @@ public sealed class ReviewReminderDispatchService(
                             summary.OverdueCount,
                             summary.Topics.Count,
                             options.ReviewUrl,
-                            dispatchDate);
+                            dispatchDate,
+                            latestDueAt.Value);
 
                         try
                         {
@@ -259,9 +261,8 @@ public sealed class ReviewReminderDispatchService(
                             if (!userPushSent)
                             {
                                 await TryReleaseClaimAsync(
+                                    pushDispatchRecord.Id,
                                     preferences.UserId,
-                                    dispatchDate,
-                                    ReviewReminderDispatch.PushChannel,
                                     CancellationToken.None);
                             }
 
@@ -271,9 +272,8 @@ public sealed class ReviewReminderDispatchService(
                         if (!userPushSent)
                         {
                             await TryReleaseClaimAsync(
+                                pushDispatchRecord.Id,
                                 preferences.UserId,
-                                dispatchDate,
-                                ReviewReminderDispatch.PushChannel,
                                 cancellationToken);
                         }
                     }
@@ -299,15 +299,24 @@ public sealed class ReviewReminderDispatchService(
             pushFailedCount);
     }
 
+    internal static bool IsWithinActiveReminderWindow(int localHour, int reminderHourLocal)
+    {
+        if (reminderHourLocal >= QuietHoursStartLocalHour)
+        {
+            return localHour == reminderHourLocal;
+        }
+
+        return localHour >= reminderHourLocal && localHour < QuietHoursStartLocalHour;
+    }
+
     private async Task TryReleaseClaimAsync(
+        Guid dispatchId,
         string userId,
-        DateOnly dispatchDate,
-        string channel,
         CancellationToken cancellationToken)
     {
         try
         {
-            await dispatchRepository.ReleaseClaimAsync(userId, dispatchDate, channel, cancellationToken);
+            await dispatchRepository.ReleaseClaimAsync(dispatchId, userId, cancellationToken);
         }
         catch
         {

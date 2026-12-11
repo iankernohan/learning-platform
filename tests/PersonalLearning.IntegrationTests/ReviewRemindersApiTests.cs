@@ -235,6 +235,184 @@ public sealed class ReviewRemindersApiTests
         Assert.Single(factory.FakePushSender.SentPayloads);
     }
 
+    [PostgresFact]
+    public async Task DispatchWatermarkAllowsNewlyDueSameDayNotificationEnforcesQuietHoursAndDeduplicatesTicks()
+    {
+        const string secret = "integration-watermark-secret-12345";
+        await using var factory = new ReminderApiFactory(
+            dispatchSecret: secret,
+            useUnavailableSender: false,
+            useFakePushSender: true);
+        using var client = await factory.CreateDatabaseClientAsync();
+
+        var user = "user-watermark";
+        var futureOnlyUser = "user-future-only";
+
+        await SetPreferencesAsync(client, factory, user, enabled: true, "watermark@example.test", "UTC", 9, pushRemindersEnabled: true);
+        await SetPreferencesAsync(client, factory, futureOnlyUser, enabled: true, "future@example.test", "UTC", 9, pushRemindersEnabled: true);
+        await SeedPushSubscriptionAsync(factory.Services, user, "https://web.push.apple.com/wm-user");
+        await SeedPushSubscriptionAsync(factory.Services, futureOnlyUser, "https://web.push.apple.com/wm-future");
+
+        var morningCreated = new DateTimeOffset(2026, 12, 10, 8, 0, 0, TimeSpan.Zero); // Due 2026-12-11T08:00Z
+        var afternoonCreated = new DateTimeOffset(2026, 12, 10, 16, 0, 0, TimeSpan.Zero); // Due 2026-12-11T16:00Z
+        var tomorrowCreated = new DateTimeOffset(2026, 12, 11, 8, 0, 0, TimeSpan.Zero); // Due 2026-12-12T08:00Z
+
+        await SeedDueRetrievalItemAsync(factory.Services, user, "Morning Concept", "RAW_NOTE_1", "RAW_ANS_1", morningCreated);
+        await SeedDueRetrievalItemAsync(factory.Services, user, "Afternoon Concept", "RAW_NOTE_2", "RAW_ANS_2", afternoonCreated);
+        await SeedDueRetrievalItemAsync(factory.Services, futureOnlyUser, "Tomorrow Concept", "RAW_NOTE_3", "RAW_ANS_3", tomorrowCreated);
+
+        // Tick 1: 2026-12-11T09:17Z -> user receives morning notification; futureOnlyUser silent.
+        factory.TimeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 9, 17, 0, TimeSpan.Zero);
+        using (var r1 = await PostDispatchAsync(client, secret))
+        {
+            Assert.Equal(HttpStatusCode.OK, r1.StatusCode);
+            using var doc = JsonDocument.Parse(await r1.Content.ReadAsStringAsync());
+            Assert.Equal(1, doc.RootElement.GetProperty("sentCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("pushSentCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("skippedZeroDueCount").GetInt32());
+            Assert.Equal(0, doc.RootElement.GetProperty("skippedAlreadyDispatchedCount").GetInt32());
+        }
+
+        // Tick 2: 2026-12-11T12:17Z -> same due item -> skipped.
+        factory.TimeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 12, 17, 0, TimeSpan.Zero);
+        using (var r2 = await PostDispatchAsync(client, secret))
+        {
+            Assert.Equal(HttpStatusCode.OK, r2.StatusCode);
+            using var doc = JsonDocument.Parse(await r2.Content.ReadAsStringAsync());
+            Assert.Equal(0, doc.RootElement.GetProperty("sentCount").GetInt32());
+            Assert.Equal(0, doc.RootElement.GetProperty("pushSentCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("skippedAlreadyDispatchedCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("skippedZeroDueCount").GetInt32());
+        }
+
+        // Tick 3: 2026-12-11T16:17Z -> Afternoon Concept crossed Due=16:00Z -> fresh email + push sent.
+        factory.TimeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 16, 17, 0, TimeSpan.Zero);
+        using (var r3 = await PostDispatchAsync(client, secret))
+        {
+            Assert.Equal(HttpStatusCode.OK, r3.StatusCode);
+            using var doc = JsonDocument.Parse(await r3.Content.ReadAsStringAsync());
+            Assert.Equal(1, doc.RootElement.GetProperty("sentCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("pushSentCount").GetInt32());
+            Assert.Equal(0, doc.RootElement.GetProperty("skippedAlreadyDispatchedCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("skippedZeroDueCount").GetInt32());
+        }
+
+        Assert.Equal(2, factory.FakeSender.SentMessages.Count);
+        Assert.Equal(2, factory.FakeSender.SentMessages[1].TotalDueCount);
+        Assert.Equal(2, factory.FakePushSender.SentPayloads.Count);
+        Assert.NotEqual(factory.FakePushSender.SentPayloads[0].Payload.Tag, factory.FakePushSender.SentPayloads[1].Payload.Tag);
+
+        // Tick 4: 2026-12-11T17:17Z -> no new due items -> skipped.
+        factory.TimeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 17, 17, 0, TimeSpan.Zero);
+        using (var r4 = await PostDispatchAsync(client, secret))
+        {
+            Assert.Equal(HttpStatusCode.OK, r4.StatusCode);
+            using var doc = JsonDocument.Parse(await r4.Content.ReadAsStringAsync());
+            Assert.Equal(0, doc.RootElement.GetProperty("sentCount").GetInt32());
+            Assert.Equal(0, doc.RootElement.GetProperty("pushSentCount").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("skippedAlreadyDispatchedCount").GetInt32());
+        }
+
+        // Tick 5: 2026-12-11T22:17Z -> overnight quiet hours suppress notifications.
+        factory.TimeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 22, 17, 0, TimeSpan.Zero);
+        using (var r5 = await PostDispatchAsync(client, secret))
+        {
+            Assert.Equal(HttpStatusCode.OK, r5.StatusCode);
+            using var doc = JsonDocument.Parse(await r5.Content.ReadAsStringAsync());
+            Assert.Equal(0, doc.RootElement.GetProperty("sentCount").GetInt32());
+            Assert.Equal(0, doc.RootElement.GetProperty("pushSentCount").GetInt32());
+            Assert.Equal(2, doc.RootElement.GetProperty("skippedOutsideWindowCount").GetInt32());
+        }
+
+        // Tick 6: 2026-12-12T09:17Z -> next local day: user gets overdue follow-up, futureOnlyUser gets first notification.
+        factory.TimeProvider.UtcNow = new DateTimeOffset(2026, 12, 12, 9, 17, 0, TimeSpan.Zero);
+        using (var r6 = await PostDispatchAsync(client, secret))
+        {
+            Assert.Equal(HttpStatusCode.OK, r6.StatusCode);
+            using var doc = JsonDocument.Parse(await r6.Content.ReadAsStringAsync());
+            Assert.Equal(2, doc.RootElement.GetProperty("sentCount").GetInt32());
+            Assert.Equal(2, doc.RootElement.GetProperty("pushSentCount").GetInt32());
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        var dispatches = await dbContext.ReviewReminderDispatches
+            .AsNoTracking()
+            .Where(d => d.UserId == user && d.DispatchDate == new DateOnly(2026, 12, 11))
+            .OrderBy(d => d.LatestDueAtNotified)
+            .ThenBy(d => d.Channel)
+            .ToListAsync();
+        Assert.Equal(4, dispatches.Count);
+        Assert.Equal(morningCreated.AddHours(24), dispatches[0].LatestDueAtNotified);
+        Assert.Equal(afternoonCreated.AddHours(24), dispatches[2].LatestDueAtNotified);
+    }
+
+    [PostgresFact]
+    public async Task TryClaimDispatchIsAtomicUnderConcurrencyAndReleasePreservesPriorClaims()
+    {
+        await using var factory = new ReminderApiFactory(
+            dispatchSecret: "concurrency-secret-12345",
+            useUnavailableSender: false);
+        using var _ = await factory.CreateDatabaseClientAsync();
+
+        var userId = "user-concurrent";
+        var dispatchDate = new DateOnly(2026, 12, 11);
+        var watermark1 = new DateTimeOffset(2026, 12, 11, 8, 30, 0, TimeSpan.Zero);
+        var watermark2 = new DateTimeOffset(2026, 12, 11, 16, 0, 0, TimeSpan.Zero);
+
+        async Task<bool> ClaimInScopeAsync(Guid id, DateTimeOffset watermark)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var repo = scope.ServiceProvider.GetRequiredService<IReviewReminderDispatchRepository>();
+            var record = new PersonalLearning.Domain.ReviewSessions.ReviewReminderDispatch(
+                id,
+                userId,
+                dispatchDate,
+                dueCount: 1,
+                overdueCount: 0,
+                topicCount: 1,
+                dispatchedAt: watermark.AddMinutes(10),
+                channel: PersonalLearning.Domain.ReviewSessions.ReviewReminderDispatch.EmailChannel,
+                latestDueAtNotified: watermark);
+            return await repo.TryClaimDispatchAsync(record, CancellationToken.None);
+        }
+
+        var concurrentResults = await Task.WhenAll(
+            ClaimInScopeAsync(Guid.NewGuid(), watermark1),
+            ClaimInScopeAsync(Guid.NewGuid(), watermark1));
+
+        Assert.Equal(1, concurrentResults.Count(claimed => claimed));
+        Assert.Equal(1, concurrentResults.Count(claimed => !claimed));
+
+        // Claim a newer watermark later the same day, then release it as if transient delivery failed.
+        var failedClaimId = Guid.NewGuid();
+        Assert.True(await ClaimInScopeAsync(failedClaimId, watermark2));
+
+        await using (var releaseScope = factory.Services.CreateAsyncScope())
+        {
+            var repo = releaseScope.ServiceProvider.GetRequiredService<IReviewReminderDispatchRepository>();
+            await repo.ReleaseClaimAsync(failedClaimId, userId, CancellationToken.None);
+        }
+
+        await using (var verifyScope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = verifyScope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            var remaining = await dbContext.ReviewReminderDispatches
+                .AsNoTracking()
+                .Where(d => d.UserId == userId && d.DispatchDate == dispatchDate)
+                .ToListAsync();
+            var surviving = Assert.Single(remaining);
+            Assert.Equal(watermark1, surviving.LatestDueAtNotified);
+        }
+    }
+
+    private static async Task<HttpResponseMessage> PostDispatchAsync(HttpClient client, string secret)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/internal/reminders/dispatch");
+        request.Headers.Add(ReviewReminderEndpoints.DispatchSecretHeaderName, secret);
+        return await client.SendAsync(request);
+    }
+
     private static async Task<Guid> SeedPushSubscriptionAsync(
         IServiceProvider services,
         string userId,
@@ -294,12 +472,13 @@ public sealed class ReviewRemindersApiTests
         string userId,
         string conceptName,
         string secretNoteText,
-        string secretAnswerText)
+        string secretAnswerText,
+        DateTimeOffset? createdAtOverride = null)
     {
         await using var scope = services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
 
-        var now = FixedUtcNow.AddDays(-2);
+        var now = createdAtOverride ?? FixedUtcNow.AddDays(-2);
 
         var source = new LearningSource(userId, secretNoteText, "Memory", "Spacing");
         var concept = new KnowledgeConcept(
@@ -347,6 +526,8 @@ public sealed class ReviewRemindersApiTests
             Environment.GetEnvironmentVariable("ConnectionStrings__PersonalLearning");
         private string? _schema;
         private string? _testConnectionString;
+
+        public MutableTimeProvider TimeProvider { get; } = new(FixedUtcNow);
 
         public FakeReminderSender FakeSender { get; } = new();
 
@@ -423,7 +604,7 @@ public sealed class ReviewRemindersApiTests
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<TimeProvider>();
-                services.AddSingleton<TimeProvider>(new FixedTimeProvider(FixedUtcNow));
+                services.AddSingleton<TimeProvider>(TimeProvider);
                 services.RemoveAll<ReviewReminderDispatchOptions>();
                 services.AddSingleton(new ReviewReminderDispatchOptions(new Uri("https://app.example.test/?view=review")));
 
@@ -457,9 +638,11 @@ public sealed class ReviewRemindersApiTests
         }
     }
 
-    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    private sealed class MutableTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => utcNow;
+        public DateTimeOffset UtcNow { get; set; } = utcNow;
+
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
     private sealed class FakeReminderSender : IReviewReminderSender

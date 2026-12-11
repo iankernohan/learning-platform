@@ -37,6 +37,13 @@ public sealed class ReviewSessionService(
         ReviewSelectionContext context,
         ReviewPreferencesRecord preferences,
         DateTimeOffset utcNow,
+        ISchedulingEngine schedulingEngine) =>
+        BuildDueSummaryWithLatestDue(context, preferences, utcNow, schedulingEngine).Summary;
+
+    internal static (DueReviewsSummary Summary, DateTimeOffset? LatestDueAt) BuildDueSummaryWithLatestDue(
+        ReviewSelectionContext context,
+        ReviewPreferencesRecord preferences,
+        DateTimeOffset utcNow,
         ISchedulingEngine schedulingEngine)
     {
         var startOfUtcDay = new DateTimeOffset(utcNow.UtcDateTime.Date, TimeSpan.Zero);
@@ -81,6 +88,9 @@ public sealed class ReviewSessionService(
         var remainingBacklog = Math.Max(0, totalDueCount - estimatedSessionLimit);
 
         var activeDueCandidates = dueReviewCandidates.Concat(selectableNewCandidates).ToArray();
+        DateTimeOffset? latestDueAt = activeDueCandidates.Length > 0
+            ? activeDueCandidates.Max(candidate => candidate.SchedulingState.Due).ToUniversalTime()
+            : null;
         var topics = activeDueCandidates
             .SelectMany(candidate => (candidate.Concepts ?? [])
                 .Select(concept => (Concept: concept, Candidate: candidate)))
@@ -124,7 +134,7 @@ public sealed class ReviewSessionService(
             .ThenBy(topic => topic.ConceptId)
             .ToArray();
 
-        return new DueReviewsSummary(
+        var summary = new DueReviewsSummary(
             totalDueCount,
             overdueCount,
             selectableNewCount,
@@ -133,6 +143,8 @@ public sealed class ReviewSessionService(
             topics,
             upcomingNewCount,
             cappedNewCount);
+
+        return (summary, latestDueAt);
     }
 
     public async Task<ReviewSession?> StartOrResumeDailyAsync(

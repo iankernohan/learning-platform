@@ -62,7 +62,7 @@ public sealed class ReviewReminderDispatchServiceTests
         Assert.Equal(1, topic.DueCount);
 
         var formatted = ReviewReminderEmailFormatter.Format(sent);
-        Assert.Contains("1 review due (1 overdue)", formatted.Subject);
+        Assert.Contains("1 item ready for recall (1 overdue)", formatted.Subject);
         Assert.Contains("Spaced Repetition (1 due, 1 overdue) — Cognitive Science / Memory", formatted.PlainTextBody);
         Assert.Contains(ReviewUrl.ToString(), formatted.PlainTextBody);
     }
@@ -263,8 +263,17 @@ public sealed class ReviewReminderDispatchServiceTests
         var emailSender = new FakeReminderSender();
         var pushSender = new FakeWebPushSender();
         var dispatchRepo = new InMemoryDispatchRepository();
-        // Pre-claim email only for today.
-        dispatchRepo.Claims.Add((userId, DateOnly.FromDateTime(FixedUtcNow.UtcDateTime), ReviewReminderDispatch.EmailChannel));
+        // Pre-claim email only for today at the current watermark.
+        dispatchRepo.Claims.Add(new ReviewReminderDispatch(
+            Guid.NewGuid(),
+            userId,
+            DateOnly.FromDateTime(FixedUtcNow.UtcDateTime),
+            1,
+            0,
+            1,
+            FixedUtcNow,
+            ReviewReminderDispatch.EmailChannel,
+            FixedUtcNow.AddHours(-2)));
 
         var service = CreateService(
             [prefs],
@@ -467,6 +476,266 @@ public sealed class ReviewReminderDispatchServiceTests
         Assert.Empty(dispatchRepo.Claims);
     }
 
+    [Fact]
+    public async Task SuppressesNotificationWhenOnlyFuture24hNewOrDailyCappedNewItemsExist()
+    {
+        var futureUser = "user-future-new";
+        var cappedUser = "user-capped-new";
+        var conceptId = Guid.NewGuid();
+        var prefsFuture = new ReviewPreferencesRecord(
+            futureUser,
+            emailRemindersEnabled: true,
+            reminderEmail: "future@example.test",
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9,
+            pushRemindersEnabled: true);
+        var prefsCapped = new ReviewPreferencesRecord(
+            cappedUser,
+            maximumNewItemsPerUtcDay: 1,
+            emailRemindersEnabled: true,
+            reminderEmail: "capped@example.test",
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9,
+            pushRemindersEnabled: true);
+
+        var presentedTodayId = Guid.NewGuid();
+        var futureNew = CreateNewCandidate(conceptId, "Future Concept", FixedUtcNow.AddHours(-1), FixedUtcNow.AddHours(23));
+        var cappedNew = CreateNewCandidate(conceptId, "Capped Concept", FixedUtcNow.AddDays(-2), FixedUtcNow.AddHours(-2));
+
+        var sender = new FakeReminderSender();
+        var pushSender = new FakeWebPushSender();
+        var pushRepo = new InMemoryPushSubscriptionRepository([
+            CreatePushSubscription(futureUser, "https://web.push.apple.com/future"),
+            CreatePushSubscription(cappedUser, "https://web.push.apple.com/capped")
+        ]);
+        var dispatchRepo = new InMemoryDispatchRepository();
+        var service = CreateService(
+            [prefsFuture, prefsCapped],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>>
+            {
+                [futureUser] = [futureNew],
+                [cappedUser] = [cappedNew]
+            },
+            dispatchRepo,
+            sender,
+            new MutableTimeProvider(FixedUtcNow),
+            pushSender,
+            pushRepo,
+            new Dictionary<string, IReadOnlySet<Guid>>
+            {
+                [cappedUser] = new HashSet<Guid> { presentedTodayId }
+            });
+
+        var result = await service.DispatchAsync(CancellationToken.None);
+
+        Assert.Equal(2, result.SkippedZeroDueCount);
+        Assert.Equal(0, result.SentCount);
+        Assert.Equal(0, result.PushSentCount);
+        Assert.Empty(sender.SentMessages);
+        Assert.Empty(pushSender.SentPayloads);
+        Assert.Empty(dispatchRepo.Claims);
+    }
+
+    [Fact]
+    public async Task DispatchesFreshNotificationLaterSameDayWhenNewItemCrossesDueAndSkipsSubsequentTicks()
+    {
+        var userId = "user-same-day-watermark";
+        var prefs = new ReviewPreferencesRecord(
+            userId,
+            emailRemindersEnabled: true,
+            reminderEmail: "watermark@example.test",
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9,
+            pushRemindersEnabled: true);
+
+        var morningDue = new DateTimeOffset(2026, 12, 11, 8, 30, 0, TimeSpan.Zero);
+        var afternoonDue = new DateTimeOffset(2026, 12, 11, 16, 0, 0, TimeSpan.Zero);
+
+        var item1 = CreateDueCandidate(
+            userId,
+            Guid.NewGuid(),
+            "Morning Concept",
+            "Science",
+            "Physics",
+            morningDue,
+            SchedulingCardState.Review);
+        var item2 = CreateNewCandidate(
+            Guid.NewGuid(),
+            "Afternoon Concept",
+            afternoonDue.AddHours(-24),
+            afternoonDue);
+
+        var timeProvider = new MutableTimeProvider(new DateTimeOffset(2026, 12, 11, 9, 17, 0, TimeSpan.Zero));
+        var emailSender = new FakeReminderSender();
+        var pushSender = new FakeWebPushSender();
+        var pushRepo = new InMemoryPushSubscriptionRepository([
+            CreatePushSubscription(userId, "https://web.push.apple.com/watermark-1")
+        ]);
+        var dispatchRepo = new InMemoryDispatchRepository();
+        var service = CreateService(
+            [prefs],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>> { [userId] = [item1, item2] },
+            dispatchRepo,
+            emailSender,
+            timeProvider,
+            pushSender,
+            pushRepo);
+
+        // Tick 1 (09:17): item1 due (08:30), item2 still future (16:00) -> sent.
+        var tick1 = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(1, tick1.SentCount);
+        Assert.Equal(1, tick1.PushSentCount);
+        Assert.Equal(0, tick1.SkippedAlreadyDispatchedCount);
+        Assert.Single(emailSender.SentMessages);
+        Assert.Equal(1, emailSender.SentMessages[0].TotalDueCount);
+        var morningPush = Assert.Single(pushSender.SentPayloads);
+        Assert.Equal(1, morningPush.Payload.DueCount);
+
+        // Tick 2 (12:17): same due items -> skipped.
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 12, 17, 0, TimeSpan.Zero);
+        var tick2 = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(0, tick2.SentCount);
+        Assert.Equal(0, tick2.PushSentCount);
+        Assert.Equal(1, tick2.SkippedAlreadyDispatchedCount);
+
+        // Tick 3 (16:17): item2 crossed Due (16:00 > 08:30) -> fresh email & push sent.
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 16, 17, 0, TimeSpan.Zero);
+        var tick3 = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(1, tick3.SentCount);
+        Assert.Equal(1, tick3.PushSentCount);
+        Assert.Equal(0, tick3.SkippedAlreadyDispatchedCount);
+        Assert.Equal(2, emailSender.SentMessages.Count);
+        Assert.Equal(2, emailSender.SentMessages[1].TotalDueCount);
+        Assert.Equal(2, pushSender.SentPayloads.Count);
+        Assert.Equal(2, pushSender.SentPayloads[1].Payload.DueCount);
+        Assert.NotEqual(pushSender.SentPayloads[0].Payload.Tag, pushSender.SentPayloads[1].Payload.Tag);
+
+        // Tick 4 (17:17): no newly due items since 16:00 -> skipped.
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 17, 17, 0, TimeSpan.Zero);
+        var tick4 = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(0, tick4.SentCount);
+        Assert.Equal(0, tick4.PushSentCount);
+        Assert.Equal(1, tick4.SkippedAlreadyDispatchedCount);
+        Assert.Equal(4, dispatchRepo.Claims.Count); // 2 email + 2 push
+    }
+
+    [Fact]
+    public async Task SuppressesNotificationsDuringOvernightQuietHoursAndSendsNextDayOverdueFollowUp()
+    {
+        var userId = "user-quiet-hours";
+        var latePrefUser = "user-late-pref";
+        var prefs = new ReviewPreferencesRecord(
+            userId,
+            emailRemindersEnabled: true,
+            reminderEmail: "quiet@example.test",
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9);
+        var latePrefs = new ReviewPreferencesRecord(
+            latePrefUser,
+            emailRemindersEnabled: true,
+            reminderEmail: "late@example.test",
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 22);
+
+        var dueAt = new DateTimeOffset(2026, 12, 11, 21, 30, 0, TimeSpan.Zero);
+        var candidate1 = CreateDueCandidate(userId, Guid.NewGuid(), "Quiet Concept", null, null, dueAt, SchedulingCardState.Review);
+        var candidate2 = CreateDueCandidate(latePrefUser, Guid.NewGuid(), "Late Concept", null, null, dueAt, SchedulingCardState.Review);
+
+        var timeProvider = new MutableTimeProvider(new DateTimeOffset(2026, 12, 11, 22, 17, 0, TimeSpan.Zero));
+        var sender = new FakeReminderSender();
+        var dispatchRepo = new InMemoryDispatchRepository();
+        var service = CreateService(
+            [prefs, latePrefs],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>>
+            {
+                [userId] = [candidate1],
+                [latePrefUser] = [candidate2]
+            },
+            dispatchRepo,
+            sender,
+            timeProvider);
+
+        // 22:17: userId (pref 9) is in quiet hours (>= 22), latePrefUser (pref 22) is in its configured hour.
+        var lateEvening = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(1, lateEvening.SkippedOutsideWindowCount);
+        Assert.Equal(1, lateEvening.SentCount);
+        Assert.Equal("late@example.test", Assert.Single(sender.SentMessages).RecipientEmail);
+
+        // 23:17: both outside window (userId in quiet hours; latePrefUser past hour 22).
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 23, 17, 0, TimeSpan.Zero);
+        var midnightApproach = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(2, midnightApproach.SkippedOutsideWindowCount);
+        Assert.Equal(0, midnightApproach.SentCount);
+
+        // Next day 08:17: before ReminderHourLocal (9 and 22).
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 12, 8, 17, 0, TimeSpan.Zero);
+        var earlyMorning = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(2, earlyMorning.SkippedOutsideWindowCount);
+        Assert.Equal(0, earlyMorning.SentCount);
+
+        // Next day 09:17: userId receives one next-day overdue follow-up.
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 12, 9, 17, 0, TimeSpan.Zero);
+        var morning = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(1, morning.SentCount);
+        Assert.Equal(1, morning.SkippedOutsideWindowCount);
+
+        // Next day 10:17: userId is not spammed again on the same day.
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 12, 10, 17, 0, TimeSpan.Zero);
+        var midMorning = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(0, midMorning.SentCount);
+        Assert.Equal(1, midMorning.SkippedAlreadyDispatchedCount);
+        Assert.Equal(1, midMorning.SkippedOutsideWindowCount);
+    }
+
+    [Fact]
+    public async Task TransientFailureOnLaterSameDayDispatchReleasesOnlyFailedClaimAndPreservesEarlierClaim()
+    {
+        var userId = "user-partial-retry";
+        var prefs = new ReviewPreferencesRecord(
+            userId,
+            emailRemindersEnabled: true,
+            reminderEmail: "retry2@example.test",
+            reminderTimeZone: "UTC",
+            reminderHourLocal: 9);
+
+        var morningDue = new DateTimeOffset(2026, 12, 11, 8, 0, 0, TimeSpan.Zero);
+        var afternoonDue = new DateTimeOffset(2026, 12, 11, 15, 0, 0, TimeSpan.Zero);
+        var item1 = CreateDueCandidate(userId, Guid.NewGuid(), "First", null, null, morningDue, SchedulingCardState.Review);
+        var item2 = CreateNewCandidate(Guid.NewGuid(), "Second", afternoonDue.AddHours(-24), afternoonDue);
+
+        var timeProvider = new MutableTimeProvider(new DateTimeOffset(2026, 12, 11, 9, 17, 0, TimeSpan.Zero));
+        var sender = new FakeReminderSender();
+        var dispatchRepo = new InMemoryDispatchRepository();
+        var service = CreateService(
+            [prefs],
+            new Dictionary<string, IReadOnlyList<ReviewSelectionCandidate>> { [userId] = [item1, item2] },
+            dispatchRepo,
+            sender,
+            timeProvider);
+
+        var first = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(1, first.SentCount);
+        var morningClaim = Assert.Single(dispatchRepo.Claims);
+
+        // Afternoon item becomes due, but SMTP transiently fails.
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 15, 17, 0, TimeSpan.Zero);
+        sender.ThrowOnNextSend = true;
+        var failed = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(0, failed.SentCount);
+        Assert.Equal(1, failed.FailedCount);
+        var survivingClaim = Assert.Single(dispatchRepo.Claims);
+        Assert.Equal(morningClaim.Id, survivingClaim.Id);
+
+        // Next tick retries afternoon dispatch and succeeds without re-notifying morning-only watermark.
+        sender.ThrowOnNextSend = false;
+        timeProvider.UtcNow = new DateTimeOffset(2026, 12, 11, 16, 17, 0, TimeSpan.Zero);
+        var recovered = await service.DispatchAsync(CancellationToken.None);
+        Assert.Equal(1, recovered.SentCount);
+        Assert.Equal(0, recovered.FailedCount);
+        Assert.Equal(2, dispatchRepo.Claims.Count);
+        Assert.Equal(2, sender.SentMessages.Count);
+    }
+
     private sealed class CancelingWebPushSender(CancellationTokenSource cts) : IWebPushReminderSender
     {
         public Task<WebPushDeliveryResult> SendAsync(
@@ -487,17 +756,37 @@ public sealed class ReviewReminderDispatchServiceTests
         IReviewReminderSender sender,
         DateTimeOffset utcNow,
         IWebPushReminderSender? webPushSender = null,
-        IPushSubscriptionRepository? pushSubscriptionRepository = null) =>
+        IPushSubscriptionRepository? pushSubscriptionRepository = null,
+        IReadOnlyDictionary<string, IReadOnlySet<Guid>>? newItemsPresentedTodayByUser = null) =>
+        CreateService(
+            optedInPreferences,
+            candidatesByUser,
+            dispatchRepository,
+            sender,
+            new MutableTimeProvider(utcNow),
+            webPushSender,
+            pushSubscriptionRepository,
+            newItemsPresentedTodayByUser);
+
+    private static ReviewReminderDispatchService CreateService(
+        IReadOnlyList<ReviewPreferencesRecord> optedInPreferences,
+        IReadOnlyDictionary<string, IReadOnlyList<ReviewSelectionCandidate>> candidatesByUser,
+        IReviewReminderDispatchRepository dispatchRepository,
+        IReviewReminderSender sender,
+        TimeProvider timeProvider,
+        IWebPushReminderSender? webPushSender = null,
+        IPushSubscriptionRepository? pushSubscriptionRepository = null,
+        IReadOnlyDictionary<string, IReadOnlySet<Guid>>? newItemsPresentedTodayByUser = null) =>
         new(
             new FakePreferencesRepository(optedInPreferences),
             dispatchRepository,
-            new FakeSessionRepository(candidatesByUser),
+            new FakeSessionRepository(candidatesByUser, newItemsPresentedTodayByUser),
             new FakeSchedulingEngine(),
             sender,
             webPushSender ?? new UnavailableWebPushReminderSender(),
             pushSubscriptionRepository ?? new InMemoryPushSubscriptionRepository([]),
             new ReviewReminderDispatchOptions(ReviewUrl),
-            new FixedTimeProvider(utcNow));
+            timeProvider);
 
     private static PersonalLearning.Domain.Notifications.PushSubscriptionRecord CreatePushSubscription(
         string userId,
@@ -543,9 +832,39 @@ public sealed class ReviewReminderDispatchServiceTests
             Concepts: [new ReviewSelectionCandidateConcept(conceptId, conceptName)]);
     }
 
-    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    private static ReviewSelectionCandidate CreateNewCandidate(
+        Guid conceptId,
+        string conceptName,
+        DateTimeOffset createdAt,
+        DateTimeOffset dueAt)
     {
-        public override DateTimeOffset GetUtcNow() => utcNow;
+        var itemId = Guid.NewGuid();
+        var schedulingState = new SchedulingState(
+            itemId,
+            SchedulingCardState.New,
+            Step: null,
+            Stability: null,
+            Difficulty: null,
+            Due: dueAt,
+            LastReview: null);
+
+        return new ReviewSelectionCandidate(
+            itemId,
+            "New question prompt?",
+            RetrievalExerciseType.Recall,
+            IsActive: true,
+            CreatedAt: createdAt,
+            SchedulingState: schedulingState,
+            Subject: null,
+            Topic: null,
+            Concepts: [new ReviewSelectionCandidateConcept(conceptId, conceptName)]);
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public DateTimeOffset UtcNow { get; set; } = utcNow;
+
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
     private sealed class FakePreferencesRepository(IReadOnlyList<ReviewPreferencesRecord> optedIn)
@@ -563,14 +882,37 @@ public sealed class ReviewReminderDispatchServiceTests
 
     private sealed class InMemoryDispatchRepository : IReviewReminderDispatchRepository
     {
-        public HashSet<(string UserId, DateOnly DispatchDate, string Channel)> Claims { get; } = [];
+        private readonly object _gate = new();
 
-        public Task<bool> TryClaimDispatchAsync(ReviewReminderDispatch dispatch, CancellationToken cancellationToken) =>
-            Task.FromResult(Claims.Add((dispatch.UserId, dispatch.DispatchDate, dispatch.Channel)));
+        public List<ReviewReminderDispatch> Claims { get; } = [];
 
-        public Task ReleaseClaimAsync(string userId, DateOnly dispatchDate, string channel, CancellationToken cancellationToken)
+        public Task<bool> TryClaimDispatchAsync(ReviewReminderDispatch dispatch, CancellationToken cancellationToken)
         {
-            Claims.Remove((userId, dispatchDate, channel));
+            lock (_gate)
+            {
+                var alreadyCovered = Claims.Any(existing =>
+                    existing.UserId == dispatch.UserId &&
+                    existing.DispatchDate == dispatch.DispatchDate &&
+                    existing.Channel == dispatch.Channel &&
+                    existing.LatestDueAtNotified >= dispatch.LatestDueAtNotified);
+
+                if (alreadyCovered)
+                {
+                    return Task.FromResult(false);
+                }
+
+                Claims.Add(dispatch);
+                return Task.FromResult(true);
+            }
+        }
+
+        public Task ReleaseClaimAsync(Guid dispatchId, string userId, CancellationToken cancellationToken)
+        {
+            lock (_gate)
+            {
+                Claims.RemoveAll(existing => existing.Id == dispatchId && existing.UserId == userId);
+            }
+
             return Task.CompletedTask;
         }
     }
@@ -645,7 +987,8 @@ public sealed class ReviewReminderDispatchServiceTests
     }
 
     private sealed class FakeSessionRepository(
-        IReadOnlyDictionary<string, IReadOnlyList<ReviewSelectionCandidate>> candidatesByUser)
+        IReadOnlyDictionary<string, IReadOnlyList<ReviewSelectionCandidate>> candidatesByUser,
+        IReadOnlyDictionary<string, IReadOnlySet<Guid>>? newItemsPresentedTodayByUser = null)
         : IReviewSessionRepository
     {
         public Task<ReviewSelectionContext> GetSelectionContextAsync(
@@ -654,7 +997,11 @@ public sealed class ReviewReminderDispatchServiceTests
             CancellationToken cancellationToken)
         {
             candidatesByUser.TryGetValue(userId, out var candidates);
-            return Task.FromResult(new ReviewSelectionContext(candidates ?? [], new HashSet<Guid>()));
+            IReadOnlySet<Guid> presentedToday = newItemsPresentedTodayByUser is not null &&
+                newItemsPresentedTodayByUser.TryGetValue(userId, out var set)
+                    ? set
+                    : new HashSet<Guid>();
+            return Task.FromResult(new ReviewSelectionContext(candidates ?? [], presentedToday));
         }
 
         public Task<ReviewSession?> StartOrResumeAsync(

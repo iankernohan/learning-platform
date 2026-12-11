@@ -60,10 +60,10 @@ Rationale verified in the current codebase:
 2. **Lazy recovery of expired processing claims:** Knowledge-processing claims in `KnowledgeProcessingService` expire after 5 minutes and are reclaimed lazily on subsequent `POST /api/v1/sources/{sourceId}/process` requests; attempt IDs prevent stale workers from overwriting newer claims.
 3. **No background LLM traffic:** Keeping background jobs free of AI calls avoids unprompted outbound model traffic and reduces operational surface area (`spec/architecture.md` §11).
 
-**Supported proactive reminder scheduling (Owner Decisions D4, `#137`; D6, `#148`–`#152`):**
-- Opt-in Daily Email Digest and W3C Web Push (VAPID) reminders are triggered via `POST /api/v1/internal/reminders/dispatch` (authenticated with `X-Reminder-Dispatch-Secret` against `ReviewReminders__DispatchSecret`).
-- Both channels remain disabled by default (`ReviewReminders__Enabled=false`, `WebPush__Enabled=false`) and are independently idempotent per user, local day, and channel (`email` / `push`) in `review_reminder_dispatches`.
-- When enabled and provisioned by the owner, the owner-approved [`.github/workflows/dispatch-review-reminders.yml`](../.github/workflows/dispatch-review-reminders.yml) workflow runs on `schedule` (`17 */2 * * *`) and `workflow_dispatch`, warms up `/health/ready` across Render cold starts, and triggers `POST /api/v1/internal/reminders/dispatch` without storing or logging raw notes or answers.
+**Supported proactive reminder scheduling (Owner Decisions D4, `#137`; D6, `#148`–`#152`; D7c, `#169`):**
+- Opt-in FSRS Due-Time Recall Email and W3C Web Push (VAPID) reminders are triggered via `POST /api/v1/internal/reminders/dispatch` (authenticated with `X-Reminder-Dispatch-Secret` against `ReviewReminders__DispatchSecret`).
+- Both channels remain disabled by default (`ReviewReminders__Enabled=false`, `WebPush__Enabled=false`), enforce active local hours and overnight quiet hours (`ReminderHourLocal` through `21:59`, or the `ReminderHourLocal` hour if configured `>= 22`), stay silent when `TotalDueCount == 0`, and use per-user, local-day, channel (`email` / `push`), and `LatestDueAtNotified` watermark deduplication in `review_reminder_dispatches`.
+- When enabled and provisioned by the owner, the owner-approved [`.github/workflows/dispatch-review-reminders.yml`](../.github/workflows/dispatch-review-reminders.yml) workflow runs on `schedule` (`17 * * * *`) and `workflow_dispatch`, warms up `/health/ready` across Render free-tier cold starts, and triggers `POST /api/v1/internal/reminders/dispatch` without storing or logging raw notes or answers.
 - Other future triggers (such as queued asynchronous source processing retries or periodic cleanup of expired transient data) remain unimplemented until needed.
 
 Any scheduled job must remain idempotent (`spec/architecture.md` §11) so duplicate execution never creates duplicate retrieval items, review sessions, reminder emails, or push notifications.
@@ -156,7 +156,7 @@ Provisioning live VAPID keys, `ReviewReminders__DispatchSecret`, Render environm
    - **Repository Secret:** `REMINDER_DISPATCH_SECRET` — must match Render's `ReviewReminders__DispatchSecret`.
    - **Repository Variable:** `REMINDER_API_BASE_URL` — exact HTTPS origin of the Render API (e.g., `https://<service>.onrender.com`, no trailing path). If unset, the workflow falls back to `vars.VITE_API_BASE_URL`.
    - **Skip-when-unconfigured behavior:** Until both the API base URL variable and `REMINDER_DISPATCH_SECRET` are configured, the workflow exits `0` with a clear `::notice::` rather than failing scheduled runs prior to owner provisioning.
-   - **Cold-start & log hygiene behavior:** The workflow runs on `schedule` (`17 */2 * * *`) and `workflow_dispatch` with `permissions: {}` and `concurrency` (`cancel-in-progress: false`), warms up `GET /health/ready` (up to 4 attempts, `--max-time 45`), then posts `POST /api/v1/internal/reminders/dispatch` with `X-Reminder-Dispatch-Secret` (`--max-time 90`, bounded retries on `000`/`502`/`503`/`504`). It never logs `REMINDER_DISPATCH_SECRET` or raw response bodies—only HTTP status codes and aggregate dispatch counts.
+   - **Cold-start & log hygiene behavior:** The workflow runs on `schedule` (`17 * * * *`) and `workflow_dispatch` with `permissions: {}` and `concurrency` (`cancel-in-progress: false`), warms up `GET /health/ready` (up to 8 attempts, `--max-time 60`), then posts `POST /api/v1/internal/reminders/dispatch` with `X-Reminder-Dispatch-Secret` (`--max-time 90`, bounded retries on `000`/`502`/`503`/`504`). It never logs `REMINDER_DISPATCH_SECRET` or raw response bodies—only HTTP status codes and aggregate dispatch counts.
    - **GitHub 60-day inactivity pause:** In public repositories, GitHub Actions automatically disables `schedule` workflows after 60 days without repository commits and notifies the owner. To resume scheduled reminders after a pause, open **Actions → Dispatch Review Reminders → Enable workflow** in the GitHub UI (or run `gh workflow enable dispatch-review-reminders.yml`).
 
 ---
@@ -182,7 +182,7 @@ Before applying migrations to a production Supabase PostgreSQL database (only af
      --startup-project src/PersonalLearning.Infrastructure \
      --output /tmp/learning-migrations.sql
    ```
-3. **Review `/tmp/learning-migrations.sql`:** Confirm all statements are additive (`InitialLearningSources` through `AddReviewReminderDispatchChannel`, including M12/M13 migrations `20261206005517_AddReviewSessionItemFollowUpTurns`, `20261206025913_AddReviewReminders`, `20261206175724_AddPushSubscriptionsAndPreferences`, and `20261206181828_AddReviewReminderDispatchChannel` — 15 `public` tables including `__EFMigrationsHistory`) and contain no unexpected `DROP` or destructive `ALTER` statements.
+3. **Review `/tmp/learning-migrations.sql`:** Confirm all statements are additive (`InitialLearningSources` through `AddReviewReminderDispatchWatermark`, including M12/M13/M15-2 migrations `20261206005517_AddReviewSessionItemFollowUpTurns`, `20261206025913_AddReviewReminders`, `20261206175724_AddPushSubscriptionsAndPreferences`, `20261206181828_AddReviewReminderDispatchChannel`, and `20261211194847_AddReviewReminderDispatchWatermark` — 15 `public` tables including `__EFMigrationsHistory`) and contain no unexpected `DROP` or destructive `ALTER` statements. Specifically verify `AddReviewReminderDispatchWatermark` only adds `LatestDueAtNotified` (`timestamptz`), initializes it from `DispatchedAt` on existing rows without dropping rows, and updates the unique index to `IX_review_reminder_dispatches_watermark`.
 4. **Apply only after explicit owner approval:** Execute against the approved production Supabase PostgreSQL target (via `psql -v ON_ERROR_STOP=1` with the reviewed script or `dotnet ef database update` using the direct/session connection string).
 
 ### 4.2 Supabase PostgREST / Row Level Security (RLS) Lockdown
@@ -225,8 +225,22 @@ Because `web/` embeds `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Supab
      public.provider_consents
    FROM anon, authenticated;
    ```
-2. **Additional PostgREST defense in depth:** In Supabase Project Settings → API, remove `public` from PostgREST's **Exposed schemas** if PostgREST is unused, and verify `ALTER DEFAULT PRIVILEGES` for any future tables.
-3. **Verify role access:** If using a separate least-privilege backend Postgres role instead of `postgres`, verify it has explicit table privileges and `BYPASSRLS` (or explicit backend-role policies) against a staging database before production cutover.
+2. **Verify RLS and table grants after applying migrations (including M15-2):** Confirm in Supabase SQL Editor that `review_reminder_dispatches` (and all other `public` tables) still have `relrowsecurity = true` and zero privileges granted to `anon` or `authenticated`:
+   ```sql
+   SELECT c.relname, c.relrowsecurity
+   FROM pg_class c
+   JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public'
+     AND c.relkind = 'r'
+   ORDER BY c.relname;
+
+   SELECT grantee, table_name, privilege_type
+   FROM information_schema.role_table_grants
+   WHERE table_schema = 'public'
+     AND grantee IN ('anon', 'authenticated');
+   ```
+3. **Additional PostgREST defense in depth:** In Supabase Project Settings → API, remove `public` from PostgREST's **Exposed schemas** if PostgREST is unused, and verify `ALTER DEFAULT PRIVILEGES` for any future tables.
+4. **Verify role access:** If using a separate least-privilege backend Postgres role instead of `postgres`, verify it has explicit table privileges and `BYPASSRLS` (or explicit backend-role policies) against a staging database before production cutover.
 
 ### 4.3 Non-Destructive Rollback Procedure
 

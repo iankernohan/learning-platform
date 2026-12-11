@@ -21,7 +21,8 @@ public static class WebPushReminderPayloadFormatter
         int overdueCount,
         int topicCount,
         Uri reviewUrl,
-        DateOnly dispatchDate)
+        DateOnly dispatchDate,
+        DateTimeOffset? latestDueAt = null)
     {
         ArgumentNullException.ThrowIfNull(reviewUrl);
         if (totalDueCount < 0)
@@ -39,14 +40,14 @@ public static class WebPushReminderPayloadFormatter
             throw new ArgumentOutOfRangeException(nameof(topicCount));
         }
 
-        var dueWord = totalDueCount == 1 ? "review" : "reviews";
-        var title = totalDueCount == 1
-            ? "1 review due"
-            : $"{totalDueCount} reviews due";
+        var itemWord = totalDueCount == 1 ? "item" : "items";
+        var title = $"{totalDueCount} {itemWord} ready for recall";
 
-        var body = BuildBody(totalDueCount, overdueCount, topicCount, dueWord);
+        var body = BuildBody(totalDueCount, overdueCount, topicCount, itemWord);
         var url = BuildDeepLinkUrl(reviewUrl).ToString();
-        var tag = $"review-reminder-{dispatchDate:yyyy-MM-dd}";
+        var tag = latestDueAt is { } watermark
+            ? $"recall-reminder-{dispatchDate:yyyy-MM-dd}-{watermark.ToUniversalTime():yyyyMMddTHHmmssZ}"
+            : $"recall-reminder-{dispatchDate:yyyy-MM-dd}";
 
         return new WebPushReminderPayload(
             title,
@@ -57,19 +58,19 @@ public static class WebPushReminderPayloadFormatter
             tag);
     }
 
-    private static string BuildBody(int totalDueCount, int overdueCount, int topicCount, string dueWord)
+    private static string BuildBody(int totalDueCount, int overdueCount, int topicCount, string itemWord)
     {
         var baseText = overdueCount > 0
-            ? $"You have {totalDueCount} {dueWord} due ({overdueCount} overdue)."
-            : $"You have {totalDueCount} {dueWord} due.";
+            ? $"You have {totalDueCount} {itemWord} ready for recall ({overdueCount} overdue)."
+            : $"You have {totalDueCount} {itemWord} ready for recall.";
 
         if (topicCount > 0)
         {
             var topicWord = topicCount == 1 ? "topic" : "topics";
-            return $"{baseText} {topicCount} {topicWord} ready for review.";
+            return $"{baseText} {topicCount} {topicWord} due.";
         }
 
-        return $"{baseText} Tap to start your review session.";
+        return $"{baseText} Tap to start your recall session.";
     }
 
     private static Uri BuildDeepLinkUrl(Uri reviewUrl)
