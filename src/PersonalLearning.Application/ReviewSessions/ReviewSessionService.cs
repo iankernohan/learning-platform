@@ -268,6 +268,7 @@ public sealed class ReviewSessionService(
                 currentUser.Subject,
                 cancellationToken);
             if (latest?.SessionItemId != sessionItemId ||
+                latest.SessionCompletedAt is not null ||
                 latest.Answer != (isFollowUp ? context.Answer : answer) ||
                 (isFollowUp && latest.FollowUpAnswer != answer))
             {

@@ -1228,8 +1228,23 @@ public sealed class KnowledgeApiTests
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
-        var session = await dbContext.ReviewSessions.SingleAsync(reviewSession => reviewSession.Id == sessionId);
-        session.Complete(DateTimeOffset.UtcNow);
+        var now = DateTimeOffset.UtcNow;
+        var session = await dbContext.ReviewSessions
+            .Include(reviewSession => reviewSession.Items)
+            .SingleAsync(reviewSession => reviewSession.Id == sessionId);
+        foreach (var item in session.Items.OrderBy(item => item.Order))
+        {
+            if (item.CompletedAt is null && session.CompletedAt is null)
+            {
+                if (string.IsNullOrWhiteSpace(item.Answer) || string.IsNullOrWhiteSpace(item.EvaluationJson))
+                {
+                    item.SetEvaluation("Completed answer", null, "{}");
+                }
+
+                session.CompleteCurrentItem(item, now);
+            }
+        }
+
         await dbContext.SaveChangesAsync();
     }
 

@@ -1226,6 +1226,92 @@ public sealed class ReviewSessionsApiTests
         Assert.Equal(2, dueAfterDoc.RootElement.GetProperty("totalDueCount").GetInt32());
     }
 
+    [PostgresFact]
+    public async Task ConfirmAndSubmitAnswerOnEarlyEndedSessionReturnConflictWithoutMutatingSchedule()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+
+        var itemIds = await SeedItemsAsync(factory, "owner", count: 1);
+
+        using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var sessionItemId = started.RootElement.GetProperty("currentItem").GetProperty("sessionItemId").GetGuid();
+
+        using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "A neural network learns patterns.");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+
+        SchedulingState stateBeforeEnd;
+        await using (var beforeScope = factory.Services.CreateAsyncScope())
+        {
+            var db = beforeScope.ServiceProvider.GetRequiredService<LearningDbContext>();
+            stateBeforeEnd = (await db.RetrievalItemSchedulingStates
+                .AsNoTracking()
+                .SingleAsync(state => state.RetrievalItemId == itemIds[0]))
+                .ToSchedulingState();
+        }
+
+        using var end = await owner.PostAsync($"/api/v1/review-sessions/{sessionId}/end", null);
+        Assert.Equal(HttpStatusCode.OK, end.StatusCode);
+
+        using var staleConfirm = await ConfirmAsync(owner, sessionId, sessionItemId, "Good");
+        using var staleAnswer = await SubmitAsync(owner, sessionId, sessionItemId, "Another attempt.");
+        Assert.Equal(HttpStatusCode.Conflict, staleConfirm.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, staleAnswer.StatusCode);
+
+        await using var afterScope = factory.Services.CreateAsyncScope();
+        var afterDb = afterScope.ServiceProvider.GetRequiredService<LearningDbContext>();
+        Assert.Empty(await afterDb.ReviewLogs.AsNoTracking().ToArrayAsync());
+        var stateAfterEnd = (await afterDb.RetrievalItemSchedulingStates
+            .AsNoTracking()
+            .SingleAsync(state => state.RetrievalItemId == itemIds[0]))
+            .ToSchedulingState();
+        Assert.Equal(stateBeforeEnd, stateAfterEnd);
+    }
+
+    [PostgresFact]
+    public async Task IncludeEarlyNewDoesNotChurnUnfinishedSessionWhenDailyNewCapIsExhausted()
+    {
+        await using var factory = new ReviewApiFactory(useUnavailableEvaluator: false);
+        using var owner = await factory.CreateDatabaseClientAsync();
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
+
+        var dueTopic = await SeedConceptItemsAsync(factory, "owner", "Biology", "Genetics", "DNA", count: 1);
+        await SetDueItemsAsync(factory, dueTopic.ItemIds);
+        await SeedConceptItemsAsync(
+            factory,
+            "owner",
+            "Physics",
+            "Thermodynamics",
+            "Entropy",
+            count: 1,
+            createdAt: DateTimeOffset.UtcNow);
+        await UpdatePreferencesAsync(owner, targetDuration: 10, maximumDue: 20, maximumNew: 0, retention: 0.9);
+
+        using var start = await owner.PostAsync("/api/v1/review-sessions/daily", null);
+        using var started = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, start.StatusCode);
+        var sessionId = started.RootElement.GetProperty("id").GetGuid();
+        var sessionItemId = started.RootElement.GetProperty("currentItem").GetProperty("sessionItemId").GetGuid();
+
+        using var answer = await SubmitAsync(owner, sessionId, sessionItemId, "A neural network learns patterns.");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+
+        using var earlyLaunch = await owner.PostAsync(
+            "/api/v1/review-sessions/daily",
+            JsonContent(new { includeEarlyNew = true }));
+        using var resumed = JsonDocument.Parse(await earlyLaunch.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, earlyLaunch.StatusCode);
+        Assert.Equal(sessionId, resumed.RootElement.GetProperty("id").GetGuid());
+        Assert.Equal(JsonValueKind.Null, resumed.RootElement.GetProperty("completedAt").ValueKind);
+        Assert.Equal(
+            "A neural network learns patterns.",
+            resumed.RootElement.GetProperty("currentItem").GetProperty("answer").GetString());
+    }
+
     private static async Task<(Guid ConceptId, Guid[] ItemIds)> SeedConceptItemsAsync(
         ReviewApiFactory factory,
         string userId,
