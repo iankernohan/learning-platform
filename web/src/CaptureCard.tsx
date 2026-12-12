@@ -23,18 +23,21 @@ export function CaptureCard({
   onSourceProcessed,
   onOpenSources,
   onReviewSource,
+  onPracticeNow,
 }: {
   token: string
   onSourceCaptured?: (source: LearningSource) => void
   onSourceProcessed?: () => void
   onOpenSources?: () => void
   onReviewSource?: (source: LearningSource) => void
+  onPracticeNow?: () => void
 }) {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [success, setSuccess] = useState('')
   const [fallbackNotice, setFallbackNotice] = useState('')
   const [lastSavedSource, setLastSavedSource] = useState<LearningSource | null>(null)
+  const [generatedItemsCount, setGeneratedItemsCount] = useState(0)
   const [showOptionalDetails, setShowOptionalDetails] = useState(false)
   const [originalText, setOriginalText] = useState('')
   const [subject, setSubject] = useState('')
@@ -47,6 +50,7 @@ export function CaptureCard({
     setFormError('')
     setSuccess('')
     setFallbackNotice('')
+    setGeneratedItemsCount(0)
     if (!originalText.trim()) {
       setFormError('Original text must not be empty.')
       return
@@ -71,7 +75,10 @@ export function CaptureCard({
       if (result.extracted) {
         const parts = ['Source saved and knowledge extracted.']
         if (result.itemsGenerated > 0) {
-          parts.push(`Generated ${result.itemsGenerated} retrieval ${result.itemsGenerated === 1 ? 'item' : 'items'}.`)
+          setGeneratedItemsCount(result.itemsGenerated)
+          parts.push(
+            `Generated ${result.itemsGenerated} recall ${result.itemsGenerated === 1 ? 'item' : 'items'} · first recall scheduled in 24 hours.`,
+          )
           onSourceProcessed?.()
         }
         if (result.needsReviewCount > 0) {
@@ -116,14 +123,19 @@ export function CaptureCard({
             <Alert
               severity="success"
               action={
-                lastSavedSource && (onReviewSource || onOpenSources) ? (
+                (generatedItemsCount > 0 && onPracticeNow) || (lastSavedSource && (onReviewSource || onOpenSources)) ? (
                   <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    {onReviewSource && (
+                    {generatedItemsCount > 0 && onPracticeNow && (
+                      <Button size="small" color="inherit" onClick={onPracticeNow}>
+                        Practice now
+                      </Button>
+                    )}
+                    {lastSavedSource && onReviewSource && (
                       <Button size="small" color="inherit" onClick={() => onReviewSource(lastSavedSource)}>
                         Review knowledge
                       </Button>
                     )}
-                    {onOpenSources && (
+                    {lastSavedSource && onOpenSources && (
                       <Button size="small" color="inherit" onClick={onOpenSources}>
                         View in Sources
                       </Button>

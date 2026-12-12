@@ -13,6 +13,7 @@ import {
 import { alpha } from '@mui/material/styles'
 import { getProgressDashboard } from './progress'
 import type { ProgressDashboard as Progress } from './progress'
+import { formatRelativeRecallTime, formatScheduleDate, formatScheduleDateAutoYear } from './fsrsScheduleFormat'
 
 function isEmpty(progress: Progress) {
   const { counts } = progress
@@ -207,6 +208,116 @@ export function ProgressDashboard({ token }: { token: string }) {
                 }
               />
             </Box>
+
+            {progress.upcomingSchedule && (() => {
+              const upcoming = progress.upcomingSchedule
+              const daily = upcoming.dailyForecast ?? []
+              const maxDayCount = Math.max(1, ...daily.map((day) => day.count))
+              const hasUpcoming = Boolean(upcoming.nextDueAt) || daily.some((day) => day.count > 0)
+              const nextDateLabel = upcoming.nextDueAt
+                ? formatScheduleDateAutoYear(upcoming.nextDueAt)
+                : null
+              return (
+                <Stack spacing={1.25}>
+                  <Box>
+                    <Typography component="h3" variant="h6">
+                      Upcoming recalls
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {upcoming.nextDueAt
+                        ? `Next recall ${formatRelativeRecallTime(upcoming.nextDueAt)} (${nextDateLabel}) · 7-day UTC forecast`
+                        : 'No upcoming recalls scheduled yet.'}
+                    </Typography>
+                  </Box>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      label={`Next 24h: ${upcoming.dueWithin24HoursCount}`}
+                      sx={{ fontVariantNumeric: 'tabular-nums' }}
+                    />
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      label={`Next 7 days: ${upcoming.dueWithin7DaysCount}`}
+                      sx={{ fontVariantNumeric: 'tabular-nums' }}
+                    />
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      label={`Next 30 days: ${upcoming.dueWithin30DaysCount}`}
+                      sx={{ fontVariantNumeric: 'tabular-nums' }}
+                    />
+                  </Stack>
+                  {!hasUpcoming ? (
+                    <Box
+                      sx={{
+                        px: 2,
+                        py: 1.75,
+                        border: 1,
+                        borderColor: 'divider',
+                        borderRadius: 2,
+                        bgcolor: 'background.default',
+                      }}
+                    >
+                      <Typography variant="body2" color="text.secondary">
+                        No future recalls scheduled. Capture notes or complete a recall session to build your FSRS schedule.
+                      </Typography>
+                    </Box>
+                  ) : (
+                    <Stack
+                      divider={<Divider />}
+                      sx={{
+                        border: 1,
+                        borderColor: 'divider',
+                        borderRadius: 2,
+                        bgcolor: 'background.default',
+                      }}
+                    >
+                      {daily.map((day, index) => {
+                        const dayLabel =
+                          index === 0
+                            ? 'Today'
+                            : index === 1
+                              ? 'Tomorrow'
+                              : formatScheduleDate(`${day.date}T00:00:00Z`, { timeZone: 'UTC' })
+                        const barValue = day.count === 0 ? 0 : Math.round((day.count / maxDayCount) * 100)
+                        return (
+                          <Stack
+                            key={day.date}
+                            direction="row"
+                            spacing={1.5}
+                            sx={{ px: 2, py: 1.25, alignItems: 'center' }}
+                          >
+                            <Typography variant="body2" sx={{ fontWeight: 550, minWidth: 88, flexShrink: 0 }}>
+                              {dayLabel}
+                            </Typography>
+                            <LinearProgress
+                              variant="determinate"
+                              value={barValue}
+                              aria-label={`${day.date} upcoming recalls`}
+                              sx={{
+                                flex: 1,
+                                height: 6,
+                                borderRadius: 999,
+                                bgcolor: (theme) => alpha(theme.palette.text.primary, 0.08),
+                              }}
+                            />
+                            <Typography
+                              variant="body2"
+                              color={day.count === 0 ? 'text.secondary' : 'text.primary'}
+                              sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', minWidth: 56, textAlign: 'right' }}
+                            >
+                              {day.count} {day.count === 1 ? 'item' : 'items'}
+                            </Typography>
+                          </Stack>
+                        )
+                      })}
+                    </Stack>
+                  )}
+                </Stack>
+              )
+            })()}
 
             <Stack spacing={1.25}>
               <Box>

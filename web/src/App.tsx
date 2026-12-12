@@ -30,6 +30,7 @@ import type { ProviderConsent } from './providerConsent'
 import { getDueSummary } from './reviewSessions'
 import type { DueTopicSummary } from './reviewSessions'
 import type { LearningSource } from './sources'
+import { formatRelativeRecallTime, formatScheduleDateAutoYear } from './fsrsScheduleFormat'
 
 type WorkspaceView = 'workspace' | 'sources' | 'review' | 'progress' | 'settings'
 
@@ -37,6 +38,8 @@ interface DueSummary {
   due: number
   overdue: number
   activeRetrievalItems: number
+  upcomingNewCount: number
+  nextDueAt: string | null
   topics?: DueTopicSummary[]
 }
 
@@ -217,7 +220,7 @@ function DueReviewStrip({
   onStartReview,
 }: {
   summary: DueSummary | null
-  onStartReview: (conceptId?: string) => void
+  onStartReview: (conceptId?: string, includeEarlyNew?: boolean) => void
 }) {
   if (!summary) return null
 
@@ -241,7 +244,7 @@ function DueReviewStrip({
         <Stack spacing={1} sx={{ flex: 1, minWidth: 200 }}>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
             <Typography variant="body1" sx={{ fontWeight: 600 }}>
-              {summary.due} {summary.due === 1 ? 'review' : 'reviews'} due
+              {summary.due} {summary.due === 1 ? 'item' : 'items'} ready for recall
             </Typography>
             {summary.overdue > 0 && (
               <Chip size="small" color="warning" variant="outlined" label={`${summary.overdue} overdue`} />
@@ -263,21 +266,28 @@ function DueReviewStrip({
           )}
         </Stack>
         <Button variant="contained" size="small" sx={{ minHeight: 44 }} onClick={() => onStartReview()}>
-          Start review
+          Start recall
         </Button>
       </Paper>
     )
   }
 
-  if (summary.activeRetrievalItems > 0) {
+  if (summary.activeRetrievalItems > 0 || summary.nextDueAt) {
+    const nextDate = summary.nextDueAt
+      ? formatScheduleDateAutoYear(summary.nextDueAt)
+      : null
     return (
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 0.5, gap: 1 }}>
-        <Typography variant="body2" color="text.secondary">
-          All caught up · no reviews due right now.
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 0.5, gap: 1, flexWrap: 'wrap' }}>
+        <Typography variant="body2" color="text.secondary" title={nextDate ? `Scheduled for ${nextDate}` : undefined}>
+          {summary.nextDueAt
+            ? `All caught up · next recall ${formatRelativeRecallTime(summary.nextDueAt)}`
+            : 'All caught up · no recalls due right now.'}
         </Typography>
-        <Button size="small" sx={{ minHeight: 40, flexShrink: 0 }} onClick={() => onStartReview()}>
-          Open review
-        </Button>
+        {summary.upcomingNewCount > 0 && (
+          <Button size="small" sx={{ minHeight: 40, flexShrink: 0 }} onClick={() => onStartReview(undefined, true)}>
+            Practice new items
+          </Button>
+        )}
       </Box>
     )
   }
@@ -397,6 +407,7 @@ function AppContent() {
   const [view, setView] = useState<WorkspaceView>(() => initialViewFromUrl())
   const [autoStartReview, setAutoStartReview] = useState(false)
   const [selectedConceptId, setSelectedConceptId] = useState<string | null>(null)
+  const [includeEarlyNew, setIncludeEarlyNew] = useState(false)
   const [consent, setConsent] = useState<ProviderConsent | null>(null)
   const [consentDismissed, setConsentDismissed] = useState(false)
   const [dueSummary, setDueSummary] = useState<DueSummary | null>(null)
@@ -411,21 +422,25 @@ function AppContent() {
     Promise.allSettled([getProgressDashboard(token), getDueSummary(token)])
       .then(([dashboardResult, dueResult]) => {
         if (dueSummaryRequestRef.current !== requestId) return
+        const duePayload = dueResult.status === 'fulfilled' ? dueResult.value : null
         if (dashboardResult.status === 'fulfilled') {
           const dashboard = dashboardResult.value
           setDueSummary({
             due: dashboard.counts.due.due,
             overdue: dashboard.counts.due.overdue,
             activeRetrievalItems: dashboard.counts.activeRetrievalItems,
-            topics: dueResult.status === 'fulfilled' ? dueResult.value.topics : undefined,
+            upcomingNewCount: duePayload?.upcomingNewCount ?? 0,
+            nextDueAt: duePayload?.nextDueAt ?? dashboard.upcomingSchedule?.nextDueAt ?? null,
+            topics: duePayload?.topics,
           })
-        } else if (dueResult.status === 'fulfilled') {
-          const due = dueResult.value
+        } else if (duePayload) {
           setDueSummary({
-            due: due.totalDueCount,
-            overdue: due.overdueCount,
-            activeRetrievalItems: due.totalDueCount,
-            topics: due.topics,
+            due: duePayload.totalDueCount,
+            overdue: duePayload.overdueCount,
+            activeRetrievalItems: duePayload.totalDueCount,
+            upcomingNewCount: duePayload.upcomingNewCount ?? 0,
+            nextDueAt: duePayload.nextDueAt ?? null,
+            topics: duePayload.topics,
           })
         } else {
           setDueSummary(null)
@@ -456,6 +471,7 @@ function AppContent() {
         }
         setAutoStartReview(false)
         setSelectedConceptId(null)
+        setIncludeEarlyNew(false)
       }
     })
     return () => subscription.unsubscribe()
@@ -521,8 +537,9 @@ function AppContent() {
     setView('sources')
   }
 
-  function openReview(autoStart: boolean, conceptId: string | null = null) {
+  function openReview(autoStart: boolean, conceptId: string | null = null, earlyNew = false) {
     setSelectedConceptId(conceptId)
+    setIncludeEarlyNew(earlyNew)
     setAutoStartReview(autoStart)
     setView('review')
   }
@@ -660,7 +677,7 @@ function AppContent() {
               <Stack spacing={3}>
                 <DueReviewStrip
                   summary={dueSummary}
-                  onStartReview={(conceptId) => openReview(true, conceptId ?? null)}
+                  onStartReview={(conceptId, earlyNew) => openReview(true, conceptId ?? null, earlyNew ?? false)}
                 />
                 <CaptureCard
                   key={`${session.user.id}-capture`}
@@ -674,6 +691,7 @@ function AppContent() {
                   onSourceProcessed={() => refreshDueSummary(session.access_token)}
                   onOpenSources={() => openSources(null)}
                   onReviewSource={(savedSource) => openSources(savedSource)}
+                  onPracticeNow={() => openReview(true, null, true)}
                 />
               </Stack>
             </Box>
@@ -691,10 +709,11 @@ function AppContent() {
 
             {view === 'review' && (
               <ReviewFlow
-                key={`${session.user.id}-review-${selectedConceptId ?? 'daily'}`}
+                key={`${session.user.id}-review-${selectedConceptId ?? 'daily'}-${includeEarlyNew ? 'early' : 'due'}`}
                 token={session.access_token}
                 autoStart={autoStartReview}
                 conceptId={selectedConceptId}
+                includeEarlyNew={includeEarlyNew}
                 onSessionComplete={() => {
                   refreshDueSummary(session.access_token)
                 }}

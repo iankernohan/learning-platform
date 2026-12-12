@@ -101,3 +101,42 @@ export function formatNextRecallStatus(
   })
   return `Next recall: ${dateText}`
 }
+
+export function formatRelativeRecallTime(
+  dueIso: string,
+  options?: { now?: Date },
+): string {
+  const dueMs = new Date(dueIso).getTime()
+  if (Number.isNaN(dueMs)) return ''
+  const nowMs = (options?.now ?? new Date()).getTime()
+  const deltaMs = dueMs - nowMs
+  if (deltaMs <= 0) return 'now'
+
+  const deltaHours = deltaMs / 3_600_000
+  if (deltaHours < 1) {
+    const minutes = Math.max(1, Math.round(deltaMs / 60_000))
+    return `in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
+  }
+
+  if (deltaHours < 24) {
+    const hours = Math.max(1, Math.round(deltaHours))
+    return `in ${hours} ${hours === 1 ? 'hour' : 'hours'}`
+  }
+
+  return `in ${formatIntervalWords(deltaHours / 24, deltaHours)}`
+}
+
+export function formatScheduleDateAutoYear(
+  dueIso: string,
+  options?: ScheduleFormatOptions & { now?: Date },
+): string {
+  const dueMs = new Date(dueIso).getTime()
+  if (Number.isNaN(dueMs)) return dueIso
+  const nowMs = (options?.now ?? new Date()).getTime()
+  const includeYear = new Date(dueMs).getUTCFullYear() !== new Date(nowMs).getUTCFullYear()
+  return formatScheduleDate(dueIso, {
+    includeYear,
+    timeZone: options?.timeZone,
+    locale: options?.locale,
+  })
+}

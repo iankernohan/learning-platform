@@ -36,14 +36,32 @@ public static class DashboardEndpoints
                 .ToArray(),
             dashboard.MissedConcepts
                 .Select(concept => new MissedConceptResponse(concept.ConceptId, concept.Name, concept.AgainCount))
-                .ToArray()));
+                .ToArray(),
+            new UpcomingScheduleResponse(
+                dashboard.UpcomingSchedule.NextDueAt,
+                dashboard.UpcomingSchedule.DueWithin24HoursCount,
+                dashboard.UpcomingSchedule.DueWithin7DaysCount,
+                dashboard.UpcomingSchedule.DueWithin30DaysCount,
+                dashboard.UpcomingSchedule.DailyForecast
+                    .Select(day => new UpcomingDayForecastResponse(day.Date.ToString("yyyy-MM-dd"), day.Count))
+                    .ToArray())));
     }
 }
 
 public sealed record ProgressDashboardResponse(
     ProgressCountsResponse Counts,
     IReadOnlyList<WeeklyAccuracyResponse> WeeklyAccuracy,
-    IReadOnlyList<MissedConceptResponse> MissedConcepts);
+    IReadOnlyList<MissedConceptResponse> MissedConcepts,
+    UpcomingScheduleResponse UpcomingSchedule);
+
+public sealed record UpcomingScheduleResponse(
+    DateTimeOffset? NextDueAt,
+    int DueWithin24HoursCount,
+    int DueWithin7DaysCount,
+    int DueWithin30DaysCount,
+    IReadOnlyList<UpcomingDayForecastResponse> DailyForecast);
+
+public sealed record UpcomingDayForecastResponse(string Date, int Count);
 
 public sealed record ProgressCountsResponse(
     int Sources,

@@ -24,10 +24,24 @@ public sealed record WeeklyAccuracy(
     public double? Accuracy => EvaluatedCount == 0 ? null : (double)CorrectCount / EvaluatedCount;
 }
 
+public sealed record UpcomingDayForecast(DateOnly Date, int Count);
+
+public sealed record UpcomingSchedule(
+    DateTimeOffset? NextDueAt,
+    int DueWithin24HoursCount,
+    int DueWithin7DaysCount,
+    int DueWithin30DaysCount,
+    IReadOnlyList<UpcomingDayForecast> DailyForecast);
+
+public sealed record UpcomingScheduleData(
+    DateTimeOffset? NextDueAt,
+    IReadOnlyList<DateTimeOffset> FutureDueWithin30Days);
+
 public sealed record ProgressDashboard(
     ProgressCounts Counts,
     IReadOnlyList<WeeklyAccuracy> WeeklyAccuracy,
-    IReadOnlyList<MissedConcept> MissedConcepts);
+    IReadOnlyList<MissedConcept> MissedConcepts,
+    UpcomingSchedule UpcomingSchedule);
 
 public interface IProgressDashboardRepository
 {
@@ -48,5 +62,11 @@ public interface IProgressDashboardRepository
         DateTimeOffset from,
         DateTimeOffset until,
         int limit,
+        CancellationToken cancellationToken);
+
+    Task<UpcomingScheduleData> GetUpcomingScheduleDataAsync(
+        string userId,
+        DateTimeOffset now,
+        DateTimeOffset until,
         CancellationToken cancellationToken);
 }

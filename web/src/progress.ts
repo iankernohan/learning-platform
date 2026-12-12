@@ -1,5 +1,18 @@
 import { apiUrl } from './apiBase'
 
+export interface UpcomingDayForecast {
+  date: string
+  count: number
+}
+
+export interface UpcomingSchedule {
+  nextDueAt: string | null
+  dueWithin24HoursCount: number
+  dueWithin7DaysCount: number
+  dueWithin30DaysCount: number
+  dailyForecast: UpcomingDayForecast[]
+}
+
 export interface ProgressDashboard {
   counts: {
     sources: number
@@ -15,6 +28,7 @@ export interface ProgressDashboard {
     accuracy: number | null
   }[]
   missedConcepts: { conceptId: string; name: string; againCount: number }[]
+  upcomingSchedule?: UpcomingSchedule
 }
 
 export async function getProgressDashboard(token: string): Promise<ProgressDashboard> {

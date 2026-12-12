@@ -483,10 +483,14 @@ source count; non-rejected concept count with accepted and needs-review
 (`Due <= server UTC now`) and overdue (due before the UTC day start) counts
 over active items; four Monday-based UTC weeks of stored evaluator correctness
 (`Correct` / evaluated, with reviewed and evaluated counts and a null accuracy
-when nothing was evaluated); and up to five concepts with the most confirmed
-`Again` ratings in the last 30 days (ties by name, then ID). Confirmed ratings
-are never folded into accuracy. It returns no source text, answers, or
-evaluation payloads and needs no migration.
+when nothing was evaluated); up to five concepts with the most confirmed
+`Again` ratings in the last 30 days (ties by name, then ID); and
+`upcomingSchedule` (`nextDueAt` for the earliest active `Due > now`, 24-hour /
+7-day / 30-day due counts, and seven UTC-day `dailyForecast` buckets).
+Confirmed ratings are never folded into accuracy. `GET /api/v1/review-sessions/due`
+also includes `nextDueAt` for the earliest active future item alongside
+due counts and topic summaries. Neither endpoint returns source text, answers,
+or evaluation payloads, and neither requires a migration.
 
 `POST /api/v1/review-sessions/{sessionId}/confirm` accepts the current
 `sessionItemId` and one of `Again`, `Hard`, `Good`, or `Easy`. The user must

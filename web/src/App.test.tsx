@@ -160,7 +160,8 @@ describe('authenticated source capture and navigation shell', () => {
       consentRequired: false,
       processingError: null,
     }, 200)))
-    expect(await screen.findByText('Source saved and knowledge extracted. Generated 2 retrieval items. 1 concept needs review.')).toBeTruthy()
+    expect(await screen.findByText('Source saved and knowledge extracted. Generated 2 recall items · first recall scheduled in 24 hours. 1 concept needs review.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Practice now' })).toBeTruthy()
     expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('')
     expect(screen.queryByText('Your sources')).toBeNull()
 
@@ -375,10 +376,10 @@ describe('authenticated source capture and navigation shell', () => {
     })
     render(<App />)
     authChange(session('user-1', 'access-1'))
-    expect(await screen.findByText('3 reviews due')).toBeTruthy()
+    expect(await screen.findByText('3 items ready for recall')).toBeTruthy()
     expect(screen.getByText('1 overdue')).toBeTruthy()
     expect(document.title).toBe('(3) Personal Learning & Retention Platform')
-    fireEvent.click(screen.getByRole('button', { name: 'Start review' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start recall' }))
     expect(await screen.findByText('Recall review')).toBeTruthy()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/review-sessions/daily', expect.objectContaining({ method: 'POST' })))
   })
@@ -472,7 +473,7 @@ describe('authenticated source capture and navigation shell', () => {
     render(<App />)
     authChange(session('user-1', 'user1-token-a'))
     expect(await screen.findByRole('dialog')).toBeTruthy()
-    expect(await screen.findByText('2 reviews due')).toBeTruthy()
+    expect(await screen.findByText('2 items ready for recall')).toBeTruthy()
     expect(document.title).toBe('(2) Personal Learning & Retention Platform')
 
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
@@ -491,10 +492,10 @@ describe('authenticated source capture and navigation shell', () => {
 
     // Direct user-to-user switch immediately clears previous user's due count & title
     authChange(session('user-2', 'user2-token'))
-    expect(screen.queryByText('2 reviews due')).toBeNull()
+    expect(screen.queryByText('2 items ready for recall')).toBeNull()
     expect(document.title).toBe('Personal Learning & Retention Platform')
     await act(async () => resolveUser2Progress(response(emptyProgress)))
-    expect(screen.queryByText('2 reviews due')).toBeNull()
+    expect(screen.queryByText('2 items ready for recall')).toBeNull()
   })
 
   it('opens the Review tab directly when ?tab=review is present in the URL', async () => {
@@ -565,5 +566,83 @@ describe('authenticated source capture and navigation shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Light mode' }))
     expect(meta?.getAttribute('content')).toBe('#FFFFFF')
     expect(window.localStorage.getItem('learning-platform.theme-mode')).toBe('light')
+  })
+
+  it('shows caught-up next recall banner and wires Practice new items and Practice now with includeEarlyNew', async () => {
+    const nextDueAt = new Date(Date.now() + 24 * 3_600_000).toISOString()
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') {
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: {
+            ...emptyProgress.counts,
+            activeRetrievalItems: 2,
+            due: { due: 0, overdue: 0 },
+          },
+        }))
+      }
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: 0,
+          overdueCount: 0,
+          newCount: 0,
+          estimatedSessionLimit: 0,
+          remainingBacklogCount: 0,
+          topics: [],
+          upcomingNewCount: 2,
+          cappedNewCount: 0,
+          nextDueAt,
+        }))
+      }
+      if (url === '/api/v1/review-sessions/daily') {
+        return Promise.resolve(response({
+          id: 'session-early',
+          startedAt: '2026-12-11T10:00:00Z',
+          completedAt: '2026-12-11T10:00:00Z',
+          progress: { currentItemNumber: 0, completedItems: 0, totalItems: 0 },
+          currentItem: null,
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByText(/All caught up · next recall in/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Practice new items' }))
+    expect(await screen.findByText('Recall review')).toBeTruthy()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/review-sessions/daily',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ includeEarlyNew: true }),
+      }),
+    ))
+
+    fetchMock.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Capture' }))
+    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Fresh capture notes' } })
+    fetchMock.mockImplementationOnce(() => Promise.resolve(response({
+      source: source('src-early', 'Fresh capture notes'),
+      saved: true,
+      extracted: true,
+      itemsGenerated: 2,
+      needsReviewCount: 0,
+      aiUnavailable: false,
+      consentRequired: false,
+      processingError: null,
+    }, 200)))
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
+    const practiceNow = await screen.findByRole('button', { name: 'Practice now' })
+    fireEvent.click(practiceNow)
+    expect(await screen.findByText('Recall review')).toBeTruthy()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/review-sessions/daily',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ includeEarlyNew: true }),
+      }),
+    ))
   })
 })

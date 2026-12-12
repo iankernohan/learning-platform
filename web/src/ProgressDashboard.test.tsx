@@ -23,6 +23,21 @@ const empty = {
   },
   weeklyAccuracy: weeks(null),
   missedConcepts: [],
+  upcomingSchedule: {
+    nextDueAt: null,
+    dueWithin24HoursCount: 0,
+    dueWithin7DaysCount: 0,
+    dueWithin30DaysCount: 0,
+    dailyForecast: [
+      { date: '2026-11-18', count: 0 },
+      { date: '2026-11-19', count: 0 },
+      { date: '2026-11-20', count: 0 },
+      { date: '2026-11-21', count: 0 },
+      { date: '2026-11-22', count: 0 },
+      { date: '2026-11-23', count: 0 },
+      { date: '2026-11-24', count: 0 },
+    ],
+  },
 }
 const populated = {
   counts: {
@@ -33,6 +48,21 @@ const populated = {
   },
   weeklyAccuracy: weeks(0.75),
   missedConcepts: [{ conceptId: 'c1', name: 'Mitosis', againCount: 2 }],
+  upcomingSchedule: {
+    nextDueAt: '2099-11-19T12:00:00Z',
+    dueWithin24HoursCount: 2,
+    dueWithin7DaysCount: 5,
+    dueWithin30DaysCount: 8,
+    dailyForecast: [
+      { date: '2026-11-18', count: 0 },
+      { date: '2026-11-19', count: 2 },
+      { date: '2026-11-20', count: 1 },
+      { date: '2026-11-21', count: 0 },
+      { date: '2026-11-22', count: 2 },
+      { date: '2026-11-23', count: 0 },
+      { date: '2026-11-24', count: 0 },
+    ],
+  },
 }
 const fetchMock = vi.fn()
 
@@ -63,6 +93,15 @@ describe('progress dashboard', () => {
     expect(screen.getByText('4')).toBeTruthy()
     expect(screen.getByText('1 overdue')).toBeTruthy()
 
+    expect(screen.getByRole('heading', { name: 'Upcoming recalls' })).toBeTruthy()
+    expect(screen.getByText(/Next recall in/)).toBeTruthy()
+    expect(screen.getByText('Next 24h: 2')).toBeTruthy()
+    expect(screen.getByText('Next 7 days: 5')).toBeTruthy()
+    expect(screen.getByText('Next 30 days: 8')).toBeTruthy()
+    expect(screen.getByText('Today')).toBeTruthy()
+    expect(screen.getByText('Tomorrow')).toBeTruthy()
+    expect(screen.getByRole('progressbar', { name: '2026-11-19 upcoming recalls' }).getAttribute('aria-valuenow')).toBe('100')
+
     expect(screen.getByText('75%')).toBeTruthy()
     expect(screen.getByText(/3 of 4 evaluated · 4 reviewed/)).toBeTruthy()
     expect(screen.getByRole('progressbar', { name: 'Week of 2026-11-16 accuracy' }).getAttribute('aria-valuenow')).toBe('75')
@@ -83,12 +122,19 @@ describe('progress dashboard', () => {
     expect(await screen.findByText(/No learning activity yet/)).toBeTruthy()
   })
 
-  it('shows empty missed concepts state when no concepts were rated Again', async () => {
-    fetchMock.mockResolvedValueOnce(response({ ...populated, counts: { ...populated.counts, due: { due: 0, overdue: 0 } }, missedConcepts: [] }))
+  it('shows empty missed concepts and calm upcoming recalls empty state when none are scheduled', async () => {
+    fetchMock.mockResolvedValueOnce(response({
+      ...populated,
+      counts: { ...populated.counts, due: { due: 0, overdue: 0 } },
+      missedConcepts: [],
+      upcomingSchedule: empty.upcomingSchedule,
+    }))
     render(<ProgressDashboard token="access" />)
 
     expect(await screen.findByText('0 overdue')).toBeTruthy()
     expect(screen.getByText('No concepts rated Again in the last 30 days.')).toBeTruthy()
+    expect(screen.getByText('No upcoming recalls scheduled yet.')).toBeTruthy()
+    expect(screen.getByText(/No future recalls scheduled\./)).toBeTruthy()
   })
 
   it('surfaces a load failure and recovers on retry', async () => {

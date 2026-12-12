@@ -150,6 +150,9 @@ export interface DueReviewsSummary {
   estimatedSessionLimit: number
   remainingBacklogCount: number
   topics: DueTopicSummary[]
+  upcomingNewCount?: number
+  cappedNewCount?: number
+  nextDueAt?: string | null
 }
 
 export function getDueSummary(token: string): Promise<DueReviewsSummary> {
@@ -159,12 +162,20 @@ export function getDueSummary(token: string): Promise<DueReviewsSummary> {
 export function startOrResumeReview(
   token: string,
   conceptId?: string | null,
+  includeEarlyNew = false,
 ): Promise<ReviewSession | null> {
+  const body =
+    conceptId || includeEarlyNew
+      ? {
+          ...(conceptId ? { conceptId } : {}),
+          ...(includeEarlyNew ? { includeEarlyNew: true } : {}),
+        }
+      : undefined
   return request(
     token,
     '/api/v1/review-sessions/daily',
     'POST',
-    conceptId ? { conceptId } : undefined,
+    body,
   )
 }
 

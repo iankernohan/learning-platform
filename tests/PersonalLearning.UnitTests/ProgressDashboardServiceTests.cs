@@ -26,6 +26,15 @@ public sealed class ProgressDashboardServiceTests
             Assert.Null(week.Accuracy);
         });
         Assert.Empty(dashboard.MissedConcepts);
+        Assert.Null(dashboard.UpcomingSchedule.NextDueAt);
+        Assert.Equal(0, dashboard.UpcomingSchedule.DueWithin24HoursCount);
+        Assert.Equal(0, dashboard.UpcomingSchedule.DueWithin7DaysCount);
+        Assert.Equal(0, dashboard.UpcomingSchedule.DueWithin30DaysCount);
+        Assert.Equal(7, dashboard.UpcomingSchedule.DailyForecast.Count);
+        Assert.Equal(
+            new DateOnly(2026, 11, 18),
+            dashboard.UpcomingSchedule.DailyForecast[0].Date);
+        Assert.All(dashboard.UpcomingSchedule.DailyForecast, day => Assert.Equal(0, day.Count));
         Assert.Equal("owner", repository.UserId);
         Assert.Equal(Now.AddDays(-30), repository.MissedFrom);
         Assert.Equal(new DateTimeOffset(2026, 10, 26, 0, 0, 0, TimeSpan.Zero), repository.EvaluationsFrom);
@@ -82,6 +91,41 @@ public sealed class ProgressDashboardServiceTests
         Assert.Equal([low, high], ranked.Where(concept => concept.Name == "Beta").Select(concept => concept.ConceptId));
     }
 
+    [Fact]
+    public void BuildUpcomingScheduleComputesWindowsAndSevenUtcDayBuckets()
+    {
+        var data = new UpcomingScheduleData(
+            Now.AddHours(6),
+            [
+                Now.AddMinutes(-5), // already due, must be excluded
+                Now,                // due right now, must be excluded
+                Now.AddHours(6),    // today (2026-11-18), within 24h/7d/30d
+                Now.AddHours(24),   // tomorrow (2026-11-19), within 24h/7d/30d
+                Now.AddDays(3),     // 2026-11-21, within 7d/30d
+                Now.AddDays(7),     // 2026-11-25, within 7d/30d (outside 7-day bucket window 18..24)
+                Now.AddDays(20)     // 2026-12-08, within 30d
+            ]);
+
+        var upcoming = ProgressDashboardService.BuildUpcomingSchedule(data, Now);
+
+        Assert.Equal(Now.AddHours(6), upcoming.NextDueAt);
+        Assert.Equal(2, upcoming.DueWithin24HoursCount);
+        Assert.Equal(4, upcoming.DueWithin7DaysCount);
+        Assert.Equal(5, upcoming.DueWithin30DaysCount);
+        Assert.Equal(7, upcoming.DailyForecast.Count);
+        Assert.Equal(
+            [
+                new UpcomingDayForecast(new DateOnly(2026, 11, 18), 1),
+                new UpcomingDayForecast(new DateOnly(2026, 11, 19), 1),
+                new UpcomingDayForecast(new DateOnly(2026, 11, 20), 0),
+                new UpcomingDayForecast(new DateOnly(2026, 11, 21), 1),
+                new UpcomingDayForecast(new DateOnly(2026, 11, 22), 0),
+                new UpcomingDayForecast(new DateOnly(2026, 11, 23), 0),
+                new UpcomingDayForecast(new DateOnly(2026, 11, 24), 0)
+            ],
+            upcoming.DailyForecast);
+    }
+
     private static (int, int, int) Counts(WeeklyAccuracy week) =>
         (week.ReviewedCount, week.EvaluatedCount, week.CorrectCount);
 
@@ -135,5 +179,12 @@ public sealed class ProgressDashboardServiceTests
             MissedFrom = from;
             return Task.FromResult<IReadOnlyList<MissedConcept>>([]);
         }
+
+        public Task<UpcomingScheduleData> GetUpcomingScheduleDataAsync(
+            string userId,
+            DateTimeOffset now,
+            DateTimeOffset until,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new UpcomingScheduleData(null, []));
     }
 }

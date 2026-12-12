@@ -498,6 +498,7 @@ public sealed class ReviewSessionServiceTests
         Assert.Equal(0, summary.RemainingBacklogCount);
         Assert.Equal(1, summary.UpcomingNewCount);
         Assert.Equal(1, summary.CappedNewCount);
+        Assert.Equal(Now.AddHours(24), summary.NextDueAt);
         Assert.Equal(2, summary.Topics.Count);
         Assert.DoesNotContain(summary.Topics, t => t.ConceptId == conceptFreshNew.ConceptId);
         Assert.DoesNotContain(summary.Topics, t => t.ConceptId == conceptCappedNew.ConceptId);
