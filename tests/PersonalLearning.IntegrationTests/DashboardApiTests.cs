@@ -151,7 +151,8 @@ public sealed class DashboardApiTests
     [PostgresFact]
     public async Task DueCountsExcludeNewItemsFromOverdueAndExcludeFutureItemsFromDue()
     {
-        var now = DateTimeOffset.UtcNow;
+        var utcNow = DateTimeOffset.UtcNow;
+        var now = utcNow.AddTicks(-(utcNow.Ticks % 10));
         var startOfDay = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
         await using var factory = new DashboardApiFactory(new FixedTimeProvider(now));
         using var client = await factory.CreateDatabaseClientAsync();
@@ -168,9 +169,18 @@ public sealed class DashboardApiTests
             var oldNewPastStartOfDay = Item("owner", source.Id, concept.Id, 1, true, startOfDay.AddDays(-2), now, reviewed: false);
             var freshNew24hDelay = Item("owner", source.Id, concept.Id, 2, true, now.AddHours(24), now, reviewed: false);
             var futureReview = Item("owner", source.Id, concept.Id, 3, true, now.AddDays(2), now, reviewed: true);
+            var inactiveFuture = Item("owner", source.Id, concept.Id, 4, false, now.AddHours(1), now, reviewed: true);
 
-            db.AddRange(overdueReview.Item, oldNewPastStartOfDay.Item, freshNew24hDelay.Item, futureReview.Item);
-            db.AddRange(overdueReview.State, oldNewPastStartOfDay.State, freshNew24hDelay.State, futureReview.State);
+            var otherSource = new LearningSource("other", "other source");
+            var otherConcept = Concept("other", otherSource.Id, "Other", KnowledgeReviewStatus.Accepted);
+            var otherFuture = Item("other", otherSource.Id, otherConcept.Id, 0, true, now.AddHours(2), now, reviewed: true);
+
+            db.AddRange(
+                overdueReview.Item, oldNewPastStartOfDay.Item, freshNew24hDelay.Item, futureReview.Item, inactiveFuture.Item,
+                otherSource, otherConcept, otherFuture.Item);
+            db.AddRange(
+                overdueReview.State, oldNewPastStartOfDay.State, freshNew24hDelay.State, futureReview.State, inactiveFuture.State,
+                otherFuture.State);
             await db.SaveChangesAsync();
         }
 

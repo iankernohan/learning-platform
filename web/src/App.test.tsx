@@ -619,5 +619,30 @@ describe('authenticated source capture and navigation shell', () => {
         body: JSON.stringify({ includeEarlyNew: true }),
       }),
     ))
+
+    fetchMock.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Capture' }))
+    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Fresh capture notes' } })
+    fetchMock.mockImplementationOnce(() => Promise.resolve(response({
+      source: source('src-early', 'Fresh capture notes'),
+      saved: true,
+      extracted: true,
+      itemsGenerated: 2,
+      needsReviewCount: 0,
+      aiUnavailable: false,
+      consentRequired: false,
+      processingError: null,
+    }, 200)))
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
+    const practiceNow = await screen.findByRole('button', { name: 'Practice now' })
+    fireEvent.click(practiceNow)
+    expect(await screen.findByText('Recall review')).toBeTruthy()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/review-sessions/daily',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ includeEarlyNew: true }),
+      }),
+    ))
   })
 })

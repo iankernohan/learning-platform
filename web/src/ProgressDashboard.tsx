@@ -225,7 +225,7 @@ export function ProgressDashboard({ token }: { token: string }) {
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
                       {upcoming.nextDueAt
-                        ? `Next recall ${formatRelativeRecallTime(upcoming.nextDueAt)} (${nextDateLabel})`
+                        ? `Next recall ${formatRelativeRecallTime(upcoming.nextDueAt)} (${nextDateLabel}) · 7-day UTC forecast`
                         : 'No upcoming recalls scheduled yet.'}
                     </Typography>
                   </Box>

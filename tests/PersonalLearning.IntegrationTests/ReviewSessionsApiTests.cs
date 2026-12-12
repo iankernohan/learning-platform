@@ -1130,6 +1130,8 @@ public sealed class ReviewSessionsApiTests
         using var owner = await factory.CreateDatabaseClientAsync();
         owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.CreateToken("owner"));
 
+        var utcNow = DateTimeOffset.UtcNow;
+        var now = utcNow.AddTicks(-(utcNow.Ticks % 10));
         var fresh = await SeedConceptItemsAsync(
             factory,
             "owner",
@@ -1137,7 +1139,24 @@ public sealed class ReviewSessionsApiTests
             "Thermodynamics",
             "Entropy",
             count: 1,
-            createdAt: DateTimeOffset.UtcNow);
+            createdAt: now);
+        await SeedConceptItemsAsync(
+            factory,
+            "owner",
+            "Physics",
+            "Thermodynamics",
+            "InactiveFuture",
+            count: 1,
+            createdAt: now.AddHours(-23),
+            isActive: false);
+        await SeedConceptItemsAsync(
+            factory,
+            "other-user",
+            "Chemistry",
+            "Bonding",
+            "OtherFuture",
+            count: 1,
+            createdAt: now.AddHours(-22));
 
         using var dueResponse = await owner.GetAsync("/api/v1/review-sessions/due");
         using var dueDoc = JsonDocument.Parse(await dueResponse.Content.ReadAsStringAsync());
@@ -1146,7 +1165,7 @@ public sealed class ReviewSessionsApiTests
         Assert.Equal(0, dueDoc.RootElement.GetProperty("overdueCount").GetInt32());
         Assert.Equal(0, dueDoc.RootElement.GetProperty("newCount").GetInt32());
         Assert.Equal(1, dueDoc.RootElement.GetProperty("upcomingNewCount").GetInt32());
-        Assert.NotEqual(JsonValueKind.Null, dueDoc.RootElement.GetProperty("nextDueAt").ValueKind);
+        Assert.Equal(now.AddHours(24), dueDoc.RootElement.GetProperty("nextDueAt").GetDateTimeOffset());
         Assert.Empty(dueDoc.RootElement.GetProperty("topics").EnumerateArray());
 
         using var normalStart = await owner.PostAsync("/api/v1/review-sessions/daily", null);
@@ -1384,7 +1403,8 @@ public sealed class ReviewSessionsApiTests
         string topic,
         string conceptName,
         int count,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        bool isActive = true)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
@@ -1402,17 +1422,26 @@ public sealed class ReviewSessionsApiTests
             created);
         concept.SetReviewStatus(KnowledgeReviewStatus.Accepted, created);
         var retrievalItems = Enumerable.Range(0, count)
-            .Select(index => new RetrievalItem(
-                userId,
-                source.Id,
-                $"{conceptName} Question {index}?",
-                RetrievalExerciseType.Recall,
-                "A reference answer.",
-                "Award credit for explaining how it learns patterns.",
-                new string('a', 64),
-                index,
-                [new RetrievalItemConcept(concept.Id, SourceText)],
-                created))
+            .Select(index =>
+            {
+                var item = new RetrievalItem(
+                    userId,
+                    source.Id,
+                    $"{conceptName} Question {index}?",
+                    RetrievalExerciseType.Recall,
+                    "A reference answer.",
+                    "Award credit for explaining how it learns patterns.",
+                    new string('a', 64),
+                    index,
+                    [new RetrievalItemConcept(concept.Id, SourceText)],
+                    created);
+                if (!isActive)
+                {
+                    item.SetActive(false, created);
+                }
+
+                return item;
+            })
             .ToArray();
         dbContext.Add(source);
         dbContext.Add(concept);
