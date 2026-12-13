@@ -7,16 +7,17 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-12-13, `main` (commit `b347c75`, CI run
-[49005071991](https://github.com/iankernohan/learning-platform/actions/runs/49005071991)
+As of 2026-12-13, `main` (commit `7d0b653`, CI run
+[49132930270](https://github.com/iankernohan/learning-platform/actions/runs/49132930270)
 passed `backend`, `frontend`, and `container`; `Deploy Pages` run
-[49007369178](https://github.com/iankernohan/learning-platform/actions/runs/49007369178)
-succeeded on `b347c75`; scheduled `Dispatch Review Reminders` runs
-[49058942470](https://github.com/iankernohan/learning-platform/actions/runs/49058942470)
-and [49125163675](https://github.com/iankernohan/learning-platform/actions/runs/49125163675)
-succeeded on `b347c75`) contains the .NET
+[49154079573](https://github.com/iankernohan/learning-platform/actions/runs/49154079573)
+succeeded on `7d0b653`; scheduled `Dispatch Review Reminders` run
+[49142511332](https://github.com/iankernohan/learning-platform/actions/runs/49142511332)
+succeeded on `7d0b653`) contains the .NET
 modular monolith, installable mobile-first React PWA frontend (with Light/Dark
-mode, bottom navigation, and dedicated `Sources` page from Milestone 14),
+mode, flush bottom navigation, dedicated `Sources` page with permanent source
+deletion, discreet AI notices, and expandable Settings consent disclosure from
+Milestones 14 and 16),
 PostgreSQL migrations, API container build, deployment/operations runbooks,
 design system documentation (`PRODUCT.md`, `DESIGN.md`), scheduled reminder
 dispatch workflow, and CI. Authentication, source capture (including
@@ -273,13 +274,32 @@ and [49125163675](https://github.com/iankernohan/learning-platform/actions/runs/
 succeeded on `b347c75` (confirming the additive M15-2 watermark migration,
 Render deployment, and reminder/Web Push dispatch are active in production).
 
-Following the owner's 2026-12-13 live mobile UI/UX feedback—including explicit
-owner approval for hard-deleting learning sources with a confirmation dialog,
-removing the inline Luna notice from the Review page while making the remaining
-extraction/retrieval notices discreet, and truncating the Settings consent
-disclosure into an expandable block—**Milestone 16 — Mobile UI/UX Polish &
-Source Deletion** (`#178`–`#179`) is open with `#178` (`M16-1`) selected as
-`factory:ready` and `#179` (`M16-2`) queued.
+Following the owner's 2026-12-13 live mobile UI/UX feedback, both issues in
+**Milestone 16 — Mobile UI/UX Polish & Source Deletion** (`#178`–`#179`) were
+implemented, merged, and deployed live on `7d0b653`:
+
+- **M16-1 (`#178` — completed and merged in PR `#180`):** `e205459`, CI run
+  [49130400342](https://github.com/iankernohan/learning-platform/actions/runs/49130400342)
+  passed; `Deploy Pages` run
+  [49131254657](https://github.com/iankernohan/learning-platform/actions/runs/49131254657)
+  succeeded — flush `MobileBottomNav` alignment, removed `evaluation`
+  `ProviderTransmissionNotice` from `ReviewFlow`, discreet `extraction`/`retrieval`
+  notices, expandable Settings consent disclosure, and desktop-only keyboard
+  shortcut hints.
+- **M16-2 (`#179` — completed and merged in PR `#181`):** `7d0b653`, CI run
+  [49132930270](https://github.com/iankernohan/learning-platform/actions/runs/49132930270)
+  passed `backend`, `frontend`, and `container`; `Deploy Pages` run
+  [49154079573](https://github.com/iankernohan/learning-platform/actions/runs/49154079573)
+  succeeded — transactional owner-scoped `DELETE /api/v1/sources/{id}` and
+  `SourcesPage` permanent-removal confirmation dialog.
+
+GitHub Milestone 16 has `0` open / `2` closed issues and is ready for owner
+closure alongside Milestones 13, 14, and 15.
+
+Following **Owner Decision D8 (2026-12-13)** approving **Modular Image-to-Text
+Note Extraction using GPT-6 Luna**, **Milestone 17 — Modular Image-to-Text Note
+Extraction (GPT-6 Luna)** (`#182`–`#186`) is planned with `#182` (`M17-1`)
+selected as `factory:ready`.
 
 ## Delivery sequence
 
@@ -299,27 +319,33 @@ capabilities or planned work outside those milestones.
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation merged in #59 and retired from the MVP review workflow in `#134` / PR #142 per Owner Decision D1 (2026-12-05). | Retired in `#134` (PR #142) |
 | 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), controlled activation readiness checklist (#67 / PR #117, `spec/provider-activation-readiness.md`), and owner `2026-11-29` OpenAI sign-offs (`O1`–`O3`, `O4` baseline bounds policy, `O6` residual-risk acceptance; PR #125) completed and verified. Owner waived further live Luna release-gate benchmarking on 2026-11-28 (#66 and #112 closed as `not planned`). Remaining: Render credential provisioning (`O4` secret entry) and explicit Stage 2 activation. | Deliverables verified; GitHub milestone closed; Stage 2 activation pending |
-| 11. Deployment & Operations Hardening | `#118`–`#121` (PRs #123, #124, #126, #127) and PRs #125, #128 merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30; subsequent M12/M13/M15-2 reminder migrations and Render/Pages deployments are live on `b347c75` (`Deploy Pages` `49007369178`, `Dispatch Review Reminders` `49125163675`). Remaining: confirm Supabase RLS on newer tables (if not yet recorded) and keep owner-gated Stage 2 AI decision records synchronized. | Deliverables merged and Stage 1 verified live; GitHub milestone closed; Stage 2 AI records remain owner-gated |
-| 12. Learning Experience & Workspace Overhaul | All 8 issues `#131`–`#138` merged and CI-verified across PRs #130 and #139–#146 (`80a8110`), with GitHub Pages deployed on `80a8110` (`47602701087`) and `review_reminder_dispatches` active in production (`Dispatch Review Reminders` `49125163675`). Remaining operational step: confirm Supabase RLS on `review_reminder_dispatches` (if not yet recorded). | Implemented and merged; GitHub milestone closed |
-| 13. PWA & iOS Web Push Review Reminders | All 5 issues `#148`–`#152` merged and CI-verified across PRs `#154`–`#158` (`7616355`, CI `47688866875`, Deploy Pages `47690422908`). M13 `push_subscriptions` migration and VAPID/GitHub Actions reminder dispatch secrets are active in production (`Dispatch Review Reminders` `49125163675` succeeded). Remaining operational step: confirm Supabase RLS on `push_subscriptions` (if not yet recorded). | Implemented, merged, and live; ready to close GitHub milestone |
+| 11. Deployment & Operations Hardening | `#118`–`#121` (PRs #123, #124, #126, #127) and PRs #125, #128 merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30; subsequent M12/M13/M15-2 reminder migrations and Render/Pages deployments are live on `7d0b653` (`Deploy Pages` `49154079573`, `Dispatch Review Reminders` `49142511332`). Remaining: confirm Supabase RLS on newer tables (if not yet recorded) and keep owner-gated Stage 2 AI decision records synchronized. | Deliverables merged and Stage 1 verified live; GitHub milestone closed; Stage 2 AI records remain owner-gated |
+| 12. Learning Experience & Workspace Overhaul | All 8 issues `#131`–`#138` merged and CI-verified across PRs #130 and #139–#146 (`80a8110`), with GitHub Pages deployed on `80a8110` (`47602701087`) and `review_reminder_dispatches` active in production (`Dispatch Review Reminders` `49142511332`). Remaining operational step: confirm Supabase RLS on `review_reminder_dispatches` (if not yet recorded). | Implemented and merged; GitHub milestone closed |
+| 13. PWA & iOS Web Push Review Reminders | All 5 issues `#148`–`#152` merged and CI-verified across PRs `#154`–`#158` (`7616355`, CI `47688866875`, Deploy Pages `47690422908`). M13 `push_subscriptions` migration and VAPID/GitHub Actions reminder dispatch secrets are active in production (`Dispatch Review Reminders` `49142511332` succeeded). Remaining operational step: confirm Supabase RLS on `push_subscriptions` (if not yet recorded). | Implemented, merged, and live; ready to close GitHub milestone |
 | 14. Mobile-First UI/UX Revamp & Dark Mode | All 4 issues `#159`–`#162` merged and CI-verified across PRs `#164`–`#167` (`7711c16`, CI `47697119003`, Deploy Pages `47697309606`). | Implemented and merged; ready to close GitHub milestone |
-| 15. FSRS-First Recall Scheduling, Notifications & Transparency | All 4 issues `#168`–`#171` merged and CI-verified across PRs `#173`–`#176` (`b347c75`, CI `49005071991`). Deployed live on `b347c75`: `Deploy Pages` (`49007369178`) and `Dispatch Review Reminders` (`49058942470`, `49125163675`) succeeded, confirming the M15-2 watermark migration and Render deployment are active. | Implemented, merged, and deployed; ready to close GitHub milestone |
-| 16. Mobile UI/UX Polish & Source Deletion | Planned per 2026-12-13 owner mobile usage feedback: `#178` (`M16-1` bottom nav flush alignment, Review notice removal & discreet extraction/retrieval notices, expandable Settings consent disclosure, desktop-only keyboard shortcut hints; `factory:ready`) and `#179` (`M16-2` owner-scoped hard deletion of learning sources with confirmation dialog). | Planned (`#178` ready) |
+| 15. FSRS-First Recall Scheduling, Notifications & Transparency | All 4 issues `#168`–`#171` merged and CI-verified across PRs `#173`–`#176` (`b347c75`, CI `49005071991`). Deployed live on `b347c75` and subsequent `7d0b653`. | Implemented, merged, and deployed; ready to close GitHub milestone |
+| 16. Mobile UI/UX Polish & Source Deletion | Both issues `#178`–`#179` merged and CI-verified across PRs `#180`–`#181` (`7d0b653`, CI `49132930270`, Deploy Pages `49154079573`). | Implemented, merged, and deployed; ready to close GitHub milestone |
+| 17. Modular Image-to-Text Note Extraction (GPT-6 Luna) | Planned per Owner Decision D8 (2026-12-13): `#182` (`M17-1` workflow contract, deterministic Markdown post-processor, validation & status/extract API; `factory:ready`), `#183` (`M17-2` OpenAI `gpt-6-luna` multimodal `/v1/responses` adapter), `#184` (`M17-3` controlled accuracy & token-usage benchmark spike), `#185` (`M17-4` client-side image preprocessing, consent disclosure update & multi-image staging in `CaptureCard`), and `#186` (`M17-5` mobile-first per-page verification view, higher-accuracy retry & `CaptureCard` merge). | Planned (`#182` ready) |
 
 ## Next work and dependencies
 
-### Engineering backlog — Milestone 16 (Mobile UI/UX Polish & Source Deletion)
+### Engineering backlog — Milestone 17 (Modular Image-to-Text Note Extraction — GPT-6 Luna)
 
-1. **`#178` — M16-1 (`factory:ready`, P1):** Mobile UI/UX polish — fix the gap below `MobileBottomNav` buttons, remove `<ProviderTransmissionNotice workflow="evaluation" />` from `ReviewFlow` while making `KnowledgeReview` and `RetrievalItems` notices discreet, truncate the Settings consent disclosure into an expandable block (`Show more` / `Show less`), and hide desktop-specific keyboard shortcut hints on mobile viewports (`ReviewFlow`).
-2. **`#179` — M16-2 (P2, independent):** Owner-scoped learning source hard deletion (`DELETE /api/v1/sources/{id}`) handling `DeleteBehavior.Restrict` FKs transactionally in dependency-safe order, paired with a `Delete` action and permanent-removal confirmation `Dialog` on `SourcesPage` (refreshing `recentlyCaptured`, list counts, and due review summary).
+1. **`#182` — M17-1 (`factory:ready`, P1):** `ImageTextExtraction` workflow contract (`IImageTextExtractor`, `UnavailableImageTextExtractor`), deterministic C# Markdown post-processor (`ImageTextMarkdownNormalizer`), server-side magic-byte/MIME/size validation, `ICurrentUser` + `IProviderConsentGate` enforcement, `appsettings.json` / `.env.example` / `Program.cs` wiring, and `GET /api/v1/image-text-extraction/status` + `POST /api/v1/image-text-extraction/extract` endpoints (no image storage, no DB schema changes).
+2. **`#183` — M17-2 (P1, depends on `#182`):** Gated `OpenAiImageTextExtractor` and lean versioned `ImageTextExtractionWorkflowSpec` (~150–250 token prompt, optional ~10-token Subject/Topic hint, `gpt-6-luna` via `/v1/responses`, `input_image` + `input_text`, `store: false`, strict `json_schema`, `reasoning.effort` default + high-accuracy mode, `OpenAiResponseMetadataReader` telemetry, startup fail-closed config validation).
+3. **`#184` — M17-3 (P1, depends on `#183`):** Controlled accuracy & token-usage benchmark spike (fake-tested CLI harness + owner-run live evaluation across handwritten & typed/printed samples comparing `reasoning.effort` and image `detail`) recorded in `spec/image-text-extraction-benchmark.md` before locking defaults.
+4. **`#185` — M17-4 (P1, depends on `#182`; recommended aligned with `#184` defaults + owner confirmation on consent version bump):** Client-side image preprocessing (EXIF orientation, downscale, JPEG/WebP compression, EXIF/GPS stripping), `ProviderTransmissionNotice` + `ProviderConsentSettings` ephemeral image disclosure update, unobtrusive `"Extract from photos"` entry in `CaptureCard` (hidden when `/status` reports disabled), and multi-image staging (5–8 images, reorder, rotate 90°, remove, bounded 1-image-per-call extraction).
+5. **`#186` — M17-5 (P2, depends on `#185`):** Mobile-first per-page verification view (one page at a time; compact expandable/zoomable image peek on mobile, side-by-side on desktop; `warnings` and `[illegible]` chips; per-page Edit, Retry with higher accuracy, and Remove) and final Insert/Append merge into `CaptureCard`'s `Original text` field.
 
 ### Operational verification and owner-gated maintenance (parallel / independent)
 
-1. **Supabase RLS Verification (owner-gated, if not yet recorded):**
+1. **Consent Disclosure Version Decision (owner-gated, needed before `#185` merges):**
+   - Confirm whether updating `ProviderConsentSettings.tsx` to cover optional ephemeral image transmission (`store: false`) should bump `ProviderConsentService.CurrentDisclosureVersion` from `"1"` to `"2"` (prompting existing users to re-consent once) or keep `"1"`.
+2. **Supabase RLS Verification (owner-gated, if not yet recorded):**
    - Verify default-deny RLS (`relrowsecurity = true`) and zero grants for `anon`/`authenticated` remain enforced on `review_reminder_dispatches`, `push_subscriptions`, and all other `public` tables (`spec/deployment-and-operations.md` §4.2).
-2. **GitHub Milestone Housekeeping (owner-gated):**
-   - Close GitHub Milestones 13, 14, and 15 (`0` open issues each; all PRs merged and CI/Pages verified).
-3. **Formal Decision Record Updates (owner-gated):**
+3. **GitHub Milestone Housekeeping (owner-gated):**
+   - Close GitHub Milestones 13, 14, 15, and 16 (`0` open issues each; all PRs merged and CI/Pages verified).
+4. **Formal Decision Record Updates (owner-gated):**
    - Keep decision tables in `spec/deployment-and-operations.md` (§7 `D1`–`D6`) and `spec/provider-activation-readiness.md` (§6 `O4`–`O5`) synchronized with live production environment status.
 
 ## Technical and safety boundaries
