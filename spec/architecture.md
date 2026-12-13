@@ -227,12 +227,21 @@ Records workflow type, provider/model, prompt version, status, timestamps, and s
 
 Define application-level interfaces for AI capabilities. For example:
 
+- IImageTextExtractor (optional, feature-flagged ephemeral image-to-text transcription — Owner Decision D8, 2026-12-13)
 - IKnowledgeProcessor
 - IRetrievalItemGenerator
 - IAnswerEvaluator
 - IConversationAssistant
 
 These may share one underlying provider client. Do not create separate deployed agents or services for each workflow.
+
+### Image-to-text note extraction (Owner Decision D8, 2026-12-13)
+
+`ImageTextExtraction` is a 4th independent, opt-in AI workflow mirroring `KnowledgeProcessing`, `RetrievalItemGeneration`, and `ReviewEvaluation` in configuration (`appsettings.json`, environment variables, and `Program.cs`) with an `UnavailableImageTextExtractor` fallback when disabled or unconfigured.
+
+- **Ephemeral images only:** Uploaded images are never stored in PostgreSQL, disk, or object storage (no Supabase Storage bucket and no image-blob schema changes). Only user-verified extracted Markdown is persisted into `LearningSource.OriginalContent` via `CaptureAndProcessService`.
+- **Lean multimodal invocation:** Uses `gpt-6-luna` via OpenAI `/v1/responses` (`input_image` + `input_text`, `store: false`, strict `json_schema` returning `extracted_markdown`, `warnings`, and `has_illegible_text`, and `OpenAiResponseMetadataReader` telemetry). Sends one preprocessed image per API call with a short single-purpose transcription prompt (~150–250 tokens), optional tiny Subject/Topic hint (~10 tokens), and low-overhead default reasoning (`reasoning.effort: "none"` or benchmark-validated `"low"`) with an optional per-page higher-accuracy retry.
+- **Deterministic post-processing & validation:** Server-side magic-byte, MIME-type (`image/jpeg`, `image/png`, `image/webp`), and size validation run alongside `ICurrentUser` and `IProviderConsentGate`. A deterministic C# post-processor normalizes line endings, tab-to-space indentation, bullet glyphs, and whitespace outside the LLM prompt. Raw images and extracted text are never logged.
 
 ### Provider adapter
 
