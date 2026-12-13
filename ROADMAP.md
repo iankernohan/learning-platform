@@ -7,12 +7,14 @@ not solely on GitHub milestone or issue state.
 
 ## Current state
 
-As of 2026-12-12, `main` (commit `b347c75`, CI run
+As of 2026-12-13, `main` (commit `b347c75`, CI run
 [49005071991](https://github.com/iankernohan/learning-platform/actions/runs/49005071991)
-passed `backend`, `frontend`, and `container`; most recent `Deploy Pages` run
-[47697309606](https://github.com/iankernohan/learning-platform/actions/runs/47697309606)
-succeeded on `7711c16` prior to Milestone 15 and requires a manual
-`workflow_dispatch` to publish Milestone 15 to GitHub Pages) contains the .NET
+passed `backend`, `frontend`, and `container`; `Deploy Pages` run
+[49007369178](https://github.com/iankernohan/learning-platform/actions/runs/49007369178)
+succeeded on `b347c75`; scheduled `Dispatch Review Reminders` runs
+[49058942470](https://github.com/iankernohan/learning-platform/actions/runs/49058942470)
+and [49125163675](https://github.com/iankernohan/learning-platform/actions/runs/49125163675)
+succeeded on `b347c75`) contains the .NET
 modular monolith, installable mobile-first React PWA frontend (with Light/Dark
 mode, bottom navigation, and dedicated `Sources` page from Milestone 14),
 PostgreSQL migrations, API container build, deployment/operations runbooks,
@@ -262,14 +264,22 @@ across PRs `#173`–`#176`:
   now"`.
 
 GitHub Milestone 15 has `0` open / `4` closed issues and is ready for owner
-closure alongside Milestones 13 and 14. There are currently `0` open issues and
-`0` open PRs. Live rollout of Milestone 15 requires applying the additive M15-2
-EF Core migration (`20261211194847_AddReviewReminderDispatchWatermark`) to
-Supabase PostgreSQL (scheduled `Dispatch Review Reminders` run
-[48963771256](https://github.com/iankernohan/learning-platform/actions/runs/48963771256)
-returned HTTP `500` after `/health/ready` succeeded because the live DB does not
-yet have the new watermark column), confirming Render is on `b347c75`, and
-manually triggering `Deploy Pages` from `main`.
+closure alongside Milestones 13 and 14. Live rollout of Milestone 15 is verified
+on `b347c75`: `Deploy Pages` run
+[49007369178](https://github.com/iankernohan/learning-platform/actions/runs/49007369178)
+succeeded on `b347c75`, and scheduled `Dispatch Review Reminders` runs
+[49058942470](https://github.com/iankernohan/learning-platform/actions/runs/49058942470)
+and [49125163675](https://github.com/iankernohan/learning-platform/actions/runs/49125163675)
+succeeded on `b347c75` (confirming the additive M15-2 watermark migration,
+Render deployment, and reminder/Web Push dispatch are active in production).
+
+Following the owner's 2026-12-13 live mobile UI/UX feedback—including explicit
+owner approval for hard-deleting learning sources with a confirmation dialog,
+removing the inline Luna notice from the Review page while making the remaining
+extraction/retrieval notices discreet, and truncating the Settings consent
+disclosure into an expandable block—**Milestone 16 — Mobile UI/UX Polish &
+Source Deletion** (`#178`–`#179`) is open with `#178` (`M16-1`) selected as
+`factory:ready` and `#179` (`M16-2`) queued.
 
 ## Delivery sequence
 
@@ -289,32 +299,27 @@ capabilities or planned work outside those milestones.
 | Progress & Review History | Owner-scoped summary, weekly evaluation accuracy, missed concepts, and progress view merged in #52/#55; complete API lifecycle coverage merged in #53/#56. | Implemented |
 | 9. A2UI v1.0 Presentation | Constrained, versioned review presentation merged in #59 and retired from the MVP review workflow in `#134` / PR #142 per Owner Decision D1 (2026-12-05). | Retired in `#134` (PR #142) |
 | 10. Benchmarked, Controlled AI Provider Readiness | Consent, adapter safeguards, v1/v2 benchmark tooling and records (#73, #86, #90, #109), holdout v1 (#97), Haiku comparison (#93–#95), configurable provider/model (#110 / PR #115), fake-only Luna contract/prompt hardening (#111 / PR #116), controlled activation readiness checklist (#67 / PR #117, `spec/provider-activation-readiness.md`), and owner `2026-11-29` OpenAI sign-offs (`O1`–`O3`, `O4` baseline bounds policy, `O6` residual-risk acceptance; PR #125) completed and verified. Owner waived further live Luna release-gate benchmarking on 2026-11-28 (#66 and #112 closed as `not planned`). Remaining: Render credential provisioning (`O4` secret entry) and explicit Stage 2 activation. | Deliverables verified; GitHub milestone closed; Stage 2 activation pending |
-| 11. Deployment & Operations Hardening | `#118`–`#121` (PRs #123, #124, #126, #127) and PRs #125, #128 merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30. Remaining: apply M12/M13/M15-2 migrations + RLS and owner-gated Stage 2 OpenAI activation on Render. | Deliverables merged and Stage 1 verified live; GitHub milestone closed; Stage 2 AI activation remains owner-gated |
-| 12. Learning Experience & Workspace Overhaul | All 8 issues `#131`–`#138` merged and CI-verified across PRs #130 and #139–#146 (`80a8110`), with GitHub Pages deployed on `80a8110` (`47602701087`). Remaining operational steps: apply M12 EF Core migrations + Supabase RLS for `review_reminder_dispatches`, and run live end-to-end verification once Stage 2 AI is active. | Implemented and merged; GitHub milestone closed; production DB migration & live smoke test pending |
-| 13. PWA & iOS Web Push Review Reminders | All 5 issues `#148`–`#152` merged and CI-verified across PRs `#154`–`#158` (`7616355`, CI `47688866875`, Deploy Pages `47690422908`). Remaining operational steps: apply M13 EF Core migration + Supabase RLS for `push_subscriptions`, provision VAPID & GitHub Actions secrets, and run the live iPhone smoke-test checklist. | Implemented and merged; ready to close GitHub milestone |
+| 11. Deployment & Operations Hardening | `#118`–`#121` (PRs #123, #124, #126, #127) and PRs #125, #128 merged and CI-verified (`2085cc7`). Stage 1 live deployment (GitHub Pages + Render + Supabase with RLS and production surface checks) verified by owner on 2026-11-30; subsequent M12/M13/M15-2 reminder migrations and Render/Pages deployments are live on `b347c75` (`Deploy Pages` `49007369178`, `Dispatch Review Reminders` `49125163675`). Remaining: confirm Supabase RLS on newer tables (if not yet recorded) and keep owner-gated Stage 2 AI decision records synchronized. | Deliverables merged and Stage 1 verified live; GitHub milestone closed; Stage 2 AI records remain owner-gated |
+| 12. Learning Experience & Workspace Overhaul | All 8 issues `#131`–`#138` merged and CI-verified across PRs #130 and #139–#146 (`80a8110`), with GitHub Pages deployed on `80a8110` (`47602701087`) and `review_reminder_dispatches` active in production (`Dispatch Review Reminders` `49125163675`). Remaining operational step: confirm Supabase RLS on `review_reminder_dispatches` (if not yet recorded). | Implemented and merged; GitHub milestone closed |
+| 13. PWA & iOS Web Push Review Reminders | All 5 issues `#148`–`#152` merged and CI-verified across PRs `#154`–`#158` (`7616355`, CI `47688866875`, Deploy Pages `47690422908`). M13 `push_subscriptions` migration and VAPID/GitHub Actions reminder dispatch secrets are active in production (`Dispatch Review Reminders` `49125163675` succeeded). Remaining operational step: confirm Supabase RLS on `push_subscriptions` (if not yet recorded). | Implemented, merged, and live; ready to close GitHub milestone |
 | 14. Mobile-First UI/UX Revamp & Dark Mode | All 4 issues `#159`–`#162` merged and CI-verified across PRs `#164`–`#167` (`7711c16`, CI `47697119003`, Deploy Pages `47697309606`). | Implemented and merged; ready to close GitHub milestone |
-| 15. FSRS-First Recall Scheduling, Notifications & Transparency | All 4 issues `#168`–`#171` merged and CI-verified across PRs `#173`–`#176` (`b347c75`, CI `49005071991`). Remaining operational steps: apply additive M15-2 EF Core migration (`20261211194847_AddReviewReminderDispatchWatermark`) + verify Supabase RLS, confirm Render is deployed on `b347c75`, manually trigger `Deploy Pages` on `main`, and smoke-test `Dispatch Review Reminders`. | Implemented and merged; ready to close GitHub milestone; live DB migration & Pages deploy pending |
+| 15. FSRS-First Recall Scheduling, Notifications & Transparency | All 4 issues `#168`–`#171` merged and CI-verified across PRs `#173`–`#176` (`b347c75`, CI `49005071991`). Deployed live on `b347c75`: `Deploy Pages` (`49007369178`) and `Dispatch Review Reminders` (`49058942470`, `49125163675`) succeeded, confirming the M15-2 watermark migration and Render deployment are active. | Implemented, merged, and deployed; ready to close GitHub milestone |
+| 16. Mobile UI/UX Polish & Source Deletion | Planned per 2026-12-13 owner mobile usage feedback: `#178` (`M16-1` bottom nav flush alignment, Review notice removal & discreet extraction/retrieval notices, expandable Settings consent disclosure, desktop-only keyboard shortcut hints; `factory:ready`) and `#179` (`M16-2` owner-scoped hard deletion of learning sources with confirmation dialog). | Planned (`#178` ready) |
 
 ## Next work and dependencies
 
-### Engineering backlog
+### Engineering backlog — Milestone 16 (Mobile UI/UX Polish & Source Deletion)
 
-- **No open engineering issues or PRs:** All issues through Milestone 15 (`#168`–`#171`) are merged and verified on `main` (`b347c75`). No `factory:ready` issue is currently selected; next engineering scope awaits owner direction after live Milestone 15 rollout and verification.
+1. **`#178` — M16-1 (`factory:ready`, P1):** Mobile UI/UX polish — fix the gap below `MobileBottomNav` buttons, remove `<ProviderTransmissionNotice workflow="evaluation" />` from `ReviewFlow` while making `KnowledgeReview` and `RetrievalItems` notices discreet, truncate the Settings consent disclosure into an expandable block (`Show more` / `Show less`), and hide desktop-specific keyboard shortcut hints on mobile viewports (`ReviewFlow`).
+2. **`#179` — M16-2 (P2, independent):** Owner-scoped learning source hard deletion (`DELETE /api/v1/sources/{id}`) handling `DeleteBehavior.Restrict` FKs transactionally in dependency-safe order, paired with a `Delete` action and permanent-removal confirmation `Dialog` on `SourcesPage` (refreshing `recentlyCaptured`, list counts, and due review summary).
 
-### Operational rollout for Milestone 15 and owner-gated maintenance
+### Operational verification and owner-gated maintenance (parallel / independent)
 
-1. **Apply M15-2 Production Database Migration & Verify Supabase RLS (Required first):**
-   - Confirm a Supabase backup/snapshot exists, then apply the additive EF Core migration `20261211194847_AddReviewReminderDispatchWatermark` (adding `LatestDueAtNotified` and `IX_review_reminder_dispatches_watermark` to `review_reminder_dispatches`, backfilling existing rows from `DispatchedAt`) via the idempotent SQL script or `dotnet ef database update` (`spec/deployment-and-operations.md` §4.1).
-   - Verify default-deny RLS remains enabled (`relrowsecurity = true`) and zero grants exist for `anon`/`authenticated` on `review_reminder_dispatches` and all other `public` tables (`spec/deployment-and-operations.md` §4.2).
-2. **Verify Render Backend Deployment:**
-   - Confirm Render has deployed `main` commit `b347c75` (trigger a manual deploy if auto-deploy is paused or lagging) and verify `GET /health/ready` returns HTTP `200`. No new Render environment variables are required for Milestone 15.
-3. **Publish Milestone 15 Frontend to GitHub Pages (Manual trigger):**
-   - Run **Actions → Deploy Pages → Run workflow** (`workflow_dispatch` on `main`, `.github/workflows/deploy-pages.yml`). The live Pages site is still serving `7711c16` (Milestone 14) until this workflow runs.
-4. **Smoke-Test Hourly Reminder Dispatch:**
-   - After the Supabase migration is applied, run **Actions → Dispatch Review Reminders → Run workflow** (`workflow_dispatch`) and confirm HTTP `200` (resolving the HTTP `500` observed in run `48963771256`).
-5. **GitHub Milestone Housekeeping (owner-gated):**
-   - Close GitHub Milestones 13, 14, and 15 (`0` open issues each; all PRs merged and CI-verified).
-6. **Formal Decision Record Updates (owner-gated):**
+1. **Supabase RLS Verification (owner-gated, if not yet recorded):**
+   - Verify default-deny RLS (`relrowsecurity = true`) and zero grants for `anon`/`authenticated` remain enforced on `review_reminder_dispatches`, `push_subscriptions`, and all other `public` tables (`spec/deployment-and-operations.md` §4.2).
+2. **GitHub Milestone Housekeeping (owner-gated):**
+   - Close GitHub Milestones 13, 14, and 15 (`0` open issues each; all PRs merged and CI/Pages verified).
+3. **Formal Decision Record Updates (owner-gated):**
    - Keep decision tables in `spec/deployment-and-operations.md` (§7 `D1`–`D6`) and `spec/provider-activation-readiness.md` (§6 `O4`–`O5`) synchronized with live production environment status.
 
 ## Technical and safety boundaries
