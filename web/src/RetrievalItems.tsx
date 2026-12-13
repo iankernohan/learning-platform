@@ -128,10 +128,7 @@ export function RetrievalItems({
 
   return (
     <Stack spacing={2}>
-      <Stack spacing={1}>
-        <Typography component="h3" variant="h6">Source-linked retrieval items</Typography>
-        <ProviderTransmissionNotice workflow="retrieval" />
-      </Stack>
+      <Typography component="h3" variant="h6">Source-linked retrieval items</Typography>
       {error && <Alert severity="error">{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
       <Stack spacing={1}>
@@ -340,6 +337,7 @@ export function RetrievalItems({
           ))}
         </Stack>
       )}
+      <ProviderTransmissionNotice workflow="retrieval" />
     </Stack>
   )
 }

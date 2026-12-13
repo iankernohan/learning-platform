@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import {
   Alert,
   Box,
@@ -23,9 +23,31 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
 }
 
-function DisclosureContent() {
+function DisclosureContent({
+  collapsed = false,
+  id,
+}: {
+  collapsed?: boolean
+  id?: string
+}) {
   return (
-    <Stack spacing={1.25}>
+    <Box
+      id={id}
+      sx={collapsed
+        ? {
+            display: '-webkit-box',
+            WebkitLineClamp: 3,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            '& > p': { display: 'inline' },
+            '& > p + p::before': { content: '" "' },
+          }
+        : {
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 1.25,
+          }}
+    >
       <Typography variant="body2" color="text.secondary">
         These optional workflows use the OpenAI API with GPT-6 Luna (gpt-6-luna) when a provider is configured.
         OpenAI says API content is not used to train models by default. Its standard abuse-monitoring process may
@@ -53,7 +75,7 @@ function DisclosureContent() {
         Providers remain disabled by default. Consent does not enable a provider or guarantee availability;
         without both current consent and server-side provider configuration, requests are blocked.
       </Typography>
-    </Stack>
+    </Box>
   )
 }
 
@@ -151,10 +173,12 @@ export function ProviderConsentSettings({
 }) {
   const [consent, setConsent] = useState<ProviderConsent | null>(null)
   const [accepted, setAccepted] = useState(false)
+  const [disclosureExpanded, setDisclosureExpanded] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const disclosureId = useId()
 
   const loadConsent = useCallback(async () => {
     setLoading(true)
@@ -238,7 +262,18 @@ export function ProviderConsentSettings({
           </Typography>
         </Box>
         <Box sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.default' }}>
-          <DisclosureContent />
+          <DisclosureContent id={disclosureId} collapsed={!disclosureExpanded} />
+          <Button
+            type="button"
+            size="small"
+            variant="text"
+            aria-expanded={disclosureExpanded}
+            aria-controls={disclosureId}
+            onClick={() => setDisclosureExpanded((expanded) => !expanded)}
+            sx={{ minHeight: 44, px: 1, ml: -1, mt: 0.5 }}
+          >
+            {disclosureExpanded ? 'Show less' : 'Show more'}
+          </Button>
         </Box>
         {error && <Alert severity="error">{error}</Alert>}
         {notice && <Alert severity="success">{notice}</Alert>}

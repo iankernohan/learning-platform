@@ -15,8 +15,9 @@ import {
   Stack,
   TextField,
   Typography,
+  useMediaQuery,
 } from '@mui/material'
-import { alpha } from '@mui/material/styles'
+import { alpha, useTheme } from '@mui/material/styles'
 import {
   confirmReviewRating,
   endReviewSession,
@@ -37,7 +38,6 @@ import {
   updateRetrievalItem,
 } from './retrievalItems'
 import type { RetrievalItem } from './retrievalItems'
-import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
@@ -69,6 +69,8 @@ export function ReviewFlow({
   includeEarlyNew?: boolean
   onSessionComplete?: () => void
 }) {
+  const theme = useTheme()
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
   const [initialToken] = useState(token)
   const [session, setSession] = useState<ReviewSession | null>(null)
   const [answer, setAnswer] = useState('')
@@ -363,7 +365,6 @@ export function ReviewFlow({
             }}
           />
         )}
-        <ProviderTransmissionNotice workflow="evaluation" />
       </Stack>
 
       {error && <Alert severity="error">{error}</Alert>}
@@ -663,11 +664,16 @@ export function ReviewFlow({
                   <Stack
                     direction={{ xs: 'column-reverse', sm: 'row' }}
                     spacing={1.25}
-                    sx={{ alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between' }}
+                    sx={{
+                      alignItems: { xs: 'stretch', sm: 'center' },
+                      justifyContent: isMobile ? 'flex-end' : 'space-between',
+                    }}
                   >
-                    <Typography variant="caption" color="text.secondary">
-                      Press Ctrl+Enter or Cmd+Enter to submit
-                    </Typography>
+                    {!isMobile && (
+                      <Typography variant="caption" color="text.secondary">
+                        Press Ctrl+Enter or Cmd+Enter to submit
+                      </Typography>
+                    )}
                     <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1}>
                       {awaitingFollowUp && (
                         <Button
@@ -707,7 +713,7 @@ export function ReviewFlow({
                 </Typography>
                 <FormControl component="fieldset">
                   <Typography component="legend" variant="subtitle2" sx={{ mb: 1 }}>
-                    Confirm or change your recall rating (keys 1–4)
+                    Confirm or change your recall rating{!isMobile && ' (keys 1–4)'}
                   </Typography>
                   <RadioGroup
                     aria-label="Final rating"
@@ -770,12 +776,14 @@ export function ReviewFlow({
                                   },
                                 }}
                               />
-                              <Chip
-                                size="small"
-                                label={option.shortcut}
-                                variant="outlined"
-                                sx={{ height: 20, fontSize: '0.7rem' }}
-                              />
+                              {!isMobile && (
+                                <Chip
+                                  size="small"
+                                  label={option.shortcut}
+                                  variant="outlined"
+                                  sx={{ height: 20, fontSize: '0.7rem' }}
+                                />
+                              )}
                             </Stack>
                             {intervalLabel && (
                               <Typography

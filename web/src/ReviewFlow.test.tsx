@@ -101,7 +101,7 @@ describe('review flow', () => {
       }))
     render(<ReviewFlow token="access" />)
 
-    expect(screen.getByText(/active answer and the current question/)).toBeTruthy()
+    expect(screen.queryByText(/active answer and the current question/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
     expect(await screen.findByText('What does a neural network learn?')).toBeTruthy()
     expect(screen.queryByText('What is backpropagation?')).toBeNull()
@@ -173,10 +173,14 @@ describe('review flow', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
     const input = await screen.findByLabelText('Your answer')
+    expect(screen.getByText('Press Ctrl+Enter or Cmd+Enter to submit')).toBeTruthy()
     fireEvent.change(input, { target: { value: 'A learned model.' } })
     fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true })
 
     expect(await screen.findByText(/You recalled the main idea/)).toBeTruthy()
+    expect(screen.getByText('Confirm or change your recall rating (keys 1–4)')).toBeTruthy()
+    expect(screen.getByText('1')).toBeTruthy()
+    expect(screen.getByText('4')).toBeTruthy()
     expect((screen.getByLabelText('Good') as HTMLInputElement).checked).toBe(true)
 
     fireEvent.keyDown(window, { key: '4' })
@@ -506,5 +510,42 @@ describe('review flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show review history' }))
     expect(await screen.findByText('Review')).toBeTruthy()
     expect(screen.getByText(/Next recall:.*2099/)).toBeTruthy()
+  })
+
+  it('hides desktop keyboard shortcut hints on mobile viewports while keeping keyboard shortcuts functional', async () => {
+    vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })))
+
+    const evaluated = session({ answer: 'A learned model.', evaluation: evaluation() })
+    fetchMock.mockResolvedValueOnce(response(session({}, { totalItems: 1 })))
+      .mockResolvedValueOnce(response(evaluated))
+
+    render(<ReviewFlow token="access" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+
+    const input = await screen.findByLabelText('Your answer')
+    expect(screen.queryByText('Press Ctrl+Enter or Cmd+Enter to submit')).toBeNull()
+
+    fireEvent.change(input, { target: { value: 'A learned model.' } })
+    fireEvent.keyDown(input, { key: 'Enter', metaKey: true })
+
+    expect(await screen.findByText(/You recalled the main idea/)).toBeTruthy()
+    expect(screen.getByText('Confirm or change your recall rating')).toBeTruthy()
+    expect(screen.queryByText(/\(keys 1–4\)/)).toBeNull()
+    expect(screen.queryByText('1')).toBeNull()
+    expect(screen.queryByText('2')).toBeNull()
+    expect(screen.queryByText('3')).toBeNull()
+    expect(screen.queryByText('4')).toBeNull()
+
+    fireEvent.keyDown(window, { key: '4' })
+    expect((screen.getByLabelText('Easy') as HTMLInputElement).checked).toBe(true)
   })
 })
