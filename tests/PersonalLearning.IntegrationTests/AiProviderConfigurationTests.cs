@@ -6,6 +6,7 @@ using PersonalLearning.Application.ImageTextExtraction;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.ReviewSessions;
+using PersonalLearning.Infrastructure.ImageTextExtraction;
 using PersonalLearning.Infrastructure.Knowledge;
 using PersonalLearning.Infrastructure.RetrievalItems;
 using PersonalLearning.Infrastructure.ReviewSessions;
@@ -37,13 +38,17 @@ public sealed class AiProviderConfigurationTests
             ["RetrievalItemGeneration:Provider"] = "Anthropic",
             ["RetrievalItemGeneration:Anthropic:Enabled"] = "false",
             ["ReviewEvaluation:Provider"] = "",
-            ["ReviewEvaluation:OpenAI:Model"] = ""
+            ["ReviewEvaluation:OpenAI:Model"] = "",
+            ["ImageTextExtraction:Provider"] = "Anthropic",
+            ["ImageTextExtraction:OpenAI:Enabled"] = "false",
+            ["ImageTextExtraction:OpenAI:Model"] = "bad model!"
         });
 
         using var scope = factory.Services.CreateScope();
         Assert.IsType<UnavailableKnowledgeProcessor>(scope.ServiceProvider.GetRequiredService<IKnowledgeProcessor>());
         Assert.IsType<UnavailableRetrievalItemGenerator>(scope.ServiceProvider.GetRequiredService<IRetrievalItemGenerator>());
         Assert.IsType<UnavailableAnswerEvaluator>(scope.ServiceProvider.GetRequiredService<IAnswerEvaluator>());
+        Assert.IsType<UnavailableImageTextExtractor>(scope.ServiceProvider.GetRequiredService<IImageTextExtractor>());
     }
 
     [Fact]
@@ -53,6 +58,7 @@ public sealed class AiProviderConfigurationTests
         AddValidOpenAiSettings(settings, "KnowledgeProcessing");
         AddValidOpenAiSettings(settings, "RetrievalItemGeneration");
         AddValidOpenAiSettings(settings, "ReviewEvaluation");
+        AddValidOpenAiSettings(settings, "ImageTextExtraction");
 
         using var factory = new ConfiguredApiFactory(settings);
         using var scope = factory.Services.CreateScope();
@@ -63,10 +69,16 @@ public sealed class AiProviderConfigurationTests
             scope.ServiceProvider.GetRequiredService<IRetrievalItemGenerator>());
         var evaluator = Assert.IsType<OpenAiAnswerEvaluator>(
             scope.ServiceProvider.GetRequiredService<IAnswerEvaluator>());
+        var imageExtractor = Assert.IsType<OpenAiImageTextExtractor>(
+            scope.ServiceProvider.GetRequiredService<IImageTextExtractor>());
 
         Assert.Equal(OpenAiKnowledgeProcessor.Model, processor.ConfiguredModel);
         Assert.Equal(OpenAiRetrievalItemGenerator.Model, generator.ConfiguredModel);
         Assert.Equal(OpenAiAnswerEvaluator.Model, evaluator.ConfiguredModel);
+        Assert.Equal(OpenAiImageTextExtractor.Model, imageExtractor.ConfiguredModel);
+        Assert.Equal(OpenAiImageTextExtractor.DefaultReasoningEffortValue, imageExtractor.DefaultReasoningEffort);
+        Assert.Equal(OpenAiImageTextExtractor.DefaultHighAccuracyReasoningEffortValue, imageExtractor.HighAccuracyReasoningEffort);
+        Assert.Equal(OpenAiImageTextExtractor.DefaultImageDetailValue, imageExtractor.ImageDetail);
     }
 
     [Fact]
@@ -79,11 +91,17 @@ public sealed class AiProviderConfigurationTests
             ["RetrievalItemGeneration:Provider"] = "OpenAI",
             ["RetrievalItemGeneration:Model"] = "gpt-6.1-retrieval",
             ["ReviewEvaluation:Provider"] = "OPENAI",
-            ["ReviewEvaluation:OpenAI:Model"] = "gpt-6.1-eval_v2"
+            ["ReviewEvaluation:OpenAI:Model"] = "gpt-6.1-eval_v2",
+            ["ImageTextExtraction:Provider"] = "openai",
+            ["ImageTextExtraction:OpenAI:Model"] = "gpt-6.1-vision",
+            ["ImageTextExtraction:OpenAI:DefaultReasoningEffort"] = "low",
+            ["ImageTextExtraction:OpenAI:HighAccuracyReasoningEffort"] = "medium",
+            ["ImageTextExtraction:OpenAI:ImageDetail"] = "high"
         };
         AddValidOpenAiSettings(settings, "KnowledgeProcessing");
         AddValidOpenAiSettings(settings, "RetrievalItemGeneration");
         AddValidOpenAiSettings(settings, "ReviewEvaluation");
+        AddValidOpenAiSettings(settings, "ImageTextExtraction");
 
         using var factory = new ConfiguredApiFactory(settings);
         using var scope = factory.Services.CreateScope();
@@ -94,10 +112,16 @@ public sealed class AiProviderConfigurationTests
             scope.ServiceProvider.GetRequiredService<IRetrievalItemGenerator>());
         var evaluator = Assert.IsType<OpenAiAnswerEvaluator>(
             scope.ServiceProvider.GetRequiredService<IAnswerEvaluator>());
+        var imageExtractor = Assert.IsType<OpenAiImageTextExtractor>(
+            scope.ServiceProvider.GetRequiredService<IImageTextExtractor>());
 
         Assert.Equal("gpt-6.1-knowledge", processor.ConfiguredModel);
         Assert.Equal("gpt-6.1-retrieval", generator.ConfiguredModel);
         Assert.Equal("gpt-6.1-eval_v2", evaluator.ConfiguredModel);
+        Assert.Equal("gpt-6.1-vision", imageExtractor.ConfiguredModel);
+        Assert.Equal("low", imageExtractor.DefaultReasoningEffort);
+        Assert.Equal("medium", imageExtractor.HighAccuracyReasoningEffort);
+        Assert.Equal("high", imageExtractor.ImageDetail);
     }
 
     [Theory]
@@ -109,6 +133,9 @@ public sealed class AiProviderConfigurationTests
     [InlineData("RetrievalItemGeneration", "Anthropic", "OpenAI:Enabled")]
     [InlineData("ReviewEvaluation", "Anthropic", "Anthropic:Enabled")]
     [InlineData("ReviewEvaluation", "Anthropic", "OpenAI:Enabled")]
+    [InlineData("ImageTextExtraction", "Anthropic", "Anthropic:Enabled")]
+    [InlineData("ImageTextExtraction", "Anthropic", "OpenAI:Enabled")]
+    [InlineData("ImageTextExtraction", "", "OpenAI:Enabled")]
     public void FailsClosedAtStartupWhenEnabledWithUnsupportedProvider(
         string workflow,
         string provider,
@@ -137,6 +164,8 @@ public sealed class AiProviderConfigurationTests
     [InlineData("RetrievalItemGeneration", "gpt-6\nluna")]
     [InlineData("ReviewEvaluation", "")]
     [InlineData("ReviewEvaluation", "gpt-6:luna")]
+    [InlineData("ImageTextExtraction", "")]
+    [InlineData("ImageTextExtraction", "gpt-6 luna")]
     public void FailsClosedAtStartupWhenEnabledWithInvalidModel(string workflow, string invalidModel)
     {
         var settings = new Dictionary<string, string?>
@@ -145,6 +174,26 @@ public sealed class AiProviderConfigurationTests
             [$"{workflow}:OpenAI:Model"] = invalidModel
         };
         AddValidOpenAiSettings(settings, workflow);
+
+        using var factory = new ConfiguredApiFactory(settings);
+        Assert.Throws<InvalidOperationException>(() => _ = factory.Services);
+    }
+
+    [Theory]
+    [InlineData("ImageTextExtraction:OpenAI:ApiKey", "")]
+    [InlineData("ImageTextExtraction:OpenAI:DataTransmissionApproved", "false")]
+    [InlineData("ImageTextExtraction:OpenAI:ProviderControlsVerified", "false")]
+    [InlineData("ImageTextExtraction:OpenAI:MaxOutputTokens", "0")]
+    [InlineData("ImageTextExtraction:OpenAI:MaxRequestBytes", "0")]
+    [InlineData("ImageTextExtraction:OpenAI:MaxRetries", "3")]
+    [InlineData("ImageTextExtraction:OpenAI:DefaultReasoningEffort", "invalid")]
+    [InlineData("ImageTextExtraction:OpenAI:HighAccuracyReasoningEffort", "")]
+    [InlineData("ImageTextExtraction:OpenAI:ImageDetail", "ultra")]
+    public void FailsClosedAtStartupWhenImageTextExtractionHasInvalidOpenAiSettings(string settingKey, string invalidValue)
+    {
+        var settings = new Dictionary<string, string?>();
+        AddValidOpenAiSettings(settings, "ImageTextExtraction");
+        settings[settingKey] = invalidValue;
 
         using var factory = new ConfiguredApiFactory(settings);
         Assert.Throws<InvalidOperationException>(() => _ = factory.Services);
