@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using PersonalLearning.Application.ImageTextExtraction;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.ReviewSessions;
@@ -22,6 +23,7 @@ public sealed class AiProviderConfigurationTests
         Assert.IsType<UnavailableKnowledgeProcessor>(scope.ServiceProvider.GetRequiredService<IKnowledgeProcessor>());
         Assert.IsType<UnavailableRetrievalItemGenerator>(scope.ServiceProvider.GetRequiredService<IRetrievalItemGenerator>());
         Assert.IsType<UnavailableAnswerEvaluator>(scope.ServiceProvider.GetRequiredService<IAnswerEvaluator>());
+        Assert.IsType<UnavailableImageTextExtractor>(scope.ServiceProvider.GetRequiredService<IImageTextExtractor>());
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using PersonalLearning.Api.Identity;
 using PersonalLearning.Api.AiConsent;
+using PersonalLearning.Api.ImageTextExtraction;
 using PersonalLearning.Api.Knowledge;
 using PersonalLearning.Api.LearningSources;
 using PersonalLearning.Api.Notifications;
@@ -13,6 +14,7 @@ using PersonalLearning.Api.ReviewPreferences;
 using PersonalLearning.Api.ReviewSessions;
 using PersonalLearning.Application.Identity;
 using PersonalLearning.Application.AiConsent;
+using PersonalLearning.Application.ImageTextExtraction;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.LearningSources;
 using PersonalLearning.Application.Notifications;
@@ -56,7 +58,7 @@ var healthCheckSettings = OperationalConfiguration.ParseHealthCheckSettings(buil
 var openApiSettings = OperationalConfiguration.ParseOpenApiSettings(builder.Configuration, builder.Environment);
 var corsSettings = OperationalConfiguration.ParseCorsSettings(builder.Configuration, builder.Environment);
 var connectionString = builder.Configuration.GetConnectionString("PersonalLearning");
-var workflowSummaries = new List<WorkflowStartupSummary>(capacity: 3);
+var workflowSummaries = new List<WorkflowStartupSummary>(capacity: 4);
 
 var tokenValidationParameters = new TokenValidationParameters
 {
@@ -292,6 +294,17 @@ else
     workflowSummaries.Add(new WorkflowStartupSummary("RetrievalItemGeneration", false, "Unavailable", "none"));
 }
 
+var imageExtractionSection = builder.Configuration.GetSection("ImageTextExtraction");
+var imageExtractionOptions = new ImageTextExtractionOptions(
+    imageExtractionSection.GetValue<int?>("MaxImageBytes") ?? ImageTextExtractionOptions.DefaultMaxImageBytes,
+    imageExtractionSection.GetValue<int?>("MaxPagesPerBatch") ?? ImageTextExtractionOptions.DefaultMaxPagesPerBatch);
+builder.Services.AddSingleton(imageExtractionOptions);
+builder.Services.AddSingleton<ImageTextMarkdownNormalizer>();
+builder.Services.AddSingleton<ImageFileValidator>();
+builder.Services.AddScoped<ImageTextExtractionService>();
+builder.Services.AddSingleton<IImageTextExtractor, UnavailableImageTextExtractor>();
+workflowSummaries.Add(new WorkflowStartupSummary("ImageTextExtraction", false, "Unavailable", "none"));
+
 builder.Services.AddScoped<IReviewReminderDispatchRepository, ReviewReminderDispatchRepository>();
 builder.Services.AddScoped<ReviewReminderDispatchService>();
 var webPushSection = builder.Configuration.GetSection("WebPush");
@@ -433,6 +446,7 @@ api.MapReviewReminders();
 api.MapPushSubscriptions();
 api.MapProviderConsent();
 api.MapDashboard();
+api.MapImageTextExtraction();
 
 app.Run();
 
