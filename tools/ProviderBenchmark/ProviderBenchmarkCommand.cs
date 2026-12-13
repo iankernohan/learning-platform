@@ -1,7 +1,10 @@
 using System.Globalization;
+using PersonalLearning.Application.Ai;
+using PersonalLearning.Application.ImageTextExtraction;
 using PersonalLearning.Application.Knowledge;
 using PersonalLearning.Application.RetrievalItems;
 using PersonalLearning.Application.ReviewSessions;
+using PersonalLearning.Infrastructure.ImageTextExtraction;
 using PersonalLearning.Infrastructure.Knowledge;
 using PersonalLearning.Infrastructure.RetrievalItems;
 using PersonalLearning.Infrastructure.ReviewSessions;
@@ -41,11 +44,24 @@ public static class ProviderBenchmarkCommand
         "--include-estimated-cost"
     ];
 
+    private static readonly string[] ImageTextSpikeModeOptions =
+    [
+        "--input-dir",
+        "--provider",
+        "--model",
+        "--live",
+        "--reasoning-efforts",
+        "--details",
+        "--data-transmission-approved",
+        "--provider-controls-verified"
+    ];
+
     private static readonly string[] KnownOptions =
     [
         "--mode",
         .. RunModeOptions,
-        .. CompareModeOptions
+        .. CompareModeOptions,
+        .. ImageTextSpikeModeOptions
     ];
 
     private static readonly HashSet<string> SupportedCompareExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -88,7 +104,7 @@ public static class ProviderBenchmarkCommand
         Func<string, string?> getEnvironmentVariable,
         Func<string, HttpMessageHandler>? createInnerHandler = null)
     {
-        if (!TryParse(args, out var options, out var providerSelection, out var repeatIndex, out var compareRequest, out var parseError))
+        if (!TryParse(args, out var options, out var providerSelection, out var repeatIndex, out var compareRequest, out var imageTextSpikeOptions, out var parseError))
         {
             WriteStop(error, parseError);
             return 2;
@@ -104,6 +120,17 @@ public static class ProviderBenchmarkCommand
         if (mode == "compare")
         {
             return RunCompare(compareRequest!, output, error);
+        }
+
+        if (mode == "image-text-spike")
+        {
+            return await RunImageTextSpikeAsync(
+                imageTextSpikeOptions!,
+                options,
+                output,
+                error,
+                getEnvironmentVariable,
+                createInnerHandler);
         }
 
         if (mode != "live-synthetic" ||
@@ -347,19 +374,77 @@ public static class ProviderBenchmarkCommand
             new OpenAiAnswerEvaluator(evaluationClient, apiKey, openAiEvaluationOptions));
     }
 
+    private static async Task<int> RunImageTextSpikeAsync(
+        ImageTextSpikeOptions spikeOptions,
+        IReadOnlyDictionary<string, string> options,
+        TextWriter output,
+        TextWriter error,
+        Func<string, string?> getEnvironmentVariable,
+        Func<string, HttpMessageHandler>? createInnerHandler)
+    {
+        if (spikeOptions.Provider == "fake" && spikeOptions.Live)
+        {
+            WriteStop(error, "Live execution requires --provider openai.");
+            return 2;
+        }
+
+        string apiKey;
+        if (spikeOptions.Provider == "openai")
+        {
+            if (!spikeOptions.Live ||
+                !IsTrue(options, "--data-transmission-approved") ||
+                !IsTrue(options, "--provider-controls-verified"))
+            {
+                WriteStop(error, "Live OpenAI image-text spike requires --live true, --data-transmission-approved true, and --provider-controls-verified true.");
+                return 2;
+            }
+
+            var envApiKey = getEnvironmentVariable("OPENAI_API_KEY");
+            if (string.IsNullOrWhiteSpace(envApiKey))
+            {
+                WriteStop(error, "Live execution requires OPENAI_API_KEY in the process environment.");
+                return 2;
+            }
+
+            apiKey = envApiKey;
+        }
+        else
+        {
+            apiKey = "synthetic-fake-key";
+        }
+
+        try
+        {
+            var report = await ImageTextSpikeRunner.RunAsync(
+                spikeOptions,
+                apiKey,
+                createInnerHandler,
+                CancellationToken.None);
+            ImageTextSpikeRunner.WriteReport(report, output);
+            return report.PassedCalls == report.TotalCalls ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is DirectoryNotFoundException or InvalidOperationException or InvalidImageFileException)
+        {
+            WriteStop(error, ex.Message);
+            return 2;
+        }
+    }
+
     private static bool TryParse(
         string[] args,
         out Dictionary<string, string> options,
         out BenchmarkProviderSelection providerSelection,
         out int repeatIndex,
         out CompareCliRequest? compareRequest,
+        out ImageTextSpikeOptions? imageTextSpikeOptions,
         out string error)
     {
         options = new Dictionary<string, string>(StringComparer.Ordinal);
         providerSelection = BenchmarkProviderSelection.Default;
         repeatIndex = 1;
         compareRequest = null;
-        error = "Invalid arguments. Use --mode preflight, --mode live-synthetic, or --mode compare with supported options.";
+        imageTextSpikeOptions = null;
+        error = "Invalid arguments. Use --mode preflight, --mode live-synthetic, --mode compare, or --mode image-text-spike with supported options.";
         if (args.Length % 2 != 0)
         {
             return false;
@@ -375,7 +460,7 @@ public static class ProviderBenchmarkCommand
         }
 
         if (!options.TryGetValue("--mode", out var mode) ||
-            mode is not ("preflight" or "live-synthetic" or "compare"))
+            mode is not ("preflight" or "live-synthetic" or "compare" or "image-text-spike"))
         {
             return false;
         }
@@ -385,7 +470,15 @@ public static class ProviderBenchmarkCommand
             return TryParseCompareOptions(options, out compareRequest, out error);
         }
 
-        if (options.Keys.Any(key => CompareModeOptions.Contains(key, StringComparer.Ordinal)))
+        if (mode == "image-text-spike")
+        {
+            return TryParseImageTextSpikeOptions(options, out imageTextSpikeOptions, out error);
+        }
+
+        if (options.Keys.Any(key =>
+                CompareModeOptions.Contains(key, StringComparer.Ordinal) ||
+                (ImageTextSpikeModeOptions.Contains(key, StringComparer.Ordinal) &&
+                 !RunModeOptions.Contains(key, StringComparer.Ordinal))))
         {
             return false;
         }
@@ -424,6 +517,88 @@ public static class ProviderBenchmarkCommand
             (version == "v2" || workflow == "all");
     }
 
+    private static bool TryParseImageTextSpikeOptions(
+        IReadOnlyDictionary<string, string> options,
+        out ImageTextSpikeOptions? spikeOptions,
+        out string error)
+    {
+        spikeOptions = null;
+        error = "Invalid image-text-spike arguments.";
+
+        if (options.Keys.Any(key => key != "--mode" && !ImageTextSpikeModeOptions.Contains(key, StringComparer.Ordinal)))
+        {
+            error = "Unsupported option for --mode image-text-spike.";
+            return false;
+        }
+
+        if (!options.TryGetValue("--input-dir", out var inputDirectory) ||
+            string.IsNullOrWhiteSpace(inputDirectory))
+        {
+            error = "Image-text spike requires --input-dir pointing to a folder of sample note images.";
+            return false;
+        }
+
+        var provider = options.GetValueOrDefault("--provider", "fake").Trim().ToLowerInvariant();
+        if (provider is not ("fake" or "openai"))
+        {
+            error = "Invalid --provider value for image-text-spike. Expected 'fake' or 'openai'.";
+            return false;
+        }
+
+        var live = false;
+        if (options.TryGetValue("--live", out var liveText))
+        {
+            if (string.Equals(liveText, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                live = true;
+            }
+            else if (!string.Equals(liveText, "false", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "Invalid --live value. Expected 'true' or 'false'.";
+                return false;
+            }
+        }
+
+        var model = options.GetValueOrDefault("--model", OpenAiImageTextExtractor.Model).Trim();
+        if (string.IsNullOrWhiteSpace(model) ||
+            model.Length > 100 ||
+            !model.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' or '.'))
+        {
+            error = "Invalid --model identifier.";
+            return false;
+        }
+
+        var efforts = ParseCsvList(options.GetValueOrDefault("--reasoning-efforts", "none,low"));
+        if (efforts.Count == 0 || efforts.Any(e => e is not ("none" or "minimal" or "low" or "medium" or "high")))
+        {
+            error = "Invalid --reasoning-efforts value. Expected comma-separated values from: none, minimal, low, medium, high.";
+            return false;
+        }
+
+        var details = ParseCsvList(options.GetValueOrDefault("--details", "low,high,auto"));
+        if (details.Count == 0 || details.Any(d => d is not ("low" or "high" or "auto")))
+        {
+            error = "Invalid --details value. Expected comma-separated values from: low, high, auto.";
+            return false;
+        }
+
+        spikeOptions = new ImageTextSpikeOptions(
+            InputDirectory: inputDirectory,
+            Provider: provider,
+            Live: live,
+            Model: model,
+            ReasoningEfforts: efforts,
+            ImageDetails: details);
+        error = string.Empty;
+        return true;
+    }
+
+    private static IReadOnlyList<string> ParseCsvList(string raw) =>
+        raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(item => item.ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
     private static bool TryParseCompareOptions(
         IReadOnlyDictionary<string, string> options,
         out CompareCliRequest? compareRequest,
@@ -432,7 +607,10 @@ public static class ProviderBenchmarkCommand
         compareRequest = null;
         error = "Invalid compare arguments.";
 
-        if (options.Keys.Any(key => RunModeOptions.Contains(key, StringComparer.Ordinal)))
+        if (options.Keys.Any(key =>
+                RunModeOptions.Contains(key, StringComparer.Ordinal) ||
+                (ImageTextSpikeModeOptions.Contains(key, StringComparer.Ordinal) &&
+                 !CompareModeOptions.Contains(key, StringComparer.Ordinal))))
         {
             error = "Compare mode does not accept execution options such as --provider, --model, --experiment, or live safeguard flags.";
             return false;
