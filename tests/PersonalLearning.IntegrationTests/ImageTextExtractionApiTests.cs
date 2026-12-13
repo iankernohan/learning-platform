@@ -63,6 +63,35 @@ public sealed class ImageTextExtractionApiTests
     }
 
     [Fact]
+    public async Task StatusReportsEnabledWhenOpenAiConfigurationIsEnabled()
+    {
+        var openAiSettings = new Dictionary<string, string?>
+        {
+            ["ImageTextExtraction:Provider"] = "OpenAI",
+            ["ImageTextExtraction:OpenAI:Enabled"] = "true",
+            ["ImageTextExtraction:OpenAI:ApiKey"] = "synthetic-test-key",
+            ["ImageTextExtraction:OpenAI:DataTransmissionApproved"] = "true",
+            ["ImageTextExtraction:OpenAI:ProviderControlsVerified"] = "true",
+            ["ImageTextExtraction:OpenAI:MaxOutputTokens"] = "2048",
+            ["ImageTextExtraction:OpenAI:MaxRequestBytes"] = "6291456",
+            ["ImageTextExtraction:OpenAI:MaxResponseBytes"] = "262144",
+            ["ImageTextExtraction:OpenAI:MaxRequestsPerProcess"] = "10",
+            ["ImageTextExtraction:OpenAI:MaxRetries"] = "1",
+            ["ImageTextExtraction:OpenAI:RequestTimeoutSeconds"] = "10"
+        };
+
+        await using var factory = new ImageExtractionApiFactory(extraSettings: openAiSettings);
+        using var client = factory.CreateAuthenticatedClient();
+
+        var response = await client.GetAsync("/api/v1/image-text-extraction/status");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(body);
+        Assert.True(json.RootElement.GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
     public async Task ExtractReturns428WhenConsentIsMissingOrWithdrawn()
     {
         var fakeExtractor = new FakeImageTextExtractor();
@@ -269,7 +298,8 @@ public sealed class ImageTextExtractionApiTests
     private sealed class ImageExtractionApiFactory(
         IProviderConsentGate? consentGate = null,
         IImageTextExtractor? extractor = null,
-        int? maxImageBytes = null) : WebApplicationFactory<Program>
+        int? maxImageBytes = null,
+        IReadOnlyDictionary<string, string?>? extraSettings = null) : WebApplicationFactory<Program>
     {
         private const string Issuer = "https://supabase.example.test/auth/v1";
         private const string Audience = "authenticated";
@@ -294,6 +324,14 @@ public sealed class ImageTextExtractionApiTests
             if (maxImageBytes.HasValue)
             {
                 builder.UseSetting("ImageTextExtraction:MaxImageBytes", maxImageBytes.Value.ToString());
+            }
+
+            if (extraSettings is not null)
+            {
+                foreach (var pair in extraSettings)
+                {
+                    builder.UseSetting(pair.Key, pair.Value);
+                }
             }
 
             builder.ConfigureServices(services =>

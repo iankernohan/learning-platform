@@ -20,10 +20,13 @@ public sealed class ImageTextExtractionUnavailableException : Exception
 
 public sealed class ImageTextExtractionProviderException : Exception
 {
-    public ImageTextExtractionProviderException(string message, Exception? innerException = null)
-        : base(message, innerException)
+    public ImageTextExtractionProviderException(string code, Exception? innerException = null)
+        : base("The configured image text extraction provider request failed.", innerException)
     {
+        Code = code;
     }
+
+    public string Code { get; }
 }
 
 public sealed class ImageTextExtractionValidationException : Exception

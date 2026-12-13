@@ -578,6 +578,50 @@ questions and ungrounded excerpts are rejected. Version 1.0 in-progress
 follow-up questions are not displayed or accepted after upgrading because
 their premises were not validated; the user can still confirm a rating.
 
+## Image text extraction
+
+`GET /api/v1/image-text-extraction/status` reports whether ephemeral image-to-text
+extraction is enabled along with `maxImageBytes`, `maxPagesPerBatch`, and
+`allowedMimeTypes` (`image/jpeg`, `image/png`, `image/webp`).
+`POST /api/v1/image-text-extraction/extract` accepts a `multipart/form-data`
+upload (`image`, plus optional `subject`, `topic`, and `highAccuracy`) and
+returns normalized Markdown, `warnings`, and `hasIllegibleText`. Uploaded images
+are held in memory only for the duration of the request and are never stored in
+PostgreSQL, disk, or object storage.
+
+The workflow is disabled by default (`UnavailableImageTextExtractor`, returning
+`503`). When explicitly approved and configured on the API server, set:
+
+```text
+ImageTextExtraction__Provider=OpenAI
+ImageTextExtraction__MaxImageBytes=4194304
+ImageTextExtraction__MaxPagesPerBatch=8
+ImageTextExtraction__OpenAI__Enabled=true
+ImageTextExtraction__OpenAI__Model=gpt-6-luna
+ImageTextExtraction__OpenAI__ApiKey=<server-side secret>
+ImageTextExtraction__OpenAI__DataTransmissionApproved=true
+ImageTextExtraction__OpenAI__ProviderControlsVerified=true
+ImageTextExtraction__OpenAI__MaxInputBytes=4194304
+ImageTextExtraction__OpenAI__MaxOutputTokens=4096
+ImageTextExtraction__OpenAI__MaxRequestBytes=6291456
+ImageTextExtraction__OpenAI__MaxResponseBytes=262144
+ImageTextExtraction__OpenAI__MaxRequestsPerProcess=100
+ImageTextExtraction__OpenAI__MaxRetries=1
+ImageTextExtraction__OpenAI__RequestTimeoutSeconds=60
+ImageTextExtraction__OpenAI__DefaultReasoningEffort=none
+ImageTextExtraction__OpenAI__HighAccuracyReasoningEffort=low
+ImageTextExtraction__OpenAI__ImageDetail=auto
+```
+
+Activation fails closed at startup if required approval flags, provider-control
+verification, API key, model identifier, reasoning/detail settings, or bounded
+limits are missing or out of range. The adapter calls OpenAI `/v1/responses`
+with `store: false`, `input_image` + `input_text`, a lean transcription-only
+system prompt (`image-text-extraction-v1`), `reasoning.effort` (`none` by
+default, `low` when `highAccuracy=true`), and strict JSON Schema
+(`image_text_extraction_v1`). Raw image bytes and extracted text are never
+logged.
+
 ## Checks
 
 From the repository root, run the same backend checks as CI:

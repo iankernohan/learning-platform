@@ -23,6 +23,7 @@ using PersonalLearning.Application.Dashboard;
 using PersonalLearning.Application.ReviewPreferences;
 using PersonalLearning.Application.ReviewSessions;
 using PersonalLearning.Application.Scheduling;
+using PersonalLearning.Infrastructure.ImageTextExtraction;
 using PersonalLearning.Infrastructure.Knowledge;
 using PersonalLearning.Infrastructure.Notifications;
 using PersonalLearning.Infrastructure.Persistence;
@@ -302,8 +303,44 @@ builder.Services.AddSingleton(imageExtractionOptions);
 builder.Services.AddSingleton<ImageTextMarkdownNormalizer>();
 builder.Services.AddSingleton<ImageFileValidator>();
 builder.Services.AddScoped<ImageTextExtractionService>();
-builder.Services.AddSingleton<IImageTextExtractor, UnavailableImageTextExtractor>();
-workflowSummaries.Add(new WorkflowStartupSummary("ImageTextExtraction", false, "Unavailable", "none"));
+if (ResolveEnabledOpenAiConfiguration(
+    builder.Configuration,
+    "ImageTextExtraction",
+    OpenAiImageTextExtractor.Model,
+    out var imageExtractionModel) is { } openAiImageExtractionConfiguration)
+{
+    var openAiApiKey = openAiImageExtractionConfiguration["ApiKey"] ?? string.Empty;
+    var openAiOptions = new OpenAiImageTextExtractorOptions(
+        openAiImageExtractionConfiguration.GetValue<bool>("DataTransmissionApproved"),
+        openAiImageExtractionConfiguration.GetValue<bool>("ProviderControlsVerified"),
+        openAiImageExtractionConfiguration.GetValue<int?>("MaxInputBytes") ?? imageExtractionOptions.MaxImageBytes,
+        openAiImageExtractionConfiguration.GetValue<int?>("MaxOutputTokens") ?? 0,
+        openAiImageExtractionConfiguration.GetValue<int?>("MaxRequestBytes") ?? 0,
+        openAiImageExtractionConfiguration.GetValue<int?>("MaxResponseBytes") ?? 0,
+        openAiImageExtractionConfiguration.GetValue<int?>("MaxRequestsPerProcess") ?? 0,
+        openAiImageExtractionConfiguration.GetValue<int?>("MaxRetries") ?? -1,
+        openAiImageExtractionConfiguration.GetValue<int?>("RequestTimeoutSeconds") ?? 0,
+        imageExtractionModel,
+        openAiImageExtractionConfiguration["DefaultReasoningEffort"]
+            ?? OpenAiImageTextExtractor.DefaultReasoningEffortValue,
+        openAiImageExtractionConfiguration["HighAccuracyReasoningEffort"]
+            ?? OpenAiImageTextExtractor.DefaultHighAccuracyReasoningEffortValue,
+        openAiImageExtractionConfiguration["ImageDetail"]
+            ?? OpenAiImageTextExtractor.DefaultImageDetailValue);
+    openAiOptions.Validate(openAiApiKey);
+    builder.Services.AddSingleton<IImageTextExtractor>(serviceProvider =>
+        new OpenAiImageTextExtractor(
+            serviceProvider.GetRequiredService<IHttpClientFactory>()
+                .CreateClient("OpenAI"),
+            openAiApiKey,
+            openAiOptions));
+    workflowSummaries.Add(new WorkflowStartupSummary("ImageTextExtraction", true, "OpenAI", imageExtractionModel));
+}
+else
+{
+    builder.Services.AddSingleton<IImageTextExtractor, UnavailableImageTextExtractor>();
+    workflowSummaries.Add(new WorkflowStartupSummary("ImageTextExtraction", false, "Unavailable", "none"));
+}
 
 builder.Services.AddScoped<IReviewReminderDispatchRepository, ReviewReminderDispatchRepository>();
 builder.Services.AddScoped<ReviewReminderDispatchService>();
