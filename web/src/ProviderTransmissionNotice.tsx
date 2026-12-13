@@ -1,5 +1,4 @@
-import { Box, Typography } from '@mui/material'
-import { alpha } from '@mui/material/styles'
+import { Typography } from '@mui/material'
 
 const disclosures = {
   extraction: 'Processing may send only the original source text to OpenAI GPT-6 Luna; source metadata and internal IDs are omitted.',
@@ -13,27 +12,13 @@ export function ProviderTransmissionNotice({
   workflow: keyof typeof disclosures
 }) {
   return (
-    <Box
-      sx={{
-        px: 1.5,
-        py: 1,
-        borderRadius: 2,
-        border: 1,
-        borderColor: 'divider',
-        bgcolor: (theme) =>
-          theme.palette.mode === 'dark'
-            ? alpha(theme.palette.common.white, 0.03)
-            : alpha(theme.palette.text.primary, 0.025),
-      }}
+    <Typography
+      variant="caption"
+      color="text.secondary"
+      component="p"
+      sx={{ m: 0, lineHeight: 1.5, opacity: 0.85 }}
     >
-      <Typography
-        variant="caption"
-        color="text.secondary"
-        component="p"
-        sx={{ m: 0, lineHeight: 1.5 }}
-      >
-        {disclosures[workflow]} The server blocks this workflow unless you have current consent and provider configuration is available.
-      </Typography>
-    </Box>
+      {disclosures[workflow]} The server blocks this workflow unless you have current consent and provider configuration is available.
+    </Typography>
   )
 }

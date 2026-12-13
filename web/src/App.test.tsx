@@ -534,7 +534,10 @@ describe('authenticated source capture and navigation shell', () => {
     await screen.findByRole('heading', { name: 'Capture learning notes' })
 
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
-    expect(nav.querySelectorAll('button')).toHaveLength(5)
+    const buttons = nav.querySelectorAll('button')
+    expect(buttons).toHaveLength(5)
+    expect(getComputedStyle(nav).paddingBottom).toBe('0px')
+    expect(getComputedStyle(buttons[0]).borderRadius).toBe('0px')
     expect(screen.getByRole('button', { name: 'Capture' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('button', { name: 'Sources' })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Review/ })).toBeTruthy()

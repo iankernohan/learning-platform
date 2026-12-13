@@ -338,7 +338,6 @@ function MobileBottomNav({
         borderColor: 'divider',
         borderRadius: 0,
         bgcolor: 'background.paper',
-        pb: 'env(safe-area-inset-bottom, 0px)',
         pl: 'env(safe-area-inset-left, 0px)',
         pr: 'env(safe-area-inset-right, 0px)',
       }}
@@ -362,9 +361,10 @@ function MobileBottomNav({
               sx={{
                 flex: 1,
                 minWidth: 0,
-                minHeight: 56,
+                minHeight: 'calc(56px + env(safe-area-inset-bottom, 0px))',
                 px: 0.5,
-                py: 1,
+                pt: 1,
+                pb: 'calc(8px + env(safe-area-inset-bottom, 0px))',
                 borderRadius: 0,
                 flexDirection: 'column',
                 gap: 0.35,

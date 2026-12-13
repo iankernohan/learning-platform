@@ -120,5 +120,28 @@ describe('external AI consent', () => {
     )
     expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
     expect(screen.queryByText('Unable to save consent.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    expect(screen.getByText(/OpenAI API with GPT-6 Luna/)).toBeTruthy()
+  })
+
+  it('truncates disclosure by default in ProviderConsentSettings and toggles Show more / Show less with aria-expanded', async () => {
+    fetchMock.mockResolvedValueOnce(response(unconsented))
+    render(<ProviderConsentSettings token="access-token" />)
+
+    const toggle = await screen.findByRole('button', { name: 'Show more' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    const controlsId = toggle.getAttribute('aria-controls')
+    expect(controlsId).toBeTruthy()
+    const disclosureBox = document.getElementById(controlsId!)
+    expect(disclosureBox).toBeTruthy()
+    expect(getComputedStyle(disclosureBox!).overflow).toBe('hidden')
+
+    fireEvent.click(toggle)
+    const lessToggle = screen.getByRole('button', { name: 'Show less' })
+    expect(lessToggle.getAttribute('aria-expanded')).toBe('true')
+    expect(getComputedStyle(disclosureBox!).overflow).not.toBe('hidden')
+
+    fireEvent.click(lessToggle)
+    expect(screen.getByRole('button', { name: 'Show more' }).getAttribute('aria-expanded')).toBe('false')
   })
 })

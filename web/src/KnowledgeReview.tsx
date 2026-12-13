@@ -670,7 +670,6 @@ export function KnowledgeReview({
       {error && <Alert severity="error">{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
       {loading && <Typography role="status" variant="body2" color="text.secondary">Loading knowledge…</Typography>}
-      <ProviderTransmissionNotice workflow="extraction" />
       {!loading && !graph && (
         <Box>
           <Button variant="outlined" onClick={() => { setLoading(true); void loadKnowledge() }} sx={{ minHeight: 44 }}>
@@ -793,6 +792,7 @@ export function KnowledgeReview({
           approvedConceptCount={acceptedConcepts.length}
         />
       </>}
+      <ProviderTransmissionNotice workflow="extraction" />
     </Stack>
   )
 }
