@@ -794,6 +794,9 @@ public sealed class OperationalHardeningTests
 
         public Task<LearningSourcePage> ListByUserAsync(string userId, int offset, int limit, CancellationToken cancellationToken) =>
             throw new InvalidOperationException(message);
+
+        public Task<bool> DeleteByIdAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException(message);
     }
 
     private sealed class StubLearningSourceRepository(LearningSource source) : ILearningSourceRepository
@@ -812,6 +815,9 @@ public sealed class OperationalHardeningTests
 
         public Task<LearningSourcePage> ListByUserAsync(string userId, int offset, int limit, CancellationToken cancellationToken) =>
             Task.FromResult(new LearningSourcePage([source], offset, limit, 1));
+
+        public Task<bool> DeleteByIdAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult(false);
     }
 
     private sealed class StubReviewSessionRepository(ReviewAnswerContext context) : IReviewSessionRepository
@@ -858,6 +864,9 @@ public sealed class OperationalHardeningTests
 
         public Task<LearningSourcePage> ListByUserAsync(string userId, int offset, int limit, CancellationToken cancellationToken) =>
             CancelAndThrow<LearningSourcePage>(cancellationToken);
+
+        public Task<bool> DeleteByIdAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
+            CancelAndThrow<bool>(cancellationToken);
 
         private Task CancelAndThrow(CancellationToken cancellationToken)
         {

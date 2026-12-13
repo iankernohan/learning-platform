@@ -34,4 +34,11 @@ public sealed class LearningSourceService(
     {
         return repository.ListByUserAsync(currentUser.Subject, offset, limit, cancellationToken);
     }
+
+    public Task<bool> DeleteAsync(
+        Guid sourceId,
+        CancellationToken cancellationToken)
+    {
+        return repository.DeleteByIdAndUserAsync(sourceId, currentUser.Subject, cancellationToken);
+    }
 }

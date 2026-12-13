@@ -704,6 +704,11 @@ function AppContent() {
                 initialSelectedSource={initialSelectedSource}
                 onClearInitialSelectedSource={() => setInitialSelectedSource(null)}
                 onNavigateToCapture={openCapture}
+                onSourceDeleted={(sourceId) => {
+                  setCapturedSources((current) => current.filter((item) => item.id !== sourceId))
+                  setInitialSelectedSource((current) => (current?.id === sourceId ? null : current))
+                  refreshDueSummary(session.access_token)
+                }}
               />
             )}
 

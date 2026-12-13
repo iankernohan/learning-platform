@@ -32,4 +32,9 @@ public interface ILearningSourceRepository
         int offset,
         int limit,
         CancellationToken cancellationToken);
+
+    Task<bool> DeleteByIdAndUserAsync(
+        Guid sourceId,
+        string userId,
+        CancellationToken cancellationToken);
 }

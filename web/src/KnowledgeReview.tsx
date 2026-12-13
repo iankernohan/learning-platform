@@ -427,10 +427,12 @@ export function KnowledgeReview({
   token,
   source,
   onClose,
+  onDelete,
 }: {
   token: string
   source: LearningSource
   onClose: () => void
+  onDelete?: () => void
 }) {
   const [graph, setGraph] = useState<KnowledgeGraph | null>(null)
   const graphRef = useRef<KnowledgeGraph | null>(null)
@@ -649,7 +651,7 @@ export function KnowledgeReview({
   return (
     <Stack spacing={2.5}>
       <Stack spacing={1}>
-        <Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
           <Button
             size="small"
             variant="text"
@@ -658,6 +660,17 @@ export function KnowledgeReview({
           >
             ← Back to Sources
           </Button>
+          {onDelete && (
+            <Button
+              size="small"
+              variant="outlined"
+              color="error"
+              onClick={onDelete}
+              sx={{ minHeight: 44 }}
+            >
+              Delete
+            </Button>
+          )}
         </Box>
         <Stack spacing={0.75}>
           <Typography component="h2" variant="h5">Knowledge review</Typography>

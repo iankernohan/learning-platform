@@ -418,6 +418,9 @@ public sealed class CaptureAndProcessServiceTests
         public Task<LearningSourcePage> ListByUserAsync(string userId, int offset, int limit, CancellationToken cancellationToken) =>
             throw new NotImplementedException();
 
+        public Task<bool> DeleteByIdAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
+            throw new NotImplementedException();
+
         Task<KnowledgeGraph> IKnowledgeRepository.GetBySourceAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
             Task.FromResult(new KnowledgeGraph(
                 _concepts.Where(c => c.SourceId == sourceId && c.UserId == userId).ToArray(),

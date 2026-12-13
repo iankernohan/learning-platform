@@ -200,6 +200,12 @@ public sealed class KnowledgeReviewServiceTests
             int limit,
             CancellationToken cancellationToken) =>
             throw new NotImplementedException();
+
+        public Task<bool> DeleteByIdAndUserAsync(
+            Guid sourceId,
+            string userId,
+            CancellationToken cancellationToken) =>
+            throw new NotImplementedException();
     }
 
     private sealed class FakeKnowledgeRepository(KnowledgeConcept concept) : IKnowledgeRepository

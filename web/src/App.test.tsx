@@ -648,4 +648,79 @@ describe('authenticated source capture and navigation shell', () => {
       }),
     ))
   })
+
+  it('deletes a recently captured source from Sources view and refreshes due summary', async () => {
+    const captured = source('src-del-1', 'Temporary captured note')
+    let dueCount = 2
+    let deletedOnServer = false
+
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/review-preferences') return Promise.resolve(response(defaultReviewPreferences))
+      if (url === '/api/v1/dashboard/progress') {
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: {
+            ...emptyProgress.counts,
+            due: { due: dueCount, overdue: 0 },
+          },
+        }))
+      }
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: dueCount,
+          overdueCount: 0,
+          newCount: dueCount,
+          estimatedSessionLimit: dueCount,
+          remainingBacklogCount: 0,
+          topics: [],
+          upcomingNewCount: 0,
+          cappedNewCount: 0,
+          nextDueAt: null,
+        }))
+      }
+      if (url === '/api/v1/sources/capture-and-process' && init?.method === 'POST') {
+        return Promise.resolve(response({
+          source: captured,
+          saved: true,
+          extracted: true,
+          itemsGenerated: 2,
+          needsReviewCount: 0,
+          aiUnavailable: false,
+          consentRequired: false,
+          processingError: null,
+        }, 200))
+      }
+      if (url === '/api/v1/sources/src-del-1' && init?.method === 'DELETE') {
+        deletedOnServer = true
+        dueCount = 0
+        return Promise.resolve({ ok: true, status: 204, json: async () => null })
+      }
+      if (url.startsWith('/api/v1/sources?')) {
+        return Promise.resolve(response(page(deletedOnServer ? [] : [captured])))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    await signedIn()
+
+    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Temporary captured note' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
+    expect(await screen.findByRole('button', { name: 'Practice now' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Review \(2\)/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+    expect(await screen.findByText('Temporary captured note')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete source' }))
+
+    expect(await screen.findByText('No sources yet.')).toBeTruthy()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/sources/src-del-1',
+      expect.objectContaining({ method: 'DELETE' }),
+    ))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Review' })).toBeTruthy())
+    expect(screen.queryByRole('button', { name: /Review \(2\)/ })).toBeNull()
+  })
 })
