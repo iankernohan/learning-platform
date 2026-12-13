@@ -50,10 +50,18 @@ public static class ImageTextExtractionEndpoints
         CancellationToken cancellationToken)
     {
         var logger = loggerFactory.CreateLogger(OperationalLogging.CategoryName);
+        var maxBodyBytes = (long)options.MaxImageBytes + MultipartOverheadBytes;
         var maxRequestFeature = httpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (maxRequestFeature is { IsReadOnly: false })
         {
-            maxRequestFeature.MaxRequestBodySize = (long)options.MaxImageBytes + MultipartOverheadBytes;
+            maxRequestFeature.MaxRequestBodySize = maxBodyBytes;
+        }
+
+        if (httpContext.Request.ContentLength > maxBodyBytes)
+        {
+            return TypedResults.Problem(
+                $"Request payload exceeds the maximum allowed {options.MaxImageBytes} byte image limit.",
+                statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
         if (!httpContext.Request.HasFormContentType)
@@ -63,12 +71,28 @@ public static class ImageTextExtractionEndpoints
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
+        var formOptions = new FormOptions
+        {
+            MemoryBufferThreshold = options.MaxImageBytes + MultipartOverheadBytes,
+            BufferBodyLengthLimit = maxBodyBytes,
+            MultipartBodyLengthLimit = maxBodyBytes,
+            ValueCountLimit = 16
+        };
+
         IFormCollection form;
         try
         {
-            form = await httpContext.Request.ReadFormAsync(cancellationToken);
+            var formFeature = new FormFeature(httpContext.Request, formOptions);
+            form = await formFeature.ReadFormAsync(cancellationToken);
         }
         catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return TypedResults.Problem(
+                $"Request payload exceeds the maximum allowed {options.MaxImageBytes} byte image limit.",
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+        catch (InvalidDataException exception) when (
+            exception.Message.Contains("length limit", StringComparison.OrdinalIgnoreCase))
         {
             return TypedResults.Problem(
                 $"Request payload exceeds the maximum allowed {options.MaxImageBytes} byte image limit.",
@@ -116,13 +140,13 @@ public static class ImageTextExtractionEndpoints
         var subject = form["subject"].FirstOrDefault();
         var topic = form["topic"].FirstOrDefault();
 
-        byte[] imageBytes;
+        byte[]? imageBytes;
         await using (var stream = imageFile.OpenReadStream())
         {
             imageBytes = await ReadBoundedBytesAsync(stream, options.MaxImageBytes, cancellationToken);
         }
 
-        if (imageBytes.Length > options.MaxImageBytes)
+        if (imageBytes is null)
         {
             return TypedResults.Problem(
                 $"Image size exceeds the maximum allowed {options.MaxImageBytes} bytes.",
@@ -207,7 +231,7 @@ public static class ImageTextExtractionEndpoints
         }
     }
 
-    private static async Task<byte[]> ReadBoundedBytesAsync(
+    private static async Task<byte[]?> ReadBoundedBytesAsync(
         Stream stream,
         int maxBytes,
         CancellationToken cancellationToken)
@@ -227,7 +251,7 @@ public static class ImageTextExtractionEndpoints
             totalRead += bytesRead;
             if (totalRead > maxBytes)
             {
-                return new byte[maxBytes + 1];
+                return null;
             }
 
             memoryStream.Write(buffer, 0, bytesRead);

@@ -189,6 +189,53 @@ public sealed class ImageTextExtractionApiTests
         Assert.True(json.RootElement.GetProperty("hasIllegibleText").GetBoolean());
     }
 
+    [Fact]
+    public async Task ExtractHandlesUploadsAboveDefaultMemoryThresholdInMemory()
+    {
+        var largePng = new byte[128 * 1024];
+        ValidPng.CopyTo(largePng, 0);
+
+        await using var factory = new ImageExtractionApiFactory(
+            consentGate: new PermissiveProviderConsentGate(),
+            extractor: new FakeImageTextExtractor());
+        using var client = factory.CreateAuthenticatedClient();
+        using var content = CreateMultipartImage(largePng, "image/png");
+
+        var response = await client.PostAsync("/api/v1/image-text-extraction/extract", content);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ExtractReturns422WhenExtractorReturnsInvalidOutputAnd502OnProviderFailure()
+    {
+        var invalidExtractor = new FakeImageTextExtractor
+        {
+            NextResult = new ImageTextExtractionResult("Text", Array.Empty<string>(), false, " ")
+        };
+        await using var invalidFactory = new ImageExtractionApiFactory(
+            consentGate: new PermissiveProviderConsentGate(),
+            extractor: invalidExtractor);
+        using var invalidClient = invalidFactory.CreateAuthenticatedClient();
+        using var invalidContent = CreateMultipartImage(ValidPng, "image/png");
+
+        var invalidResponse = await invalidClient.PostAsync("/api/v1/image-text-extraction/extract", invalidContent);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalidResponse.StatusCode);
+
+        var failingExtractor = new FakeImageTextExtractor
+        {
+            ExceptionToThrow = new ImageTextExtractionProviderException("Upstream failure")
+        };
+        await using var failingFactory = new ImageExtractionApiFactory(
+            consentGate: new PermissiveProviderConsentGate(),
+            extractor: failingExtractor);
+        using var failingClient = failingFactory.CreateAuthenticatedClient();
+        using var failingContent = CreateMultipartImage(ValidPng, "image/png");
+
+        var failingResponse = await failingClient.PostAsync("/api/v1/image-text-extraction/extract", failingContent);
+        Assert.Equal(HttpStatusCode.BadGateway, failingResponse.StatusCode);
+    }
+
     private static MultipartFormDataContent CreateMultipartImage(
         byte[] bytes,
         string contentType,
@@ -293,6 +340,8 @@ public sealed class ImageTextExtractionApiTests
 
         public ImageTextExtractionRequest? LastRequest { get; private set; }
 
+        public Exception? ExceptionToThrow { get; set; }
+
         public ImageTextExtractionResult NextResult { get; set; } = new(
             "Extracted text",
             Array.Empty<string>(),
@@ -305,6 +354,11 @@ public sealed class ImageTextExtractionApiTests
         {
             WasCalled = true;
             LastRequest = request;
+            if (ExceptionToThrow is not null)
+            {
+                throw ExceptionToThrow;
+            }
+
             return Task.FromResult(NextResult);
         }
     }

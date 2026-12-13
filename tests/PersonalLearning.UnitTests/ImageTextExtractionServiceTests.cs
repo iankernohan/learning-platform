@@ -83,6 +83,57 @@ public sealed class ImageTextExtractionServiceTests
         Assert.False(extractor.WasCalled);
     }
 
+    [Fact]
+    public async Task ThrowsValidationExceptionWhenExtractorReturnsInvalidOutput()
+    {
+        var blankModelExtractor = new SpyImageTextExtractor
+        {
+            NextResult = new ImageTextExtractionResult("Text", Array.Empty<string>(), false, "   ")
+        };
+        var nullWarningItemExtractor = new SpyImageTextExtractor
+        {
+            NextResult = new ImageTextExtractionResult("Text", [null!], false, "gpt-6-luna")
+        };
+        var oversizedMarkdownExtractor = new SpyImageTextExtractor
+        {
+            NextResult = new ImageTextExtractionResult(
+                new string('x', ImageTextExtractionService.MaxExtractedMarkdownLength + 1),
+                Array.Empty<string>(),
+                false,
+                "gpt-6-luna")
+        };
+
+        await Assert.ThrowsAsync<ImageTextExtractionValidationException>(() =>
+            CreateService(new FakeCurrentUser("user-1"), new AllowingConsentGate(), blankModelExtractor)
+                .ExtractAsync(ValidPng, "image/png", null, null, false, CancellationToken.None));
+
+        await Assert.ThrowsAsync<ImageTextExtractionValidationException>(() =>
+            CreateService(new FakeCurrentUser("user-1"), new AllowingConsentGate(), nullWarningItemExtractor)
+                .ExtractAsync(ValidPng, "image/png", null, null, false, CancellationToken.None));
+
+        await Assert.ThrowsAsync<ImageTextExtractionValidationException>(() =>
+            CreateService(new FakeCurrentUser("user-1"), new AllowingConsentGate(), oversizedMarkdownExtractor)
+                .ExtractAsync(ValidPng, "image/png", null, null, false, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task CapsWarningsCountAndIndividualWarningLength()
+    {
+        var warnings = Enumerable.Range(0, ImageTextExtractionService.MaxWarnings + 5)
+            .Select(index => $"Warning {index}: " + new string('w', ImageTextExtractionService.MaxWarningLength))
+            .ToArray();
+        var extractor = new SpyImageTextExtractor
+        {
+            NextResult = new ImageTextExtractionResult("Text", warnings, false, "gpt-6-luna")
+        };
+
+        var result = await CreateService(new FakeCurrentUser("user-1"), new AllowingConsentGate(), extractor)
+            .ExtractAsync(ValidPng, "image/png", null, null, false, CancellationToken.None);
+
+        Assert.Equal(ImageTextExtractionService.MaxWarnings, result.Warnings.Count);
+        Assert.All(result.Warnings, warning => Assert.True(warning.Length <= ImageTextExtractionService.MaxWarningLength));
+    }
+
     private static ImageTextExtractionService CreateService(
         ICurrentUser currentUser,
         IProviderConsentGate consentGate,
