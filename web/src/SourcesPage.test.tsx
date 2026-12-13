@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SourcesPage } from './SourcesPage'
 import type { LearningSource } from './sources'
@@ -99,5 +99,99 @@ describe('SourcesPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading' }))
     expect(await screen.findByText('Recovered note')).toBeTruthy()
+  })
+
+  it('opens confirmation dialog on Delete click and cancels without calling DELETE', async () => {
+    const s1 = makeSource('s1', 'Keep this note', { subject: 'Math' })
+    fetchMock.mockResolvedValueOnce(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
+
+    render(<SourcesPage token="tok-1" />)
+    expect(await screen.findByText('Keep this note')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(screen.getByText(/This action is permanent and cannot be undone/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByText('Keep this note')).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('deletes source on confirmation, updates count, and shows empty state when last source is removed', async () => {
+    const s1 = makeSource('s1', 'Note to delete')
+    const onSourceDeleted = vi.fn()
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/v1/sources?') && !init?.method) {
+        return Promise.resolve(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
+      }
+      if (url === '/api/v1/sources/s1' && init?.method === 'DELETE') {
+        return Promise.resolve({ ok: true, status: 204, json: async () => null })
+      }
+      throw new Error(`Unexpected request: ${init?.method ?? 'GET'} ${url}`)
+    })
+
+    render(<SourcesPage token="tok-1" onSourceDeleted={onSourceDeleted} />)
+    expect(await screen.findByText('Note to delete')).toBeTruthy()
+    expect(screen.getByText('1 source')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete source' }))
+
+    expect(await screen.findByText('No sources yet.')).toBeTruthy()
+    expect(screen.queryByText('1 source')).toBeNull()
+    expect(onSourceDeleted).toHaveBeenCalledWith('s1')
+  })
+
+  it('surfaces API error without removing the source on failed deletion', async () => {
+    const s1 = makeSource('s1', 'Protected note')
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/v1/sources?') && !init?.method) {
+        return Promise.resolve(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
+      }
+      if (url === '/api/v1/sources/s1' && init?.method === 'DELETE') {
+        return Promise.resolve(response({}, 500))
+      }
+      throw new Error(`Unexpected request: ${init?.method ?? 'GET'} ${url}`)
+    })
+
+    render(<SourcesPage token="tok-1" />)
+    expect(await screen.findByText('Protected note')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete source' }))
+
+    expect(await screen.findByText('The learning API could not complete the request. Please try again.')).toBeTruthy()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByText('Protected note')).toBeTruthy()
+  })
+
+  it('deletes from KnowledgeReview header and returns to source list', async () => {
+    const s1 = makeSource('s1', 'Detail view note')
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/v1/sources?') && !init?.method) {
+        return Promise.resolve(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
+      }
+      if (url === '/api/v1/sources/s1/knowledge') {
+        return Promise.resolve(response({ concepts: [], relationships: [], reviewHistory: [] }))
+      }
+      if (url === '/api/v1/sources/s1' && init?.method === 'DELETE') {
+        return Promise.resolve({ ok: true, status: 204, json: async () => null })
+      }
+      throw new Error(`Unexpected request: ${init?.method ?? 'GET'} ${url}`)
+    })
+
+    render(<SourcesPage token="tok-1" />)
+    expect(await screen.findByText('Detail view note')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge' }))
+    expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete source' }))
+
+    expect(await screen.findByText('No sources yet.')).toBeTruthy()
   })
 })

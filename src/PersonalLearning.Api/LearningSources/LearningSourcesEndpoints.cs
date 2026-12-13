@@ -19,6 +19,9 @@ public static class LearningSourcesEndpoints
         sources.MapGet("", ListAsync)
             .Produces<LearningSourceCollectionResponse>(StatusCodes.Status200OK)
             .ProducesValidationProblem();
+        sources.MapDelete("/{id:guid}", DeleteAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status404NotFound);
 
         return api;
     }
@@ -143,6 +146,15 @@ public static class LearningSourcesEndpoints
             page.Offset,
             page.Limit,
             page.TotalCount));
+    }
+
+    private static async Task<IResult> DeleteAsync(
+        Guid id,
+        LearningSourceService service,
+        CancellationToken cancellationToken)
+    {
+        var deleted = await service.DeleteAsync(id, cancellationToken);
+        return deleted ? TypedResults.NoContent() : TypedResults.NotFound();
     }
 
     private static LearningSourceResponse ToResponse(LearningSource source)

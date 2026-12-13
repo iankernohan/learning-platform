@@ -71,4 +71,22 @@ public sealed class ReviewSession
             Complete(completedAt);
         }
     }
+
+    public void ReconcileRemainingItems(DateTimeOffset now)
+    {
+        var ordered = Items.OrderBy(item => item.Order).ToList();
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            if (ordered[i].Order != i)
+            {
+                ordered[i].UpdateOrder(i);
+            }
+        }
+
+        CurrentItemIndex = ordered.Count(item => item.CompletedAt is not null);
+        if (CompletedAt is null && ordered.Count > 0 && CurrentItemIndex == ordered.Count)
+        {
+            Complete(now);
+        }
+    }
 }

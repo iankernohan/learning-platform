@@ -4,13 +4,18 @@ import {
   Box,
   Button,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Divider,
   Paper,
   Stack,
   Typography,
 } from '@mui/material'
 import { KnowledgeReview } from './KnowledgeReview'
-import { listSources } from './sources'
+import { deleteSource, listSources } from './sources'
 import type { LearningSource } from './sources'
 
 function message(error: unknown) {
@@ -41,12 +46,14 @@ export function SourcesPage({
   initialSelectedSource = null,
   onClearInitialSelectedSource,
   onNavigateToCapture,
+  onSourceDeleted,
 }: {
   token: string
   recentlyCaptured?: LearningSource[]
   initialSelectedSource?: LearningSource | null
   onClearInitialSelectedSource?: () => void
   onNavigateToCapture?: () => void
+  onSourceDeleted?: (sourceId: string) => void
 }) {
   const [fetchedItems, setFetchedItems] = useState<LearningSource[]>([])
   const [total, setTotal] = useState(0)
@@ -54,6 +61,9 @@ export function SourcesPage({
   const [loadingMore, setLoadingMore] = useState(false)
   const [listError, setListError] = useState('')
   const [userSelectedSource, setUserSelectedSource] = useState<LearningSource | null>(null)
+  const [sourceToDelete, setSourceToDelete] = useState<LearningSource | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   const loading = loadedToken !== token
   const selectedSource = userSelectedSource ?? initialSelectedSource
@@ -114,23 +124,126 @@ export function SourcesPage({
     }
   }
 
+  function openDeleteDialog(source: LearningSource) {
+    setDeleteError('')
+    setSourceToDelete(source)
+  }
+
+  function closeDeleteDialog() {
+    if (deleting) return
+    setSourceToDelete(null)
+    setDeleteError('')
+  }
+
+  async function confirmDelete() {
+    if (!sourceToDelete) return
+    const targetId = sourceToDelete.id
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await deleteSource(token, targetId)
+      const wasInFetched = fetchedItems.some((item) => item.id === targetId)
+      setFetchedItems((current) => current.filter((item) => item.id !== targetId))
+      if (wasInFetched) {
+        setTotal((current) => Math.max(0, current - 1))
+      }
+      if (selectedSource?.id === targetId) {
+        setUserSelectedSource(null)
+        onClearInitialSelectedSource?.()
+      }
+      setSourceToDelete(null)
+      onSourceDeleted?.(targetId)
+    } catch (error) {
+      setDeleteError(message(error))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const deleteDialogMetadata = sourceToDelete
+    ? [sourceToDelete.subject, sourceToDelete.topic, sourceToDelete.source]
+        .filter((value): value is string => Boolean(value))
+    : []
+
+  const deleteDialog = (
+    <Dialog
+      open={sourceToDelete !== null}
+      onClose={closeDeleteDialog}
+      aria-labelledby="delete-source-dialog-title"
+      aria-describedby="delete-source-dialog-description"
+    >
+      <DialogTitle id="delete-source-dialog-title">Delete learning source?</DialogTitle>
+      <DialogContent>
+        <Stack spacing={1.5}>
+          <DialogContentText id="delete-source-dialog-description">
+            This action is permanent and cannot be undone. Deleting this source will permanently remove it along with its extracted concepts, retrieval items, and any associated review history.
+          </DialogContentText>
+          {sourceToDelete && (
+            <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: 'background.default' }}>
+              {deleteDialogMetadata.length > 0 && (
+                <Stack direction="row" spacing={0.75} sx={{ mb: 0.75, flexWrap: 'wrap', gap: 0.75 }}>
+                  {deleteDialogMetadata.map((label, index) => (
+                    <Chip key={`${index}-${label}`} size="small" variant="outlined" label={label} />
+                  ))}
+                </Stack>
+              )}
+              <Typography
+                variant="body2"
+                sx={{
+                  whiteSpace: 'pre-wrap',
+                  overflowWrap: 'anywhere',
+                  display: '-webkit-box',
+                  WebkitLineClamp: 3,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                }}
+              >
+                {sourceToDelete.originalText}
+              </Typography>
+            </Paper>
+          )}
+          {deleteError && <Alert severity="error">{deleteError}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={closeDeleteDialog} disabled={deleting} sx={{ minHeight: 44 }}>
+          Cancel
+        </Button>
+        <Button
+          onClick={() => void confirmDelete()}
+          color="error"
+          variant="contained"
+          disabled={deleting}
+          sx={{ minHeight: 44 }}
+        >
+          {deleting ? 'Deleting…' : 'Delete source'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+
   if (selectedSource) {
     return (
-      <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
-        <KnowledgeReview
-          key={selectedSource.id}
-          token={token}
-          source={selectedSource}
-          onClose={() => {
-            setUserSelectedSource(null)
-            onClearInitialSelectedSource?.()
-          }}
-        />
-      </Paper>
+      <>
+        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+          <KnowledgeReview
+            key={selectedSource.id}
+            token={token}
+            source={selectedSource}
+            onClose={() => {
+              setUserSelectedSource(null)
+              onClearInitialSelectedSource?.()
+            }}
+            onDelete={() => openDeleteDialog(selectedSource)}
+          />
+        </Paper>
+        {deleteDialog}
+      </>
     )
   }
 
   return (
+    <>
     <Stack spacing={2.5}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
         <Box>
@@ -221,18 +334,33 @@ export function SourcesPage({
                       {item.originalText}
                     </Typography>
                   </Box>
-                  <Button
-                    size="small"
-                    variant="outlined"
+                  <Stack
+                    direction="row"
+                    spacing={1}
                     sx={{
                       flexShrink: 0,
-                      minHeight: 44,
                       alignSelf: { xs: 'flex-start', sm: 'center' },
+                      flexWrap: 'wrap',
                     }}
-                    onClick={() => setUserSelectedSource(item)}
                   >
-                    Review knowledge
-                  </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      sx={{ minHeight: 44 }}
+                      onClick={() => setUserSelectedSource(item)}
+                    >
+                      Review knowledge
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="error"
+                      sx={{ minHeight: 44 }}
+                      onClick={() => openDeleteDialog(item)}
+                    >
+                      Delete
+                    </Button>
+                  </Stack>
                 </Box>
               )
             })}
@@ -254,5 +382,7 @@ export function SourcesPage({
         </Box>
       )}
     </Stack>
+    {deleteDialog}
+    </>
   )
 }

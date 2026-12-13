@@ -43,7 +43,13 @@ async function request<T>(token: string, path: string, options?: RequestInit): P
       }
       throw new Error('The request was invalid. Check your input and try again.')
     }
+    if (response.status === 404) {
+      throw new Error('This learning source could not be found.')
+    }
     throw new Error('The learning API could not complete the request. Please try again.')
+  }
+  if (response.status === 204) {
+    return undefined as T
   }
   return response.json() as Promise<T>
 }
@@ -69,4 +75,8 @@ export function createSource(token: string, input: SourceInput): Promise<Learnin
 
 export function captureAndProcessSource(token: string, input: SourceInput): Promise<CaptureAndProcessResult> {
   return request(token, '/api/v1/sources/capture-and-process', { method: 'POST', body: JSON.stringify(input) })
+}
+
+export function deleteSource(token: string, sourceId: string): Promise<void> {
+  return request<void>(token, `/api/v1/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' })
 }

@@ -99,4 +99,10 @@ public sealed class ReviewSessionItem
 
         CompletedAt = completedAt.ToUniversalTime();
     }
+
+    public void UpdateOrder(int order)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(order);
+        Order = order;
+    }
 }
