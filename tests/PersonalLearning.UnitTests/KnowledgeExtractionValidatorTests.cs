@@ -18,10 +18,14 @@ public sealed class KnowledgeExtractionValidatorTests
 
     [Theory]
     [MemberData(nameof(InvalidExtractions))]
-    public void ValidateRejectsInvalidSchemaOrUnsupportedReferences(KnowledgeExtractionContract extraction)
+    public void ValidateRejectsInvalidSchemaOrUnsupportedReferences(
+        KnowledgeExtractionContract? extraction,
+        KnowledgeExtractionValidationReason expectedReason)
     {
-        Assert.Throws<KnowledgeExtractionValidationException>(
+        var exception = Assert.Throws<KnowledgeExtractionValidationException>(
             () => new KnowledgeExtractionValidator().Validate(extraction, OriginalContent));
+
+        Assert.Equal(expectedReason, exception.Reason);
     }
 
     [Fact]
@@ -121,19 +125,63 @@ public sealed class KnowledgeExtractionValidatorTests
                 CancellationToken.None));
     }
 
-    public static IEnumerable<object[]> InvalidExtractions()
+    public static IEnumerable<object?[]> InvalidExtractions()
     {
         var valid = ValidExtraction();
-        yield return [valid with { Version = "2.0" }];
+        yield return [null, KnowledgeExtractionValidationReason.InvalidContractEnvelope];
+        yield return [valid with { Version = "2.0" }, KnowledgeExtractionValidationReason.InvalidContractEnvelope];
+        yield return [valid with { Concepts = [] }, KnowledgeExtractionValidationReason.InvalidContractEnvelope];
+        yield return [valid with { Concepts = [null!, valid.Concepts[1]] }, KnowledgeExtractionValidationReason.InvalidContractEnvelope];
+        yield return [valid with { Relationships = [null!] }, KnowledgeExtractionValidationReason.InvalidContractEnvelope];
         yield return
         [
             valid with
             {
-                Relationships =
+                Concepts =
                 [
-                    valid.Relationships[0] with { ToConceptId = "missing" }
+                    valid.Concepts[0] with { Id = "bad id!" },
+                    valid.Concepts[1]
+                ],
+                Relationships = []
+            },
+            KnowledgeExtractionValidationReason.InvalidConceptId
+        ];
+        yield return
+        [
+            valid with
+            {
+                Concepts =
+                [
+                    valid.Concepts[0],
+                    valid.Concepts[1] with { Id = valid.Concepts[0].Id }
+                ],
+                Relationships = []
+            },
+            KnowledgeExtractionValidationReason.DuplicateConceptId
+        ];
+        yield return
+        [
+            valid with
+            {
+                Concepts =
+                [
+                    valid.Concepts[0] with { Explanation = "   " },
+                    valid.Concepts[1]
                 ]
-            }
+            },
+            KnowledgeExtractionValidationReason.InvalidConceptField
+        ];
+        yield return
+        [
+            valid with
+            {
+                Concepts =
+                [
+                    valid.Concepts[0] with { Evidence = "" },
+                    valid.Concepts[1]
+                ]
+            },
+            KnowledgeExtractionValidationReason.InvalidConceptField
         ];
         yield return
         [
@@ -144,7 +192,8 @@ public sealed class KnowledgeExtractionValidatorTests
                     valid.Concepts[0] with { Evidence = "not in source" },
                     valid.Concepts[1]
                 ]
-            }
+            },
+            KnowledgeExtractionValidationReason.ConceptEvidenceNotFound
         ];
         yield return
         [
@@ -155,7 +204,98 @@ public sealed class KnowledgeExtractionValidatorTests
                     valid.Concepts[0] with { Confidence = double.NaN },
                     valid.Concepts[1]
                 ]
-            }
+            },
+            KnowledgeExtractionValidationReason.InvalidConceptConfidence
+        ];
+        yield return
+        [
+            valid with
+            {
+                Concepts =
+                [
+                    valid.Concepts[0] with { Confidence = 1.1 },
+                    valid.Concepts[1]
+                ]
+            },
+            KnowledgeExtractionValidationReason.InvalidConceptConfidence
+        ];
+        yield return
+        [
+            valid with
+            {
+                Concepts =
+                [
+                    valid.Concepts[0] with { ReviewFlags = [KnowledgeReviewFlag.Ambiguous, KnowledgeReviewFlag.Ambiguous] },
+                    valid.Concepts[1]
+                ]
+            },
+            KnowledgeExtractionValidationReason.InvalidConceptReviewFlags
+        ];
+        yield return
+        [
+            valid with
+            {
+                Relationships =
+                [
+                    valid.Relationships[0] with { ToConceptId = "missing" }
+                ]
+            },
+            KnowledgeExtractionValidationReason.InvalidRelationshipEndpoints
+        ];
+        yield return
+        [
+            valid with
+            {
+                Relationships =
+                [
+                    valid.Relationships[0] with { ToConceptId = valid.Relationships[0].FromConceptId }
+                ]
+            },
+            KnowledgeExtractionValidationReason.SelfRelationship
+        ];
+        yield return
+        [
+            valid with
+            {
+                Relationships =
+                [
+                    valid.Relationships[0] with { Type = (KnowledgeRelationshipType)999 }
+                ]
+            },
+            KnowledgeExtractionValidationReason.InvalidRelationshipType
+        ];
+        yield return
+        [
+            valid with
+            {
+                Relationships =
+                [
+                    valid.Relationships[0] with { Evidence = "not in source" }
+                ]
+            },
+            KnowledgeExtractionValidationReason.RelationshipEvidenceNotFound
+        ];
+        yield return
+        [
+            valid with
+            {
+                Relationships =
+                [
+                    valid.Relationships[0] with { Confidence = -0.1 }
+                ]
+            },
+            KnowledgeExtractionValidationReason.InvalidRelationshipConfidence
+        ];
+        yield return
+        [
+            valid with
+            {
+                Relationships =
+                [
+                    valid.Relationships[0] with { ReviewFlags = [(KnowledgeReviewFlag)999] }
+                ]
+            },
+            KnowledgeExtractionValidationReason.InvalidRelationshipReviewFlags
         ];
         yield return
         [
@@ -166,7 +306,8 @@ public sealed class KnowledgeExtractionValidatorTests
                     valid.Relationships[0],
                     valid.Relationships[0]
                 ]
-            }
+            },
+            KnowledgeExtractionValidationReason.DuplicateRelationship
         ];
     }
 

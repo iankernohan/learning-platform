@@ -134,7 +134,7 @@ public sealed class SyntheticProviderBenchmarkTests
             "ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af",
             root.GetProperty("rubricHash").GetString());
         Assert.Equal(
-            "d2273607e422dbe5dd3d1ab7d008dde199e4a8868fb895403c1fe1b2d8db8083",
+            "55dbbaf2379b0003b8bdb02a7fc87324a3d2cb6b541ff92ffa32aa7a8bf8b47e",
             root.GetProperty("scorerHash").GetString());
         var scorerResources = typeof(BenchmarkRunManifestFactory).Assembly.GetManifestResourceNames();
         Assert.Contains(

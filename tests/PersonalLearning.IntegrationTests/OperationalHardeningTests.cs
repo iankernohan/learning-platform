@@ -562,6 +562,75 @@ public sealed class OperationalHardeningTests
             jwt);
     }
 
+    [Fact]
+    public async Task KnowledgeProcessingValidationFailureLogsStructuredReasonWithoutUserContent()
+    {
+        const string sentinelNote = "private-note-for-validation-logging-check";
+        const string sentinelName = "private-concept-name-771";
+        const string sentinelDefinition = "private-concept-definition-882";
+        const string sentinelEvidence = "fabricated-evidence-993-not-in-source";
+        var loggerProvider = new InMemoryLoggerProvider();
+        var source = new LearningSource("validation-log-user", sentinelNote);
+
+        using var factory = new OperationalApiFactory(
+            environmentName: Environments.Production,
+            settings: new Dictionary<string, string?>(),
+            loggerProvider: loggerProvider,
+            configureTestServices: services =>
+            {
+                services.RemoveAll<IProviderConsentGate>();
+                services.AddScoped<IProviderConsentGate, PermissiveProviderConsentGate>();
+                services.RemoveAll<ILearningSourceRepository>();
+                services.AddScoped<ILearningSourceRepository>(_ => new StubLearningSourceRepository(source));
+                services.RemoveAll<IKnowledgeRepository>();
+                services.AddScoped<IKnowledgeRepository>(_ => new StubKnowledgeRepository(new KnowledgeGraph([], [], [])));
+                services.RemoveAll<IKnowledgeProcessor>();
+                services.AddSingleton<IKnowledgeProcessor>(new InvalidExtractionStubProcessor(
+                    sentinelName,
+                    sentinelDefinition,
+                    sentinelEvidence));
+            });
+
+        using var client = factory.CreateClient();
+        var jwt = factory.CreateAsymmetricToken("validation-log-user");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+
+        using var processResponse = await client.PostAsync($"/api/v1/sources/{source.Id}/process", content: null);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, processResponse.StatusCode);
+
+        using var capturePayload = new StringContent(
+            JsonSerializer.Serialize(new { originalText = sentinelNote }),
+            Encoding.UTF8,
+            "application/json");
+        using var captureResponse = await client.PostAsync("/api/v1/sources/capture-and-process", capturePayload);
+        Assert.Equal(HttpStatusCode.OK, captureResponse.StatusCode);
+
+        Assert.Contains(
+            loggerProvider.Entries,
+            entry => entry.Category == OperationalCategory &&
+                entry.LogLevel == LogLevel.Warning &&
+                entry.Message.Contains("Workflow=KnowledgeProcessing", StringComparison.Ordinal) &&
+                entry.Message.Contains("ErrorCode=ValidationFailed", StringComparison.Ordinal) &&
+                entry.Message.Contains("Reason=ConceptEvidenceNotFound", StringComparison.Ordinal) &&
+                entry.Message.Contains("StatusCode=422", StringComparison.Ordinal));
+        Assert.Contains(
+            loggerProvider.Entries,
+            entry => entry.Category == OperationalCategory &&
+                entry.LogLevel == LogLevel.Warning &&
+                entry.Message.Contains("Workflow=KnowledgeProcessing", StringComparison.Ordinal) &&
+                entry.Message.Contains("ErrorCode=ValidationFailed", StringComparison.Ordinal) &&
+                entry.Message.Contains("Reason=ConceptEvidenceNotFound", StringComparison.Ordinal) &&
+                entry.Message.Contains("StatusCode=200", StringComparison.Ordinal));
+
+        AssertNoSensitiveValuesInLogs(
+            loggerProvider.Entries,
+            sentinelNote,
+            sentinelName,
+            sentinelDefinition,
+            sentinelEvidence,
+            jwt);
+    }
+
     private static HttpRequestMessage CreateForwardedRequest(string remoteIp)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, "/health");
@@ -923,5 +992,28 @@ public sealed class OperationalHardeningTests
 
         public Task<IReadOnlyList<RetrievalItem>?> SaveGenerationAsync(Guid sourceId, string userId, string knowledgeFingerprint, IReadOnlyList<RetrievalItem> items, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<RetrievalItem>?>(items);
+    }
+
+    private sealed class InvalidExtractionStubProcessor(
+        string conceptName,
+        string conceptDefinition,
+        string fabricatedEvidence) : IKnowledgeProcessor
+    {
+        public Task<KnowledgeExtractionContract> ExtractAsync(
+            KnowledgeExtractionRequest request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new KnowledgeExtractionContract(
+                KnowledgeExtractionVersions.Current,
+                [
+                    new ExtractedConcept(
+                        "c1",
+                        conceptName,
+                        conceptDefinition,
+                        null,
+                        fabricatedEvidence,
+                        0.95,
+                        [])
+                ],
+                []));
     }
 }

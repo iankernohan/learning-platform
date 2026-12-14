@@ -167,7 +167,7 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
         Assert.Equal("c9636611a38fae050ba73bf19cb4f9e9d77c9bcc308e7f86e4600487c69afdff", v1Manifest.DatasetHash);
         Assert.Equal("ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af", v1Manifest.RubricHash);
         Assert.Equal(
-            "d2273607e422dbe5dd3d1ab7d008dde199e4a8868fb895403c1fe1b2d8db8083",
+            "55dbbaf2379b0003b8bdb02a7fc87324a3d2cb6b541ff92ffa32aa7a8bf8b47e",
             v1Manifest.ScorerHash);
     }
 
@@ -186,7 +186,7 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
         var expected = new (string Workflow, IReadOnlyList<string> Resources, string PinnedScorerHash)[]
         {
             ("extraction", BenchmarkV2RunManifestFactory.ExtractionScorerResources,
-                "38bbf5a312ffb44cea4074889d7e907aff0011f321364bcba93fd4668d338728"),
+                "d6ca13f28f7669b819b6eaa7422b6c92baf8763731789349718c89b4baf2621b"),
             ("retrieval", BenchmarkV2RunManifestFactory.RetrievalScorerResources,
                 "d6b81faf7fed2ed86fcd1244e08c7397a454a45bd42bbc9c92e70ad564d6bd5f"),
             ("evaluation", BenchmarkV2RunManifestFactory.EvaluationScorerResources,

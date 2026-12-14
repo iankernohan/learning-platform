@@ -67,6 +67,18 @@ internal static partial class OperationalLogging
         string traceId);
 
     [LoggerMessage(
+        EventId = 1008,
+        Level = LogLevel.Warning,
+        Message = "Workflow request did not complete: Workflow={Workflow}, ErrorCode={ErrorCode}, Reason={Reason}, StatusCode={StatusCode}, TraceId={TraceId}")]
+    public static partial void LogWorkflowValidationWarning(
+        ILogger logger,
+        string workflow,
+        string errorCode,
+        string reason,
+        int statusCode,
+        string traceId);
+
+    [LoggerMessage(
         EventId = 1005,
         Level = LogLevel.Error,
         Message = "Workflow provider failure: Workflow={Workflow}, ErrorCode={ErrorCode}, StatusCode={StatusCode}, TraceId={TraceId}")]

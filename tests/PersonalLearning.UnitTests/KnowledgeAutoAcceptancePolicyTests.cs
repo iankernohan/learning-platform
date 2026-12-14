@@ -101,6 +101,26 @@ public sealed class KnowledgeAutoAcceptancePolicyTests
             OriginalContent));
     }
 
+    [Fact]
+    public void RejectsConceptAndRelationshipWhenEvidenceRequiredNormalizedFallback()
+    {
+        var concept = CreateConcept(
+            "A computational model that learns patterns.",
+            "The source states: A model learns patterns.",
+            0.99,
+            []);
+        var relationship = CreateRelationship(
+            "The source states: A model learns patterns.",
+            0.99,
+            []);
+
+        Assert.True(_policy.IsEligible(concept, OriginalContent, usedNormalizedEvidenceFallback: false));
+        Assert.False(_policy.IsEligible(concept, OriginalContent, usedNormalizedEvidenceFallback: true));
+
+        Assert.True(_policy.IsEligible(relationship, OriginalContent, usedNormalizedEvidenceFallback: false));
+        Assert.False(_policy.IsEligible(relationship, OriginalContent, usedNormalizedEvidenceFallback: true));
+    }
+
     private static ExtractedConcept CreateConcept(
         string definition,
         string evidence,

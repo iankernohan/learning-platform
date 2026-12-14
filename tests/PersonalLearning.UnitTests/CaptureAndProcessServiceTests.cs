@@ -82,6 +82,8 @@ public sealed class CaptureAndProcessServiceTests
         Assert.False(invalidResult.AiUnavailable);
         Assert.False(invalidResult.ConsentRequired);
         Assert.NotNull(invalidResult.ProcessingError);
+        Assert.Equal(KnowledgeExtractionValidationReason.ConceptEvidenceNotFound, invalidResult.ValidationReason);
+        Assert.Equal(2, invalidFixture.Processor.CallCount);
         Assert.Equal(KnowledgeProcessingStatus.Failed, invalidResult.Source.ProcessingStatus);
         Assert.Equal("invalid_extraction", invalidResult.Source.ProcessingErrorCode);
         Assert.Equal(0, invalidFixture.Generator.CallCount);

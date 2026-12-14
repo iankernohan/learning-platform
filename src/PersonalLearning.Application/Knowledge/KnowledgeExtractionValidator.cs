@@ -13,40 +13,93 @@ public sealed class KnowledgeExtractionValidator
             extraction.Concepts.Count is < 1 or > 100 ||
             extraction.Relationships.Count > 200)
         {
-            throw new KnowledgeExtractionValidationException();
+            throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidContractEnvelope);
         }
 
         var conceptIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var concept in extraction.Concepts)
         {
-            if (concept is null ||
-                !IsIdentifier(concept.Id) ||
-                !conceptIds.Add(concept.Id) ||
-                !IsText(concept.Name, 200) ||
+            if (concept is null)
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidContractEnvelope);
+            }
+
+            if (!IsIdentifier(concept.Id))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidConceptId);
+            }
+
+            if (!conceptIds.Add(concept.Id))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.DuplicateConceptId);
+            }
+
+            if (!IsText(concept.Name, 200) ||
                 !IsText(concept.Definition, 4_000) ||
                 (concept.Explanation is not null && !IsText(concept.Explanation, 4_000)) ||
-                !IsEvidence(concept.Evidence, originalContent) ||
-                !IsConfidence(concept.Confidence) ||
-                !IsReviewFlagsValid(concept.ReviewFlags))
+                !IsText(concept.Evidence, 1_000))
             {
-                throw new KnowledgeExtractionValidationException();
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidConceptField);
+            }
+
+            if (!originalContent.Contains(concept.Evidence, StringComparison.Ordinal))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.ConceptEvidenceNotFound);
+            }
+
+            if (!IsConfidence(concept.Confidence))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidConceptConfidence);
+            }
+
+            if (!IsReviewFlagsValid(concept.ReviewFlags))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidConceptReviewFlags);
             }
         }
 
         var relationshipKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var relationship in extraction.Relationships)
         {
-            if (relationship is null ||
-                !conceptIds.Contains(relationship.FromConceptId) ||
-                !conceptIds.Contains(relationship.ToConceptId) ||
-                relationship.FromConceptId == relationship.ToConceptId ||
-                !Enum.IsDefined(relationship.Type) ||
-                !IsEvidence(relationship.Evidence, originalContent) ||
-                !IsConfidence(relationship.Confidence) ||
-                !IsReviewFlagsValid(relationship.ReviewFlags) ||
-                !relationshipKeys.Add($"{relationship.FromConceptId}\0{relationship.ToConceptId}\0{relationship.Type}"))
+            if (relationship is null)
             {
-                throw new KnowledgeExtractionValidationException();
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidContractEnvelope);
+            }
+
+            if (!conceptIds.Contains(relationship.FromConceptId) ||
+                !conceptIds.Contains(relationship.ToConceptId))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidRelationshipEndpoints);
+            }
+
+            if (relationship.FromConceptId == relationship.ToConceptId)
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.SelfRelationship);
+            }
+
+            if (!Enum.IsDefined(relationship.Type))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidRelationshipType);
+            }
+
+            if (!IsEvidence(relationship.Evidence, originalContent))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.RelationshipEvidenceNotFound);
+            }
+
+            if (!IsConfidence(relationship.Confidence))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidRelationshipConfidence);
+            }
+
+            if (!IsReviewFlagsValid(relationship.ReviewFlags))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidRelationshipReviewFlags);
+            }
+
+            if (!relationshipKeys.Add($"{relationship.FromConceptId}\0{relationship.ToConceptId}\0{relationship.Type}"))
+            {
+                throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.DuplicateRelationship);
             }
         }
     }
@@ -73,10 +126,38 @@ public sealed class KnowledgeExtractionValidator
         flags.Distinct().Count() == flags.Count;
 }
 
+public enum KnowledgeExtractionValidationReason
+{
+    InvalidContractEnvelope = 0,
+    InvalidConceptId,
+    DuplicateConceptId,
+    InvalidConceptField,
+    ConceptEvidenceNotFound,
+    InvalidConceptConfidence,
+    InvalidConceptReviewFlags,
+    InvalidRelationshipEndpoints,
+    SelfRelationship,
+    DuplicateRelationship,
+    InvalidRelationshipType,
+    RelationshipEvidenceNotFound,
+    InvalidRelationshipConfidence,
+    InvalidRelationshipReviewFlags,
+    InvalidSuggestedMetadata,
+    InvalidSuggestedTags
+}
+
 public sealed class KnowledgeExtractionValidationException : Exception
 {
     public KnowledgeExtractionValidationException()
-        : base("The extraction did not satisfy the supported knowledge contract.")
+        : this(KnowledgeExtractionValidationReason.InvalidContractEnvelope)
     {
     }
+
+    public KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason reason)
+        : base("The extraction did not satisfy the supported knowledge contract.")
+    {
+        Reason = reason;
+    }
+
+    public KnowledgeExtractionValidationReason Reason { get; }
 }

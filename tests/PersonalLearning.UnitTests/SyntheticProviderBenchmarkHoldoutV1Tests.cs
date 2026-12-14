@@ -249,7 +249,7 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
         Assert.Equal(
             ("c9636611a38fae050ba73bf19cb4f9e9d77c9bcc308e7f86e4600487c69afdff",
                 "ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af",
-                "d2273607e422dbe5dd3d1ab7d008dde199e4a8868fb895403c1fe1b2d8db8083"),
+                "55dbbaf2379b0003b8bdb02a7fc87324a3d2cb6b541ff92ffa32aa7a8bf8b47e"),
             (v1Manifest.DatasetHash, v1Manifest.RubricHash, v1Manifest.ScorerHash));
 
         var v2Outcomes = SyntheticExtractionBenchmarkV2.Cases
@@ -264,7 +264,7 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
         {
             ("extraction", "9861d43fac965a9c42f39a97f43d6adfd65256f97bbacea83f21b972919ca86c",
                 "66399a1baedef63ca323d44d59c651ba75b89f60cc84bfdbf3473fbbfc911a3f",
-                "38bbf5a312ffb44cea4074889d7e907aff0011f321364bcba93fd4668d338728"),
+                "d6ca13f28f7669b819b6eaa7422b6c92baf8763731789349718c89b4baf2621b"),
             ("retrieval", "45437ff4e6abe027c51e9a035e429664846d7164925951879220bac9549e2d6c",
                 "a7f1e28c0506cf4ed2e78a403a12d1b4f1f3a5cee6b35d3f40edfe39b644d21c",
                 "d6b81faf7fed2ed86fcd1244e08c7397a454a45bd42bbc9c92e70ad564d6bd5f"),
@@ -297,7 +297,7 @@ public sealed class SyntheticProviderBenchmarkHoldoutV1Tests
             ("8daf299bbef403307c2da6892c3d4a5f3d055dd8fb603090821ff8e12c413a85",
                 "936253c0b693382e2cbaf1c7dec6f5dacad0cf8516c557addce50fc5e73bcbc0"),
             (holdout.DatasetHash, holdout.RubricHash));
-        Assert.Equal("20c6dc48af58e9618607062fdc1621d2f40cb3ec64ce8d3a5e8519d891bdd75f",
+        Assert.Equal("73af6fffb6c762512ffe55ec5c62b8bac191d5b0c91ec833de2bd3dc64b93f55",
             holdout.ValidatorHash);
         Assert.Equal("b48615bc480bfb61f38a39fb2692ce8b110c055b3e37c66ca8595cda00d0f986",
             holdout.ScorerHash);
