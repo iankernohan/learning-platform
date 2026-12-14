@@ -186,16 +186,16 @@ describe('ImageExtractionFlow', () => {
     expect(onExtracted.mock.calls[0][0]).toHaveLength(3)
   })
 
-  it('handles 428 consent required without losing staged pages', async () => {
-    vi.spyOn(preprocessor, 'preprocessImageFile').mockResolvedValue({
+  it('handles 428 consent required across 3 staged pages with Settings guidance and no stuck preprocessing state', async () => {
+    vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
       blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
-      fileName: 'p1.jpg',
+      fileName: file.name,
       mimeType: 'image/jpeg',
       width: 800,
       height: 600,
       originalWidth: 800,
       originalHeight: 600,
-    })
+    }))
 
     vi.spyOn(extractionApi, 'extractTextFromImage').mockRejectedValue(
       new extractionApi.ImageTextExtractionError(
@@ -214,12 +214,101 @@ describe('ImageExtractionFlow', () => {
     )
 
     const fileInput = screen.getByTestId('image-extraction-file-input') as HTMLInputElement
-    fireEvent.change(fileInput, { target: { files: [makeImageFile('p1.jpg')] } })
+    fireEvent.change(fileInput, {
+      target: {
+        files: [
+          makeImageFile('p1.jpg'),
+          makeImageFile('p2.jpg'),
+          makeImageFile('p3.jpg'),
+        ],
+      },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
 
-    expect(await screen.findByText(/Review and accept the current AI provider disclosure/)).toBeTruthy()
-    // Staged page is preserved
+    expect(
+      await screen.findByText(
+        /Review and accept the current AI provider disclosure before extracting text from images\. Grant consent in Settings, then try again — your staged pages are still here\./,
+      ),
+    ).toBeTruthy()
+    // All staged pages are preserved and none remain stuck in preprocessing or extracting
     expect(screen.getByText('p1.jpg')).toBeTruthy()
-    expect(screen.getByText('Page 1')).toBeTruthy()
+    expect(screen.getByText('p2.jpg')).toBeTruthy()
+    expect(screen.getByText('p3.jpg')).toBeTruthy()
+    expect(screen.queryByText('Preparing image…')).toBeNull()
+    expect(screen.queryByText('Extracting text…')).toBeNull()
+  })
+
+  it('handles 503 unavailable abort across 3 staged pages without leaving pages stuck in preprocessing', async () => {
+    vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
+      blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
+      fileName: file.name,
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      originalWidth: 800,
+      originalHeight: 600,
+    }))
+
+    vi.spyOn(extractionApi, 'extractTextFromImage').mockRejectedValue(
+      new extractionApi.ImageTextExtractionError(
+        'Image text extraction is temporarily unavailable.',
+        503,
+        'unavailable',
+      ),
+    )
+
+    render(
+      <ImageExtractionFlow
+        token="access-token"
+        status={defaultStatus}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const fileInput = screen.getByTestId('image-extraction-file-input') as HTMLInputElement
+    fireEvent.change(fileInput, {
+      target: {
+        files: [
+          makeImageFile('p1.jpg'),
+          makeImageFile('p2.jpg'),
+          makeImageFile('p3.jpg'),
+        ],
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
+
+    expect(await screen.findByText(/Image text extraction is temporarily unavailable\./)).toBeTruthy()
+    expect(screen.getByText('p1.jpg')).toBeTruthy()
+    expect(screen.getByText('p2.jpg')).toBeTruthy()
+    expect(screen.getByText('p3.jpg')).toBeTruthy()
+    expect(screen.queryByText('Preparing image…')).toBeNull()
+    expect(screen.queryByText('Extracting text…')).toBeNull()
+  })
+
+  it('captures image paste on window without requiring focus inside the staging region and ignores plain text paste', () => {
+    render(
+      <ImageExtractionFlow
+        token="access-token"
+        status={defaultStatus}
+        onClose={vi.fn()}
+      />,
+    )
+
+    // Plain text paste (no image files) should not be prevented
+    const textPasteEvent = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(textPasteEvent, 'clipboardData', {
+      value: { files: [], items: [{ kind: 'string' }] },
+    })
+    fireEvent(window, textPasteEvent)
+    expect(textPasteEvent.defaultPrevented).toBe(false)
+
+    // Image paste on window should stage the image even without focusing the staging box
+    const imagePasteEvent = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(imagePasteEvent, 'clipboardData', {
+      value: { files: [makeImageFile('clipboard-note.png', 'image/png')] },
+    })
+    fireEvent(window, imagePasteEvent)
+    expect(imagePasteEvent.defaultPrevented).toBe(true)
+    expect(screen.getByText('clipboard-note.png')).toBeTruthy()
   })
 })

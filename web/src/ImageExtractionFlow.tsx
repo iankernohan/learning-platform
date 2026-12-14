@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ChangeEvent, ClipboardEvent, DragEvent } from 'react'
+import type { ChangeEvent, DragEvent } from 'react'
 import {
   Alert,
   Box,
@@ -196,24 +196,30 @@ export function ImageExtractionFlow({
     }
   }
 
-  function handlePaste(event: ClipboardEvent<HTMLDivElement>) {
-    if (extracting) return
-    const files: File[] = []
-    if (event.clipboardData?.files?.length) {
-      files.push(...Array.from(event.clipboardData.files))
-    } else if (event.clipboardData?.items?.length) {
-      for (const item of Array.from(event.clipboardData.items)) {
-        if (item.kind === 'file') {
-          const file = item.getAsFile()
-          if (file) files.push(file)
+  useEffect(() => {
+    function handleWindowPaste(event: ClipboardEvent) {
+      if (extracting) return
+      const files: File[] = []
+      if (event.clipboardData?.files?.length) {
+        files.push(...Array.from(event.clipboardData.files))
+      } else if (event.clipboardData?.items?.length) {
+        for (const item of Array.from(event.clipboardData.items)) {
+          if (item.kind === 'file') {
+            const file = item.getAsFile()
+            if (file) files.push(file)
+          }
         }
       }
+      const imageFiles = files.filter((file) => isSupportedImageFile(file))
+      if (imageFiles.length > 0) {
+        event.preventDefault()
+        addFiles(imageFiles)
+      }
     }
-    if (files.length > 0) {
-      event.preventDefault()
-      addFiles(files)
-    }
-  }
+
+    window.addEventListener('paste', handleWindowPaste)
+    return () => window.removeEventListener('paste', handleWindowPaste)
+  }, [addFiles, extracting])
 
   function movePage(index: number, delta: -1 | 1) {
     const targetIndex = index + delta
@@ -395,10 +401,22 @@ export function ImageExtractionFlow({
     const workerCount = Math.min(MAX_EXTRACTION_CONCURRENCY, preprocessedQueue.length)
     await Promise.all(Array.from({ length: workerCount }, () => worker()))
 
+    setPages((current) =>
+      current.map((p) =>
+        p.status === 'preprocessing' || p.status === 'extracting'
+          ? { ...p, status: 'staged', error: undefined }
+          : p,
+      ),
+    )
+
     if (hitConsentRequired) {
       setConsentRequiredError(true)
+      const guidance = 'Grant consent in Settings, then try again — your staged pages are still here.'
+      const detail = fatalErrorMessage.trim()
       setBatchError(
-        fatalErrorMessage || 'External AI processing consent is required. Grant consent in Settings, then try again — your staged pages are still here.',
+        detail
+          ? `${/[.!?]$/.test(detail) ? detail : `${detail}.`} ${guidance}`
+          : `External AI processing consent is required. ${guidance}`,
       )
     } else if (fatalErrorMessage) {
       setBatchError(fatalErrorMessage)
@@ -438,7 +456,6 @@ export function ImageExtractionFlow({
       tabIndex={-1}
       onDragOver={(event) => event.preventDefault()}
       onDrop={handleDrop}
-      onPaste={handlePaste}
       sx={{
         p: { xs: 2, sm: 2.5 },
         border: 1,

@@ -221,4 +221,58 @@ describe('preprocessImageFile', () => {
     })
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:mock-url')
   })
+
+  it('fills white background and redraws when WebP encoding falls back to JPEG', async () => {
+    const closeSpy = vi.fn()
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({
+      width: 1000,
+      height: 800,
+      close: closeSpy,
+    }))
+
+    const fillRectSpy = vi.fn()
+    const drawImageSpy = vi.fn()
+    const mockContext = {
+      fillStyle: '',
+      fillRect: fillRectSpy,
+      save: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      drawImage: drawImageSpy,
+      restore: vi.fn(),
+    }
+
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      getContext: vi.fn().mockReturnValue(mockContext),
+      toBlob: vi.fn((callback: BlobCallback, type?: string) => {
+        if (type === 'image/webp') {
+          // Simulate browser without WebP encoding support falling back to image/png
+          callback(new Blob([new Uint8Array(256)], { type: 'image/png' }))
+          return
+        }
+        callback(new Blob([new Uint8Array(256)], { type: 'image/jpeg' }))
+      }),
+    }
+
+    const originalCreateElement = document.createElement.bind(document)
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      if (tagName === 'canvas') return mockCanvas as unknown as HTMLCanvasElement
+      return originalCreateElement(tagName)
+    })
+
+    const input = new File([new Uint8Array([1, 2, 3])], 'transparent.png', { type: 'image/png' })
+    const result = await preprocessImageFile(input, {
+      preferredMimeType: 'image/webp',
+    })
+
+    expect(result.mimeType).toBe('image/jpeg')
+    expect(result.fileName).toBe('transparent.jpg')
+    expect(mockContext.fillStyle).toBe('#FFFFFF')
+    expect(fillRectSpy).toHaveBeenCalledTimes(1)
+    expect(fillRectSpy).toHaveBeenCalledWith(0, 0, 1000, 800)
+    expect(drawImageSpy).toHaveBeenCalledTimes(2)
+    expect(closeSpy).toHaveBeenCalledTimes(1)
+  })
 })

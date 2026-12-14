@@ -207,22 +207,29 @@ export async function preprocessImageFile(
       throw new ImagePreprocessingError('encoding_failed', 'Browser 2D canvas is unavailable for image preprocessing.')
     }
 
-    if (preferredMimeType === 'image/jpeg') {
-      context.fillStyle = '#FFFFFF'
-      context.fillRect(0, 0, outputWidth, outputHeight)
+    const drawToCanvas = (fillWhiteBackground: boolean) => {
+      if (fillWhiteBackground) {
+        context.fillStyle = '#FFFFFF'
+        context.fillRect(0, 0, outputWidth, outputHeight)
+      }
+
+      context.save()
+      context.translate(outputWidth / 2, outputHeight / 2)
+      if (rotation !== 0) {
+        context.rotate((rotation * Math.PI) / 180)
+      }
+      context.drawImage(decoded.source, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight)
+      context.restore()
     }
 
-    context.save()
-    context.translate(outputWidth / 2, outputHeight / 2)
-    if (rotation !== 0) {
-      context.rotate((rotation * Math.PI) / 180)
-    }
-    context.drawImage(decoded.source, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight)
-    context.restore()
+    drawToCanvas(preferredMimeType === 'image/jpeg')
 
     let outputMime: string = preferredMimeType
     let blob = await canvasToBlob(canvas, outputMime, quality)
     if (!blob || (outputMime === 'image/webp' && blob.type !== 'image/webp')) {
+      if (preferredMimeType !== 'image/jpeg') {
+        drawToCanvas(true)
+      }
       outputMime = 'image/jpeg'
       blob = await canvasToBlob(canvas, outputMime, quality)
     }
