@@ -74,7 +74,7 @@ public sealed class OpenAiImageTextExtractorTests
         var imagePart = userContent[1];
         Assert.Equal("input_image", imagePart.GetProperty("type").GetString());
         Assert.Equal($"data:image/png;base64,{Convert.ToBase64String(SamplePng)}", imagePart.GetProperty("image_url").GetString());
-        Assert.Equal("auto", imagePart.GetProperty("detail").GetString());
+        Assert.Equal("high", imagePart.GetProperty("detail").GetString());
 
         var format = root.GetProperty("text").GetProperty("format");
         Assert.Equal("json_schema", format.GetProperty("type").GetString());
