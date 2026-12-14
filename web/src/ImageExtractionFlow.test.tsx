@@ -394,5 +394,142 @@ describe('ImageExtractionFlow', () => {
       'Page 1 user edit',
     )
   })
+
+  it('preserves prior text on failed retry and allows merging manually typed text on a failed page', async () => {
+    vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
+      blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
+      fileName: file.name,
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      originalWidth: 800,
+      originalHeight: 600,
+    }))
+
+    vi.spyOn(extractionApi, 'extractTextFromImage')
+      .mockResolvedValueOnce({
+        extractedMarkdown: 'Page 1 extracted',
+        warnings: [],
+        hasIllegibleText: false,
+      })
+      .mockRejectedValueOnce(
+        new extractionApi.ImageTextExtractionError('Provider timed out.', 502, 'provider_failed'),
+      )
+      .mockRejectedValueOnce(
+        new extractionApi.ImageTextExtractionError('Retry failed.', 502, 'provider_failed'),
+      )
+
+    const onMergeNotes = vi.fn()
+    render(
+      <ImageExtractionFlow
+        token="access-token"
+        status={defaultStatus}
+        onClose={vi.fn()}
+        onMergeNotes={onMergeNotes}
+      />,
+    )
+
+    fireEvent.change(screen.getByTestId('image-extraction-file-input'), {
+      target: { files: [makeImageFile('p1.jpg'), makeImageFile('p2.jpg')] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
+    expect(await screen.findByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
+
+    // Edit page 1, then trigger a retry that fails -> prior text is preserved and mergeable
+    fireEvent.change(screen.getByLabelText('Page 1 extracted Markdown'), {
+      target: { value: 'Page 1 kept after failed retry' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Retry (higher accuracy)' }))
+    expect(await screen.findByText('Retry failed.')).toBeTruthy()
+    expect((screen.getByLabelText('Page 1 extracted Markdown') as HTMLTextAreaElement).value).toBe(
+      'Page 1 kept after failed retry',
+    )
+
+    // Go to page 2 (which failed initial extraction) and type manual transcription
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('Failed')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Page 2 extracted Markdown'), {
+      target: { value: 'Page 2 manual transcription' },
+    })
+    expect(screen.getByText('Verified')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Insert into notes' }))
+    expect(onMergeNotes).toHaveBeenCalledWith(
+      'Page 1 kept after failed retry\n\nPage 2 manual transcription',
+      'insert',
+    )
+  })
+
+  it('ignores image paste during verification, clears [illegible] chip when resolved, and aborts retry on Cancel', async () => {
+    vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
+      blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
+      fileName: file.name,
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      originalWidth: 800,
+      originalHeight: 600,
+    }))
+
+    let capturedRetrySignal: AbortSignal | undefined
+    vi.spyOn(extractionApi, 'extractTextFromImage')
+      .mockResolvedValueOnce({
+        extractedMarkdown: 'Notes with [illegible] word',
+        warnings: [],
+        hasIllegibleText: true,
+      })
+      .mockImplementationOnce(async (_token, opts) => {
+        capturedRetrySignal = opts.signal
+        return new Promise((_resolve, reject) => {
+          opts.signal?.addEventListener('abort', () => {
+            reject(new extractionApi.ImageTextExtractionError('Aborted', 0, 'aborted'))
+          })
+        })
+      })
+
+    const onClose = vi.fn()
+    render(
+      <ImageExtractionFlow
+        token="access-token"
+        status={defaultStatus}
+        onClose={onClose}
+      />,
+    )
+
+    fireEvent.change(screen.getByTestId('image-extraction-file-input'), {
+      target: { files: [makeImageFile('p1.jpg')] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
+    expect(await screen.findByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
+
+    // Pasting an image during verification must be ignored
+    const imagePasteEvent = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(imagePasteEvent, 'clipboardData', {
+      value: { files: [makeImageFile('accidental-paste.png', 'image/png')] },
+    })
+    fireEvent(window, imagePasteEvent)
+    expect(imagePasteEvent.defaultPrevented).toBe(false)
+    expect(screen.getByText('Page 1 of 1')).toBeTruthy()
+
+    // Resolving [illegible] inline clears the warning chip and switches status to Verified
+    expect(screen.getByText('Contains [illegible] text')).toBeTruthy()
+    expect(screen.getByText('Needs review')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Page 1 extracted Markdown'), {
+      target: { value: 'Notes with clear word' },
+    })
+    expect(screen.queryByText('Contains [illegible] text')).toBeNull()
+    expect(screen.getByText('Verified')).toBeTruthy()
+
+    // Canceling mid-retry aborts the retry AbortSignal
+    fireEvent.click(screen.getByRole('button', { name: 'Retry (higher accuracy)' }))
+    expect(await screen.findByText('Retrying…', { selector: '.MuiChip-label' })).toBeTruthy()
+    expect(capturedRetrySignal).toBeDefined()
+    expect(capturedRetrySignal?.aborted).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(capturedRetrySignal?.aborted).toBe(true)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })
+
 

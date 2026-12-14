@@ -112,6 +112,7 @@ export function ImageExtractionFlow({
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const pagesRef = useRef<StagedImagePage[]>([])
   const abortControllerRef = useRef<AbortController | null>(null)
+  const retryControllersRef = useRef<Map<string, AbortController>>(new Map())
   const nextIdRef = useRef(1)
 
   useEffect(() => {
@@ -119,8 +120,13 @@ export function ImageExtractionFlow({
   }, [pages])
 
   useEffect(() => {
+    const retryControllers = retryControllersRef.current
     return () => {
       abortControllerRef.current?.abort()
+      for (const controller of retryControllers.values()) {
+        controller.abort()
+      }
+      retryControllers.clear()
       for (const page of pagesRef.current) {
         revokeObjectUrl(page.previewUrl)
       }
@@ -200,7 +206,7 @@ export function ImageExtractionFlow({
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
-    if (extracting) return
+    if (extracting || viewStep !== 'staging') return
     if (event.dataTransfer?.files?.length) {
       addFiles(event.dataTransfer.files)
     }
@@ -208,7 +214,7 @@ export function ImageExtractionFlow({
 
   useEffect(() => {
     function handleWindowPaste(event: ClipboardEvent) {
-      if (extracting) return
+      if (extracting || viewStep !== 'staging') return
       const files: File[] = []
       if (event.clipboardData?.files?.length) {
         files.push(...Array.from(event.clipboardData.files))
@@ -229,7 +235,7 @@ export function ImageExtractionFlow({
 
     window.addEventListener('paste', handleWindowPaste)
     return () => window.removeEventListener('paste', handleWindowPaste)
-  }, [addFiles, extracting])
+  }, [addFiles, extracting, viewStep])
 
   function movePage(index: number, delta: -1 | 1) {
     const targetIndex = index + delta
@@ -273,6 +279,10 @@ export function ImageExtractionFlow({
 
   function handleCancel() {
     abortControllerRef.current?.abort()
+    for (const controller of retryControllersRef.current.values()) {
+      controller.abort()
+    }
+    retryControllersRef.current.clear()
     for (const page of pagesRef.current) {
       revokeObjectUrl(page.previewUrl)
     }
@@ -472,15 +482,26 @@ export function ImageExtractionFlow({
 
   function handleChangeMarkdown(pageId: string, markdown: string) {
     setPages((current) =>
-      current.map((page) =>
-        page.id === pageId ? { ...page, editedMarkdown: markdown } : page,
-      ),
+      current.map((page) => {
+        if (page.id !== pageId) return page
+        const hasText = markdown.trim().length > 0
+        return {
+          ...page,
+          editedMarkdown: markdown,
+          status: page.status === 'error' && hasText ? 'done' : page.status,
+          error: hasText ? undefined : page.error,
+        }
+      }),
     )
   }
 
   async function handleRetryHigherAccuracy(pageId: string) {
     const target = pagesRef.current.find((page) => page.id === pageId)
     if (!target || target.retrying) return
+
+    retryControllersRef.current.get(pageId)?.abort()
+    const controller = new AbortController()
+    retryControllersRef.current.set(pageId, controller)
 
     setBatchError('')
     setConsentRequiredError(false)
@@ -497,12 +518,15 @@ export function ImageExtractionFlow({
         allowedMimeTypes: status.allowedMimeTypes,
       })
 
+      if (controller.signal.aborted) return
+
       const result = await extractTextFromImage(token, {
         file: processed.blob,
         fileName: processed.fileName,
         subject,
         topic,
         highAccuracy: true,
+        signal: controller.signal,
       })
 
       setPages((current) =>
@@ -521,6 +545,14 @@ export function ImageExtractionFlow({
       )
     } catch (error) {
       if (error instanceof ImageTextExtractionError) {
+        if (error.code === 'aborted') {
+          setPages((current) =>
+            current.map((page) =>
+              page.id === pageId ? { ...page, retrying: false } : page,
+            ),
+          )
+          return
+        }
         if (error.code === 'consent_required') {
           setConsentRequiredError(true)
           const guidance = 'Grant consent in Settings, then try again — your staged pages are still here.'
@@ -550,16 +582,28 @@ export function ImageExtractionFlow({
 
       const errorMessage = formatError(error)
       setPages((current) =>
-        current.map((page) =>
-          page.id === pageId
-            ? { ...page, status: 'error', error: errorMessage, retrying: false }
-            : page,
-        ),
+        current.map((page) => {
+          if (page.id !== pageId) return page
+          const existingText = (page.editedMarkdown ?? page.result?.extractedMarkdown ?? '').trim()
+          return {
+            ...page,
+            status: existingText.length > 0 ? 'done' : 'error',
+            error: errorMessage,
+            retrying: false,
+          }
+        }),
       )
+    } finally {
+      if (retryControllersRef.current.get(pageId) === controller) {
+        retryControllersRef.current.delete(pageId)
+      }
     }
   }
 
   function handleRemoveVerificationPage(pageId: string) {
+    retryControllersRef.current.get(pageId)?.abort()
+    retryControllersRef.current.delete(pageId)
+
     const targetIndex = pagesRef.current.findIndex((page) => page.id === pageId)
     if (targetIndex < 0) return
 
@@ -583,10 +627,14 @@ export function ImageExtractionFlow({
 
   function handleMerge(mode: MergeNotesMode) {
     const mergedMarkdown = pagesRef.current
-      .filter((page) => page.status !== 'error')
       .map((page) => (page.editedMarkdown ?? page.result?.extractedMarkdown ?? '').trim())
       .filter((text) => text.length > 0)
       .join('\n\n')
+
+    for (const controller of retryControllersRef.current.values()) {
+      controller.abort()
+    }
+    retryControllersRef.current.clear()
 
     for (const page of pagesRef.current) {
       revokeObjectUrl(page.previewUrl)
@@ -603,18 +651,29 @@ export function ImageExtractionFlow({
     }
   }
 
-  const verificationPages: VerificationPage[] = pages.map((page) => ({
-    id: page.id,
-    fileName: page.file.name,
-    previewUrl: page.previewUrl,
-    rotationDegrees: page.rotationDegrees,
-    extractedMarkdown: page.editedMarkdown ?? page.result?.extractedMarkdown ?? '',
-    warnings: page.result?.warnings ?? [],
-    hasIllegibleText: page.result?.hasIllegibleText ?? false,
-    failed: page.status === 'error',
-    retrying: Boolean(page.retrying),
-    error: page.error,
-  }))
+  const verificationPages: VerificationPage[] = pages.map((page) => {
+    const currentMarkdown = page.editedMarkdown ?? page.result?.extractedMarkdown ?? ''
+    const hadLiteralIllegible = /\[illegible\]/i.test(page.result?.extractedMarkdown ?? '')
+    const hasIllegibleInCurrent = /\[illegible\]/i.test(currentMarkdown)
+    const hasIllegibleText =
+      hasIllegibleInCurrent ||
+      (Boolean(page.result?.hasIllegibleText) &&
+        !hadLiteralIllegible &&
+        currentMarkdown === (page.result?.extractedMarkdown ?? ''))
+
+    return {
+      id: page.id,
+      fileName: page.file.name,
+      previewUrl: page.previewUrl,
+      rotationDegrees: page.rotationDegrees,
+      extractedMarkdown: currentMarkdown,
+      warnings: page.result?.warnings ?? [],
+      hasIllegibleText,
+      failed: page.status === 'error' && currentMarkdown.trim().length === 0,
+      retrying: Boolean(page.retrying),
+      error: page.error,
+    }
+  })
 
   const doneCount = pages.filter((p) => p.status === 'done').length
   const verificationSummary =

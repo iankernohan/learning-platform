@@ -114,7 +114,7 @@ export function ImageVerificationView({
 
   const anyRetrying = pages.some((page) => page.retrying)
   const hasMergeableContent = pages.some(
-    (page) => !page.failed && page.extractedMarkdown.trim().length > 0,
+    (page) => page.extractedMarkdown.trim().length > 0,
   )
   const canMerge = hasMergeableContent && !anyRetrying && !busy
 
@@ -354,7 +354,7 @@ export function ImageVerificationView({
           </Box>
 
           <Stack spacing={1.5}>
-            {currentPage.failed && currentPage.error && (
+            {currentPage.error && (
               <Alert severity="error">{currentPage.error}</Alert>
             )}
 
