@@ -78,7 +78,7 @@ public sealed class OpenAiImageTextExtractor : IImageTextExtractor, IProviderCal
     public const string PromptVersion = ImageTextExtractionWorkflowSpec.PromptVersion;
     public const string DefaultReasoningEffortValue = "none";
     public const string DefaultHighAccuracyReasoningEffortValue = "low";
-    public const string DefaultImageDetailValue = "auto";
+    public const string DefaultImageDetailValue = "high";
 
     private static readonly Uri ResponsesEndpoint = new("https://api.openai.com/v1/responses");
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(200);

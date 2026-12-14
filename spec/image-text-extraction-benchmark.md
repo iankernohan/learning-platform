@@ -2,7 +2,7 @@
 
 **Related issue:** `#184` (`M17-3`)  
 **Owner decision:** `D8` (2026-12-13)  
-**Status:** Harness implemented and fake-verified; awaiting owner-executed live spike to lock production defaults.
+**Status:** Owner live spike completed (2026-12-14 UTC); production defaults locked.
 
 ## 1. Objective
 
@@ -65,32 +65,34 @@ OPENAI_API_KEY=... dotnet run --project tools/ProviderBenchmark -- \
   --provider-controls-verified true
 ```
 
-## 4. Baseline Defaults & Owner Live Spike Record
+## 4. Owner Live Spike Record & Locked Defaults
 
-### Current Baseline Defaults (`OpenAiImageTextExtractorOptions`)
+### Observed Live Spike Results (2026-12-14 UTC, 4 Local `.jpeg` Samples)
 
-| Setting | Current Default | Notes |
-| --- | --- | --- |
-| `Model` | `gpt-6-luna` | Multimodal `/v1/responses` |
-| `DefaultReasoningEffort` | `none` | Candidate to promote to `low` if cursive/dense handwriting degrades |
-| `HighAccuracyReasoningEffort` | `low` | Candidate to promote to `medium` if `DefaultReasoningEffort` becomes `low` |
-| `ImageDetail` | `auto` | Compare `low` vs `high` vs `auto` token/accuracy trade-off |
-| Client max-long-edge (proposed) | `2048 px` | JPEG/WebP target before upload (`M17-4`) |
+Run against `gpt-6-luna` across 4 local non-sensitive note images (`image0.jpeg`–`image3.jpeg`, no reference `.md` files; 24 total calls, 21 passed, `pass_rate=0.875`, `total_input_tokens=203716`, `total_output_tokens=11362`, `avg_latency_ms=5732.3`):
 
-### Observed Live Spike Results *(Pending Owner Execution)*
+| `reasoning.effort` | `detail` | Cases | Passed | Pass Rate | Total Input Tokens | Total Output Tokens | Avg Latency (ms) | `[illegible]` Markers (per image) | Notes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| `none` | `low` | 4 | 3 | `0.750` | 1,530 | 1,245 | 4,431.8 | 24, 27, 59 (1 `provider_unavailable`) | 510 input tokens/img; heavy `[illegible]` loss |
+| `none` | `high` | 4 | 4 | `1.000` | 12,884 | 1,285 | 5,697.2 | 0, 0, 0, 0 | 3,221 input tokens/img; 0 `[illegible]` markers; 100% pass |
+| `none` | `auto` | 4 | 4 | `1.000` | 116,252 | 1,410 | 6,298.5 | 11, 5, 9, 2 | 29,063 input tokens/img (~9× `high`) with worse `[illegible]` rate |
+| `low` | `low` | 4 | 4 | `1.000` | 2,040 | 2,974 | 6,914.2 | 21, 28, 28, 22 | 510 input tokens/img; heavy `[illegible]` loss |
+| `low` | `high` | 4 | 4 | `1.000` | 12,884 | 2,797 | 6,276.2 | 0, 0, 0, 2 | 3,221 input tokens/img; preserved headings on all 4 images (`3, 2, 4, 2`) |
+| `low` | `auto` | 4 | 2 | `0.500` | 58,126 | 1,651 | 4,775.8 | 17, 20 (2 `provider_unavailable`) | 29,063 input tokens/img; 2 transient provider failures |
 
-| `reasoning.effort` | `detail` | Cases | Pass Rate | Total Input Tokens | Total Output Tokens | Avg Latency (ms) | Avg Token F1 | Avg Char Similarity | Heading Match Rate | List Match Rate |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `none` | `low` | — | — | — | — | — | — | — | — | — |
-| `none` | `high` | — | — | — | — | — | — | — | — | — |
-| `none` | `auto` | — | — | — | — | — | — | — | — | — |
-| `low` | `low` | — | — | — | — | — | — | — | — | — |
-| `low` | `high` | — | — | — | — | — | — | — | — | — |
-| `low` | `auto` | — | — | — | — | — | — | — | — | — |
+### Key Findings
 
-### Locked Production Defaults *(To Be Completed After Owner Live Spike)*
+1. **`detail="high"` is strictly superior to both `"auto"` and `"low"`:**
+   - `"auto"` consumed **29,063 input tokens per image** (~9× more than `"high"` at **3,221 input tokens per image**), produced 2–20 `[illegible]` markers per image, and experienced 2 `provider_unavailable` errors in `effort="low"`.
+   - `"low"` consumed only 510 input tokens per image but produced 21–59 `[illegible]` markers per image, making it unusable for dense notes.
+   - `"high"` achieved **100% pass rate (8/8 across `none` and `low`)**, predictable **3,221 input tokens per image**, and **0 `[illegible]` markers** on 7 of 8 calls.
+2. **`reasoning.effort="none"` vs `"low"` (at `detail="high"`):**
+   - `"none"` achieved 100% pass rate, 0 `[illegible]` markers on all 4 images, ~321 output tokens/image, and ~5.7s average latency.
+   - `"low"` preserved heading structure more consistently on tricky pages (`image2.jpeg`: `4` headings vs `0` under `"none"`) at ~2.2× output tokens (~699/image) and ~6.3s average latency. Keeping `"none"` as the default and `"low"` for on-demand per-page high-accuracy retry balances cost/latency with recovery quality.
 
-- `DefaultReasoningEffort`: *TBD after live spike*
-- `HighAccuracyReasoningEffort`: *TBD after live spike*
-- `ImageDetail`: *TBD after live spike*
-- Recommended client downscale max-long-edge (px): *TBD after live spike*
+### Locked Production Defaults
+
+- `DefaultReasoningEffort`: `"none"` (`OpenAiImageTextExtractor.DefaultReasoningEffortValue`)
+- `HighAccuracyReasoningEffort`: `"low"` (`OpenAiImageTextExtractor.DefaultHighAccuracyReasoningEffortValue`)
+- `ImageDetail`: `"high"` (`OpenAiImageTextExtractor.DefaultImageDetailValue`, updated from `"auto"`)
+- Recommended client downscale max-long-edge: `2048 px` (JPEG/WebP quality ~0.85 for `M17-4` client preprocessing)

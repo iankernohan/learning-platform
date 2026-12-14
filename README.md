@@ -610,7 +610,7 @@ ImageTextExtraction__OpenAI__MaxRetries=1
 ImageTextExtraction__OpenAI__RequestTimeoutSeconds=60
 ImageTextExtraction__OpenAI__DefaultReasoningEffort=none
 ImageTextExtraction__OpenAI__HighAccuracyReasoningEffort=low
-ImageTextExtraction__OpenAI__ImageDetail=auto
+ImageTextExtraction__OpenAI__ImageDetail=high
 ```
 
 Activation fails closed at startup if required approval flags, provider-control
