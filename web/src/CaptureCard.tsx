@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   Alert,
@@ -11,6 +11,7 @@ import {
   Typography,
 } from '@mui/material'
 import { ImageExtractionFlow } from './ImageExtractionFlow'
+import type { MergeNotesMode } from './ImageVerificationView'
 import { getImageTextExtractionStatus } from './imageTextExtraction'
 import type { ImageTextExtractionStatus } from './imageTextExtraction'
 import { captureAndProcessSource } from './sources'
@@ -49,6 +50,20 @@ export function CaptureCard({
   const [topic, setTopic] = useState('')
   const [source, setSource] = useState('')
   const [tags, setTags] = useState('')
+  const originalTextInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+
+  function handleMergeExtractedNotes(markdown: string, mode: MergeNotesMode) {
+    setOriginalText((current) => {
+      if (mode === 'append' && current.trim()) {
+        return `${current.trimEnd()}\n\n${markdown}`
+      }
+      return markdown
+    })
+    setShowImageExtraction(false)
+    requestAnimationFrame(() => {
+      originalTextInputRef.current?.focus()
+    })
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -196,6 +211,7 @@ export function CaptureCard({
             maxRows={18}
             fullWidth
             disabled={saving}
+            inputRef={originalTextInputRef}
             value={originalText}
             onChange={(event) => setOriginalText(event.target.value)}
           />
@@ -248,7 +264,9 @@ export function CaptureCard({
               status={extractionStatus}
               subject={subject}
               topic={topic}
+              hasExistingNotes={Boolean(originalText.trim())}
               onClose={() => setShowImageExtraction(false)}
+              onMergeNotes={handleMergeExtractedNotes}
             />
           )}
         </Stack>
