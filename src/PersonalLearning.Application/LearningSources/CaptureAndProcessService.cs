@@ -15,7 +15,8 @@ public sealed record CaptureAndProcessResult(
     int NeedsReviewCount,
     bool AiUnavailable,
     bool ConsentRequired,
-    string? ProcessingError);
+    string? ProcessingError,
+    KnowledgeExtractionValidationReason? ValidationReason = null);
 
 public sealed class CaptureAndProcessService(
     ICurrentUser currentUser,
@@ -73,8 +74,24 @@ public sealed class CaptureAndProcessService(
                 ConsentRequired: false,
                 ProcessingError: null);
         }
-        catch (Exception ex) when (ex is KnowledgeExtractionValidationException
-            or KnowledgeProcessingFailedException
+        catch (KnowledgeExtractionValidationException ex)
+        {
+            var currentSource = await sourceRepository.FindByIdAndUserAsync(
+                savedSource.Id,
+                currentUser.Subject,
+                cancellationToken) ?? savedSource;
+            return new CaptureAndProcessResult(
+                currentSource,
+                Saved: true,
+                Extracted: false,
+                ItemsGenerated: 0,
+                NeedsReviewCount: 0,
+                AiUnavailable: false,
+                ConsentRequired: false,
+                ProcessingError: ex.Message,
+                ValidationReason: ex.Reason);
+        }
+        catch (Exception ex) when (ex is KnowledgeProcessingFailedException
             or KnowledgeProcessingInProgressException
             or KnowledgeProcessingLeaseLostException)
         {

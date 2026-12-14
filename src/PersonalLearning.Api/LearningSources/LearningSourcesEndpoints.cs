@@ -94,6 +94,16 @@ public static class LearningSourcesEndpoints
                 StatusCodes.Status200OK,
                 httpContext.TraceIdentifier);
         }
+        else if (result.ValidationReason is { } validationReason)
+        {
+            OperationalLogging.LogWorkflowValidationWarning(
+                loggerFactory.CreateLogger(OperationalLogging.CategoryName),
+                workflow,
+                "ValidationFailed",
+                validationReason.ToString(),
+                StatusCodes.Status200OK,
+                httpContext.TraceIdentifier);
+        }
         else if (result.ProcessingError is not null)
         {
             OperationalLogging.LogWorkflowError(

@@ -13,8 +13,10 @@ public sealed class KnowledgeProcessingService(
     IProviderConsentGate providerConsent,
     IKnowledgeProcessor processor,
     KnowledgeExtractionValidator validator,
-    KnowledgeAutoAcceptancePolicy autoAcceptancePolicy)
+    KnowledgeAutoAcceptancePolicy autoAcceptancePolicy,
+    KnowledgeExtractionNormalizer? normalizer = null)
 {
+    private const int MaxExtractionAttempts = 2;
     private static readonly TimeSpan ProcessingLeaseDuration = TimeSpan.FromMinutes(5);
 
     public async Task<KnowledgeGraph?> GetBySourceAsync(Guid sourceId, CancellationToken cancellationToken)
@@ -60,11 +62,29 @@ public sealed class KnowledgeProcessingService(
         KnowledgeReviewEvent[] reviewHistory;
         try
         {
-            var extraction = await processor.ExtractAsync(
-                new KnowledgeExtractionRequest(source.Id, source.OriginalContent, source.Subject, source.Topic),
-                cancellationToken);
-            validator.Validate(extraction, source.OriginalContent);
-            new KnowledgeExtractionMetadataValidator().Validate(extraction);
+            var activeNormalizer = normalizer ?? new KnowledgeExtractionNormalizer();
+            var metadataValidator = new KnowledgeExtractionMetadataValidator();
+            KnowledgeExtractionContract extraction;
+            KnowledgeExtractionNormalizationResult normalizationResult;
+            for (var validationAttempt = 1; ; validationAttempt++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var rawExtraction = await processor.ExtractAsync(
+                    new KnowledgeExtractionRequest(source.Id, source.OriginalContent, source.Subject, source.Topic),
+                    cancellationToken);
+                normalizationResult = activeNormalizer.Normalize(rawExtraction, source.OriginalContent);
+
+                try
+                {
+                    validator.Validate(normalizationResult.Extraction, source.OriginalContent);
+                    metadataValidator.Validate(normalizationResult.Extraction);
+                    extraction = normalizationResult.Extraction!;
+                    break;
+                }
+                catch (KnowledgeExtractionValidationException) when (validationAttempt < MaxExtractionAttempts)
+                {
+                }
+            }
 
             source.ApplyInferredMetadata(
                 extraction.SuggestedSubject,
@@ -88,7 +108,10 @@ public sealed class KnowledgeProcessingService(
                         concept.ReviewFlags.ToArray(),
                         now);
 
-                    if (autoAcceptancePolicy.IsEligible(concept, source.OriginalContent))
+                    if (autoAcceptancePolicy.IsEligible(
+                            concept,
+                            source.OriginalContent,
+                            normalizationResult.UsedNormalizedEvidenceFallback(concept)))
                     {
                         knowledgeConcept.SetReviewStatus(KnowledgeReviewStatus.Accepted, now);
                         reviewEvents.Add(new KnowledgeReviewEvent(
@@ -122,7 +145,10 @@ public sealed class KnowledgeProcessingService(
                         relationship.ReviewFlags.ToArray(),
                         now);
 
-                    if (autoAcceptancePolicy.IsEligible(relationship, source.OriginalContent))
+                    if (autoAcceptancePolicy.IsEligible(
+                            relationship,
+                            source.OriginalContent,
+                            normalizationResult.UsedNormalizedEvidenceFallback(relationship)))
                     {
                         knowledgeRelationship.SetReviewStatus(KnowledgeReviewStatus.Accepted, now);
                         reviewEvents.Add(new KnowledgeReviewEvent(

@@ -27,11 +27,14 @@ public sealed class KnowledgeExtractionMetadataValidatorTests
 
     [Theory]
     [MemberData(nameof(InvalidMetadataContracts))]
-    public void ValidateRejectsInvalidSuggestedMetadata(KnowledgeExtractionContract contract)
+    public void ValidateRejectsInvalidSuggestedMetadata(
+        KnowledgeExtractionContract? contract,
+        KnowledgeExtractionValidationReason expectedReason)
     {
         var validator = new KnowledgeExtractionMetadataValidator();
 
-        Assert.Throws<KnowledgeExtractionValidationException>(() => validator.Validate(contract));
+        var exception = Assert.Throws<KnowledgeExtractionValidationException>(() => validator.Validate(contract));
+        Assert.Equal(expectedReason, exception.Reason);
     }
 
     [Fact]
@@ -62,17 +65,18 @@ public sealed class KnowledgeExtractionMetadataValidatorTests
         Assert.Equal(["user-tag"], userTaggedSource.Tags);
     }
 
-    public static IEnumerable<object[]> InvalidMetadataContracts()
+    public static IEnumerable<object?[]> InvalidMetadataContracts()
     {
         var baseContract = CreateContract();
-        yield return [baseContract with { SuggestedSubject = "   " }];
-        yield return [baseContract with { SuggestedSubject = new string('a', 201) }];
-        yield return [baseContract with { SuggestedTopic = "   " }];
-        yield return [baseContract with { SuggestedTopic = new string('b', 201) }];
-        yield return [baseContract with { SuggestedTags = ["   "] }];
-        yield return [baseContract with { SuggestedTags = [new string('c', 51)] }];
-        yield return [baseContract with { SuggestedTags = ["Tag", "tag"] }];
-        yield return [baseContract with { SuggestedTags = Enumerable.Range(1, 11).Select(i => $"tag-{i}").ToArray() }];
+        yield return [null, KnowledgeExtractionValidationReason.InvalidContractEnvelope];
+        yield return [baseContract with { SuggestedSubject = "   " }, KnowledgeExtractionValidationReason.InvalidSuggestedMetadata];
+        yield return [baseContract with { SuggestedSubject = new string('a', 201) }, KnowledgeExtractionValidationReason.InvalidSuggestedMetadata];
+        yield return [baseContract with { SuggestedTopic = "   " }, KnowledgeExtractionValidationReason.InvalidSuggestedMetadata];
+        yield return [baseContract with { SuggestedTopic = new string('b', 201) }, KnowledgeExtractionValidationReason.InvalidSuggestedMetadata];
+        yield return [baseContract with { SuggestedTags = ["   "] }, KnowledgeExtractionValidationReason.InvalidSuggestedTags];
+        yield return [baseContract with { SuggestedTags = [new string('c', 51)] }, KnowledgeExtractionValidationReason.InvalidSuggestedTags];
+        yield return [baseContract with { SuggestedTags = ["Tag", "tag"] }, KnowledgeExtractionValidationReason.InvalidSuggestedTags];
+        yield return [baseContract with { SuggestedTags = Enumerable.Range(1, 11).Select(i => $"tag-{i}").ToArray() }, KnowledgeExtractionValidationReason.InvalidSuggestedTags];
     }
 
     private static KnowledgeExtractionContract CreateContract() =>

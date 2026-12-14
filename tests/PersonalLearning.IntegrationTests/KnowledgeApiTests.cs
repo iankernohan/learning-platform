@@ -608,7 +608,7 @@ public sealed class KnowledgeApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, firstAttempt.StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, secondAttempt.StatusCode);
-        Assert.Equal(2, factory.Processor.CallCount);
+        Assert.Equal(4, factory.Processor.CallCount);
         Assert.Equal("Failed", source.GetProperty("processingStatus").GetString());
         Assert.Equal("invalid_extraction", source.GetProperty("processingErrorCode").GetString());
         Assert.Equal(2, source.GetProperty("processingAttemptCount").GetInt32());
@@ -1780,7 +1780,7 @@ public sealed class KnowledgeApiTests
             }
 
             var relationship = new ExtractedRelationship(
-                invalidOutput ? "missing" : "network",
+                "network",
                 "backprop",
                 KnowledgeRelationshipType.Uses,
                 "Backpropagation adjusts weights.",
@@ -1794,7 +1794,9 @@ public sealed class KnowledgeApiTests
                         "Neural network",
                         "A neural network is a model that learns patterns.",
                         includeGeneralExplanation ? "Neural networks learn patterns." : null,
-                        "A neural network is a model that learns patterns.",
+                        invalidOutput
+                            ? "Fabricated evidence that is not present in the source."
+                            : "A neural network is a model that learns patterns.",
                         0.96,
                         []),
                     new ExtractedConcept(

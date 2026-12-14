@@ -111,12 +111,13 @@ public static class KnowledgeEndpoints
                 ? TypedResults.NotFound()
                 : TypedResults.Ok(ToResponse(graph));
         }
-        catch (KnowledgeExtractionValidationException)
+        catch (KnowledgeExtractionValidationException exception)
         {
-            OperationalLogging.LogWorkflowWarning(
+            OperationalLogging.LogWorkflowValidationWarning(
                 logger,
                 "KnowledgeProcessing",
                 "ValidationFailed",
+                exception.Reason.ToString(),
                 StatusCodes.Status422UnprocessableEntity,
                 httpContext.TraceIdentifier);
             return TypedResults.Problem(

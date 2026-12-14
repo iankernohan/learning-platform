@@ -4,12 +4,20 @@ public sealed class KnowledgeExtractionMetadataValidator
 {
     public void Validate(KnowledgeExtractionContract? extraction)
     {
-        if (extraction is null ||
-            (extraction.SuggestedSubject is not null && !IsText(extraction.SuggestedSubject, 200)) ||
-            (extraction.SuggestedTopic is not null && !IsText(extraction.SuggestedTopic, 200)) ||
-            !IsSuggestedTagsValid(extraction.SuggestedTags))
+        if (extraction is null)
         {
-            throw new KnowledgeExtractionValidationException();
+            throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidContractEnvelope);
+        }
+
+        if ((extraction.SuggestedSubject is not null && !IsText(extraction.SuggestedSubject, 200)) ||
+            (extraction.SuggestedTopic is not null && !IsText(extraction.SuggestedTopic, 200)))
+        {
+            throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidSuggestedMetadata);
+        }
+
+        if (!IsSuggestedTagsValid(extraction.SuggestedTags))
+        {
+            throw new KnowledgeExtractionValidationException(KnowledgeExtractionValidationReason.InvalidSuggestedTags);
         }
     }
 
