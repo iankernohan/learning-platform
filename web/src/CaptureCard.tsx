@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   Alert,
@@ -10,6 +10,9 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
+import { ImageExtractionFlow } from './ImageExtractionFlow'
+import { getImageTextExtractionStatus } from './imageTextExtraction'
+import type { ImageTextExtractionStatus } from './imageTextExtraction'
 import { captureAndProcessSource } from './sources'
 import type { LearningSource } from './sources'
 
@@ -39,11 +42,35 @@ export function CaptureCard({
   const [lastSavedSource, setLastSavedSource] = useState<LearningSource | null>(null)
   const [generatedItemsCount, setGeneratedItemsCount] = useState(0)
   const [showOptionalDetails, setShowOptionalDetails] = useState(false)
+  const [extractionStatus, setExtractionStatus] = useState<ImageTextExtractionStatus | null>(null)
+  const [showImageExtraction, setShowImageExtraction] = useState(false)
   const [originalText, setOriginalText] = useState('')
   const [subject, setSubject] = useState('')
   const [topic, setTopic] = useState('')
   const [source, setSource] = useState('')
   const [tags, setTags] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+
+    getImageTextExtractionStatus(token, controller.signal)
+      .then((status) => {
+        if (active) {
+          setExtractionStatus(status.enabled ? status : null)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setExtractionStatus(null)
+        }
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [token])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -187,20 +214,43 @@ export function CaptureCard({
               <TextField label="Tags (comma-separated)" disabled={saving} value={tags} onChange={(event) => setTags(event.target.value)} />
             </Box>
           </Collapse>
-          <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
-            <Button
-              type="button"
-              size="small"
-              color="secondary"
-              sx={{ minHeight: 40 }}
-              onClick={() => setShowOptionalDetails((show) => !show)}
-            >
-              {showOptionalDetails ? 'Hide optional details' : 'Add optional details'}
-            </Button>
+          <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+              <Button
+                type="button"
+                size="small"
+                color="secondary"
+                sx={{ minHeight: 44 }}
+                onClick={() => setShowOptionalDetails((show) => !show)}
+              >
+                {showOptionalDetails ? 'Hide optional details' : 'Add optional details'}
+              </Button>
+              {extractionStatus?.enabled && (
+                <Button
+                  type="button"
+                  size="small"
+                  variant="outlined"
+                  color="secondary"
+                  sx={{ minHeight: 44 }}
+                  onClick={() => setShowImageExtraction((open) => !open)}
+                >
+                  Extract from photos
+                </Button>
+              )}
+            </Stack>
             <Button type="submit" variant="contained" disabled={saving} sx={{ minHeight: 44 }}>
               {saving ? 'Saving & processing…' : 'Save & process'}
             </Button>
           </Stack>
+          {showImageExtraction && extractionStatus?.enabled && (
+            <ImageExtractionFlow
+              token={token}
+              status={extractionStatus}
+              subject={subject}
+              topic={topic}
+              onClose={() => setShowImageExtraction(false)}
+            />
+          )}
         </Stack>
       </Box>
     </Paper>

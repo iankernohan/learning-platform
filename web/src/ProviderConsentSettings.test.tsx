@@ -34,6 +34,7 @@ describe('external AI consent', () => {
     expect(await screen.findByText(/OpenAI API with GPT-6 Luna/)).toBeTruthy()
     expect(screen.getByText(/up to 30 days/)).toBeTruthy()
     expect(screen.getByText(/only the original source text/)).toBeTruthy()
+    expect(screen.getByText(/ephemerally \(store: false\).*never stored in this application/i)).toBeTruthy()
     expect(screen.getByText(/active answer/)).toBeTruthy()
     const grant = screen.getByRole('button', { name: 'Consent to external AI processing' }) as HTMLButtonElement
     expect(grant.disabled).toBe(true)

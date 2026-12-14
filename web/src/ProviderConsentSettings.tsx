@@ -54,12 +54,14 @@ function DisclosureContent({
         retain prompts and responses for up to 30 days; this is not a zero-retention guarantee.
       </Typography>
       <Typography variant="body2" color="text.secondary">
-        Extraction sends only the original source text, not its metadata or internal identifiers. Retrieval
-        generation sends accepted concept and connection text and supporting evidence using temporary aliases;
-        it does not resend the full original source or database IDs. Answer evaluation sends the active answer
-        with the current question, reference answer, rubric, and approved evidence. A follow-up also includes the
-        earlier answer and follow-up question. Account, source, session, and review-history IDs are not sent.
-        Provider instructions and output schemas are also included.
+        Extraction sends only the original source text, not its metadata or internal identifiers. Optional
+        image-to-text transcription sends only the selected note photo (with EXIF metadata stripped) and an
+        optional Subject/Topic hint ephemerally (store: false) to OpenAI GPT-6 Luna for transcription; uploaded
+        images are never stored in this application. Retrieval generation sends accepted concept and connection text
+        and supporting evidence using temporary aliases; it does not resend the full original source or database IDs.
+        Answer evaluation sends the active answer with the current question, reference answer, rubric, and approved
+        evidence. A follow-up also includes the earlier answer and follow-up question. Account, source, session, and
+        review-history IDs are not sent. Provider instructions and output schemas are also included.
       </Typography>
       <Typography variant="body2" color="text.secondary">
         Do not submit sensitive, confidential, or third-party information to these workflows. Source material
