@@ -96,7 +96,7 @@ public sealed class AiProviderConfigurationTests
             ["ImageTextExtraction:OpenAI:Model"] = "gpt-6.1-vision",
             ["ImageTextExtraction:OpenAI:DefaultReasoningEffort"] = "low",
             ["ImageTextExtraction:OpenAI:HighAccuracyReasoningEffort"] = "medium",
-            ["ImageTextExtraction:OpenAI:ImageDetail"] = "high"
+            ["ImageTextExtraction:OpenAI:ImageDetail"] = "low"
         };
         AddValidOpenAiSettings(settings, "KnowledgeProcessing");
         AddValidOpenAiSettings(settings, "RetrievalItemGeneration");
@@ -121,7 +121,7 @@ public sealed class AiProviderConfigurationTests
         Assert.Equal("gpt-6.1-vision", imageExtractor.ConfiguredModel);
         Assert.Equal("low", imageExtractor.DefaultReasoningEffort);
         Assert.Equal("medium", imageExtractor.HighAccuracyReasoningEffort);
-        Assert.Equal("high", imageExtractor.ImageDetail);
+        Assert.Equal("low", imageExtractor.ImageDetail);
     }
 
     [Theory]

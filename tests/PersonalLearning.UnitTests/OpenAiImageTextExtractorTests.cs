@@ -105,7 +105,7 @@ public sealed class OpenAiImageTextExtractorTests
             {
                 DefaultReasoningEffort = "none",
                 HighAccuracyReasoningEffort = "medium",
-                ImageDetail = "high"
+                ImageDetail = "low"
             });
 
         var result = await extractor.ExtractAsync(
@@ -128,7 +128,7 @@ public sealed class OpenAiImageTextExtractorTests
 
         var imagePart = userContent[1];
         Assert.StartsWith("data:image/jpeg;base64,", imagePart.GetProperty("image_url").GetString(), StringComparison.Ordinal);
-        Assert.Equal("high", imagePart.GetProperty("detail").GetString());
+        Assert.Equal("low", imagePart.GetProperty("detail").GetString());
     }
 
     [Fact]
