@@ -25,6 +25,8 @@ import type {
   ImageTextExtractionStatus,
 } from './imageTextExtraction'
 import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
+import { ImageVerificationView } from './ImageVerificationView'
+import type { MergeNotesMode, VerificationPage } from './ImageVerificationView'
 
 export const MAX_EXTRACTION_CONCURRENCY = 2
 
@@ -43,6 +45,8 @@ export interface StagedImagePage {
   status: StagedPageStatus
   error?: string
   result?: ImageTextExtractionResult
+  editedMarkdown?: string
+  retrying?: boolean
 }
 
 export interface ExtractedPageHandoff {
@@ -82,15 +86,19 @@ export function ImageExtractionFlow({
   status,
   subject,
   topic,
+  hasExistingNotes = false,
   onClose,
   onExtracted,
+  onMergeNotes,
 }: {
   token: string
   status: ImageTextExtractionStatus
   subject?: string
   topic?: string
+  hasExistingNotes?: boolean
   onClose: () => void
   onExtracted?: (pages: ExtractedPageHandoff[]) => void
+  onMergeNotes?: (markdown: string, mode: MergeNotesMode) => void
 }) {
   const [pages, setPages] = useState<StagedImagePage[]>([])
   const [batchNotice, setBatchNotice] = useState('')
@@ -98,6 +106,8 @@ export function ImageExtractionFlow({
   const [consentRequiredError, setConsentRequiredError] = useState(false)
   const [extracting, setExtracting] = useState(false)
   const [extractedHandoff, setExtractedHandoff] = useState<ExtractedPageHandoff[] | null>(null)
+  const [viewStep, setViewStep] = useState<'staging' | 'verification'>('staging')
+  const [activeVerificationIndex, setActiveVerificationIndex] = useState(0)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const pagesRef = useRef<StagedImagePage[]>([])
@@ -244,6 +254,8 @@ export function ImageExtractionFlow({
               status: 'staged',
               error: undefined,
               result: undefined,
+              editedMarkdown: undefined,
+              retrying: false,
             }
           : page,
       ),
@@ -350,7 +362,15 @@ export function ImageExtractionFlow({
           completedByPageId.set(item.page.id, result)
           setPages((current) =>
             current.map((p) =>
-              p.id === item.page.id ? { ...p, status: 'done', result, error: undefined } : p,
+              p.id === item.page.id
+                ? {
+                    ...p,
+                    status: 'done',
+                    result,
+                    editedMarkdown: result.extractedMarkdown,
+                    error: undefined,
+                  }
+                : p,
             ),
           )
         } catch (error) {
@@ -437,13 +457,190 @@ export function ImageExtractionFlow({
       })
       .filter((item): item is ExtractedPageHandoff => item !== null)
 
-    if (handoff.length > 0 && !hitConsentRequired && !fatalErrorMessage) {
-      setExtractedHandoff(handoff)
-      onExtracted?.(handoff)
+    if (!hitConsentRequired && !fatalErrorMessage && snapshot.length > 0) {
+      if (handoff.length > 0) {
+        setExtractedHandoff(handoff)
+        onExtracted?.(handoff)
+      }
+      setActiveVerificationIndex(0)
+      setViewStep('verification')
     }
 
     abortControllerRef.current = null
     setExtracting(false)
+  }
+
+  function handleChangeMarkdown(pageId: string, markdown: string) {
+    setPages((current) =>
+      current.map((page) =>
+        page.id === pageId ? { ...page, editedMarkdown: markdown } : page,
+      ),
+    )
+  }
+
+  async function handleRetryHigherAccuracy(pageId: string) {
+    const target = pagesRef.current.find((page) => page.id === pageId)
+    if (!target || target.retrying) return
+
+    setBatchError('')
+    setConsentRequiredError(false)
+    setPages((current) =>
+      current.map((page) =>
+        page.id === pageId ? { ...page, retrying: true, error: undefined } : page,
+      ),
+    )
+
+    try {
+      const processed = await preprocessImageFile(target.file, {
+        rotationDegrees: target.rotationDegrees,
+        maxImageBytes: status.maxImageBytes,
+        allowedMimeTypes: status.allowedMimeTypes,
+      })
+
+      const result = await extractTextFromImage(token, {
+        file: processed.blob,
+        fileName: processed.fileName,
+        subject,
+        topic,
+        highAccuracy: true,
+      })
+
+      setPages((current) =>
+        current.map((page) =>
+          page.id === pageId
+            ? {
+                ...page,
+                status: 'done',
+                result,
+                editedMarkdown: result.extractedMarkdown,
+                error: undefined,
+                retrying: false,
+              }
+            : page,
+        ),
+      )
+    } catch (error) {
+      if (error instanceof ImageTextExtractionError) {
+        if (error.code === 'consent_required') {
+          setConsentRequiredError(true)
+          const guidance = 'Grant consent in Settings, then try again — your staged pages are still here.'
+          const detail = error.message.trim()
+          setBatchError(
+            detail
+              ? `${/[.!?]$/.test(detail) ? detail : `${detail}.`} ${guidance}`
+              : `External AI processing consent is required. ${guidance}`,
+          )
+          setPages((current) =>
+            current.map((page) =>
+              page.id === pageId ? { ...page, retrying: false } : page,
+            ),
+          )
+          return
+        }
+        if (error.code === 'unavailable' || error.code === 'unauthorized') {
+          setBatchError(error.message)
+          setPages((current) =>
+            current.map((page) =>
+              page.id === pageId ? { ...page, retrying: false } : page,
+            ),
+          )
+          return
+        }
+      }
+
+      const errorMessage = formatError(error)
+      setPages((current) =>
+        current.map((page) =>
+          page.id === pageId
+            ? { ...page, status: 'error', error: errorMessage, retrying: false }
+            : page,
+        ),
+      )
+    }
+  }
+
+  function handleRemoveVerificationPage(pageId: string) {
+    const targetIndex = pagesRef.current.findIndex((page) => page.id === pageId)
+    if (targetIndex < 0) return
+
+    const target = pagesRef.current[targetIndex]
+    if (target) {
+      revokeObjectUrl(target.previewUrl)
+    }
+
+    const nextLength = pagesRef.current.length - 1
+    setPages((current) => current.filter((page) => page.id !== pageId))
+
+    if (nextLength <= 0) {
+      setExtractedHandoff(null)
+      setActiveVerificationIndex(0)
+      setViewStep('staging')
+      return
+    }
+
+    setActiveVerificationIndex((current) => Math.min(current, nextLength - 1))
+  }
+
+  function handleMerge(mode: MergeNotesMode) {
+    const mergedMarkdown = pagesRef.current
+      .filter((page) => page.status !== 'error')
+      .map((page) => (page.editedMarkdown ?? page.result?.extractedMarkdown ?? '').trim())
+      .filter((text) => text.length > 0)
+      .join('\n\n')
+
+    for (const page of pagesRef.current) {
+      revokeObjectUrl(page.previewUrl)
+    }
+    setPages([])
+    setExtractedHandoff(null)
+    setViewStep('staging')
+    setActiveVerificationIndex(0)
+
+    if (mergedMarkdown) {
+      onMergeNotes?.(mergedMarkdown, mode)
+    } else {
+      onClose()
+    }
+  }
+
+  const verificationPages: VerificationPage[] = pages.map((page) => ({
+    id: page.id,
+    fileName: page.file.name,
+    previewUrl: page.previewUrl,
+    rotationDegrees: page.rotationDegrees,
+    extractedMarkdown: page.editedMarkdown ?? page.result?.extractedMarkdown ?? '',
+    warnings: page.result?.warnings ?? [],
+    hasIllegibleText: page.result?.hasIllegibleText ?? false,
+    failed: page.status === 'error',
+    retrying: Boolean(page.retrying),
+    error: page.error,
+  }))
+
+  const doneCount = pages.filter((p) => p.status === 'done').length
+  const verificationSummary =
+    extractedHandoff && doneCount > 0
+      ? `Extracted text from ${doneCount} of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}.`
+      : undefined
+
+  if (viewStep === 'verification' && verificationPages.length > 0) {
+    return (
+      <ImageVerificationView
+        pages={verificationPages}
+        currentIndex={activeVerificationIndex}
+        onSelectPage={setActiveVerificationIndex}
+        onChangeMarkdown={handleChangeMarkdown}
+        onRetryHigherAccuracy={(pageId) => void handleRetryHigherAccuracy(pageId)}
+        onRemovePage={handleRemoveVerificationPage}
+        onMerge={handleMerge}
+        onBackToStaging={() => setViewStep('staging')}
+        onCancel={handleCancel}
+        hasExistingNotes={hasExistingNotes}
+        busy={extracting}
+        summaryMessage={verificationSummary}
+        batchError={batchError}
+        consentRequiredError={consentRequiredError}
+      />
+    )
   }
 
   const processedCount = pages.filter((p) => p.status === 'done' || p.status === 'error').length

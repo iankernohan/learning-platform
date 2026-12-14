@@ -311,4 +311,88 @@ describe('ImageExtractionFlow', () => {
     expect(imagePasteEvent.defaultPrevented).toBe(true)
     expect(screen.getByText('clipboard-note.png')).toBeTruthy()
   })
+
+  it('supports per-page Retry (higher accuracy) and Remove page in verification view without disturbing other pages', async () => {
+    vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
+      blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
+      fileName: file.name,
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      originalWidth: 800,
+      originalHeight: 600,
+    }))
+
+    const extractSpy = vi.spyOn(extractionApi, 'extractTextFromImage')
+      .mockResolvedValueOnce({
+        extractedMarkdown: 'Page 1 initial',
+        warnings: [],
+        hasIllegibleText: false,
+      })
+      .mockResolvedValueOnce({
+        extractedMarkdown: 'Page 2 [illegible]',
+        warnings: ['Blurry line'],
+        hasIllegibleText: true,
+      })
+      .mockResolvedValueOnce({
+        extractedMarkdown: 'Page 2 high accuracy fixed',
+        warnings: [],
+        hasIllegibleText: false,
+      })
+
+    render(
+      <ImageExtractionFlow
+        token="access-token"
+        status={defaultStatus}
+        subject="Physics"
+        topic="Optics"
+        onClose={vi.fn()}
+      />,
+    )
+
+    const fileInput = screen.getByTestId('image-extraction-file-input') as HTMLInputElement
+    fireEvent.change(fileInput, {
+      target: {
+        files: [makeImageFile('p1.jpg'), makeImageFile('p2.jpg')],
+      },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
+    expect(await screen.findByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+
+    // Edit page 1 inline
+    fireEvent.change(screen.getByLabelText('Page 1 extracted Markdown'), {
+      target: { value: 'Page 1 user edit' },
+    })
+
+    // Go to page 2 and retry with higher accuracy
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('Page 2 of 2')).toBeTruthy()
+    expect(screen.getByText('Blurry line')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry (higher accuracy)' }))
+    expect(await screen.findByText('Verified')).toBeTruthy()
+    expect((screen.getByLabelText('Page 2 extracted Markdown') as HTMLTextAreaElement).value).toBe(
+      'Page 2 high accuracy fixed',
+    )
+    expect(extractSpy).toHaveBeenLastCalledWith(
+      'access-token',
+      expect.objectContaining({
+        fileName: 'p2.jpg',
+        subject: 'Physics',
+        topic: 'Optics',
+        highAccuracy: true,
+      }),
+    )
+
+    // Remove page 2 (the last page) -> clamps back to Page 1 of 1 and revokes blob:preview-2
+    fireEvent.click(screen.getByRole('button', { name: 'Remove page' }))
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:preview-2')
+    expect(screen.getByText('Page 1 of 1')).toBeTruthy()
+    expect((screen.getByLabelText('Page 1 extracted Markdown') as HTMLTextAreaElement).value).toBe(
+      'Page 1 user edit',
+    )
+  })
 })
+
