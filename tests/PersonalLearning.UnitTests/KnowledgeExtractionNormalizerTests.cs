@@ -214,4 +214,34 @@ public sealed class KnowledgeExtractionNormalizerTests
             () => _validator.Validate(overlongResult.Extraction, paddedSource));
         Assert.Equal(KnowledgeExtractionValidationReason.ConceptEvidenceNotFound, overlongException.Reason);
     }
+
+    [Fact]
+    public void SharedSourceEvidenceGrounderHandlesMarkdownBoundsAndRejectsParaphrases()
+    {
+        const string markdown =
+            "### Heading\r\n" +
+            "- First bullet with “smart quotes”\n" +
+            "  * Nested bullet — with em-dash.\n";
+        var grounder = new PersonalLearning.Application.Ai.SourceEvidenceGrounder();
+        var prepared = grounder.Prepare(markdown);
+
+        Assert.True(grounder.TryGround(
+            "Heading First bullet with \"smart quotes\" Nested bullet - with em-dash.",
+            prepared,
+            out var grounded,
+            out var usedFallback));
+        Assert.True(usedFallback);
+        Assert.Contains(grounded, markdown, StringComparison.Ordinal);
+        Assert.True(grounded.Length <= PersonalLearning.Application.Ai.SourceEvidenceGrounder.MaxEvidenceLength);
+
+        Assert.False(grounder.TryGround(
+            "Heading First bullet with paraphrased text.",
+            prepared,
+            out _,
+            out _));
+
+        var longSource = new string('a', 1_001);
+        var longPrepared = grounder.Prepare(longSource);
+        Assert.False(grounder.TryGround(longSource, longPrepared, out _, out _));
+    }
 }

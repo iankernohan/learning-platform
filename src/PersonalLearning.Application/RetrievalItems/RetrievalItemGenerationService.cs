@@ -14,7 +14,8 @@ public sealed class RetrievalItemGenerationService(
     IRetrievalItemRepository retrievalItemRepository,
     IProviderConsentGate providerConsent,
     IRetrievalItemGenerator generator,
-    PedagogicalRetrievalItemGenerationValidator validator)
+    PedagogicalRetrievalItemGenerationValidator validator,
+    RetrievalItemGenerationNormalizer? normalizer = null)
 {
     public async Task<IReadOnlyList<RetrievalItem>?> GenerateAsync(
         Guid sourceId,
@@ -90,13 +91,19 @@ public sealed class RetrievalItemGenerationService(
                 relationship.Evidence))
             .ToArray();
         validator.ValidateKnowledge(source.OriginalContent, approvedConcepts, approvedConnections);
-        var contract = await generator.GenerateAsync(
+        var rawContract = await generator.GenerateAsync(
             new RetrievalItemGenerationRequest(
                 source.Id,
                 source.OriginalContent,
                 approvedConcepts,
                 approvedConnections),
             cancellationToken);
+        var activeNormalizer = normalizer ?? new RetrievalItemGenerationNormalizer();
+        var contract = activeNormalizer.Normalize(
+            rawContract,
+            source.OriginalContent,
+            approvedConcepts,
+            approvedConnections);
         validator.Validate(contract, source.OriginalContent, approvedConcepts, approvedConnections);
 
         var now = DateTimeOffset.UtcNow;

@@ -94,8 +94,9 @@ public sealed class PedagogicalRetrievalItemGenerationValidatorTests
                     ["This quote does not appear in the original source."])
             ]);
 
-        Assert.Throws<RetrievalItemGenerationValidationException>(() =>
+        var exception = Assert.Throws<RetrievalItemGenerationValidationException>(() =>
             new PedagogicalRetrievalItemGenerationValidator().Validate(contract, SourceText, Concepts, Connections));
+        Assert.Equal(RetrievalItemGenerationValidationReason.ItemEvidenceNotFound, exception.Reason);
     }
 
     [Fact]
@@ -114,7 +115,53 @@ public sealed class PedagogicalRetrievalItemGenerationValidatorTests
                     ["Neural networks learn patterns from training examples."])
             ]);
 
-        Assert.Throws<RetrievalItemGenerationValidationException>(() =>
+        var exception = Assert.Throws<RetrievalItemGenerationValidationException>(() =>
             new PedagogicalRetrievalItemGenerationValidator().Validate(contract, SourceText, Concepts, Connections));
+        Assert.Equal(RetrievalItemGenerationValidationReason.InvalidAuthoredContent, exception.Reason);
+    }
+
+    [Fact]
+    public void ReportsSpecificReasonsForDuplicateConnectionAndKnowledgeValidationFailures()
+    {
+        var validator = new PedagogicalRetrievalItemGenerationValidator();
+
+        var duplicateException = Assert.Throws<RetrievalItemGenerationValidationException>(() =>
+            validator.Validate(
+                new RetrievalItemGenerationContract(
+                    RetrievalItemGenerationVersions.Current,
+                    [
+                        new GeneratedRetrievalItem("Recall", [Concepts[0].Id]),
+                        new GeneratedRetrievalItem("Recall", [Concepts[0].Id])
+                    ]),
+                SourceText,
+                Concepts,
+                Connections));
+        Assert.Equal(RetrievalItemGenerationValidationReason.DuplicateItemKey, duplicateException.Reason);
+
+        var connectionException = Assert.Throws<RetrievalItemGenerationValidationException>(() =>
+            validator.Validate(
+                new RetrievalItemGenerationContract(
+                    RetrievalItemGenerationVersions.Current,
+                    [
+                        new GeneratedRetrievalItem("Connection", [Concepts[0].Id, Concepts[1].Id], null)
+                    ]),
+                SourceText,
+                Concepts,
+                Connections));
+        Assert.Equal(RetrievalItemGenerationValidationReason.InvalidConnectionSelection, connectionException.Reason);
+
+        var conceptEvidenceException = Assert.Throws<RetrievalItemGenerationValidationException>(() =>
+            validator.ValidateKnowledge(
+                SourceText,
+                [Concepts[0] with { Evidence = "Not present in source text." }],
+                Connections));
+        Assert.Equal(RetrievalItemGenerationValidationReason.ConceptEvidenceNotFound, conceptEvidenceException.Reason);
+
+        var connectionEvidenceException = Assert.Throws<RetrievalItemGenerationValidationException>(() =>
+            validator.ValidateKnowledge(
+                SourceText,
+                Concepts,
+                [Connections[0] with { Evidence = "Not present in source text." }]));
+        Assert.Equal(RetrievalItemGenerationValidationReason.ConnectionEvidenceNotFound, connectionEvidenceException.Reason);
     }
 }

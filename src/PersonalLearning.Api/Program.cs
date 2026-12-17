@@ -260,6 +260,8 @@ else
     builder.Services.AddSingleton<IAnswerEvaluator, UnavailableAnswerEvaluator>();
     workflowSummaries.Add(new WorkflowStartupSummary("ReviewEvaluation", false, "Unavailable", "none"));
 }
+builder.Services.AddSingleton<PersonalLearning.Application.Ai.SourceEvidenceGrounder>();
+builder.Services.AddScoped<RetrievalItemGenerationNormalizer>();
 builder.Services.AddScoped<RetrievalItemGenerationValidator>();
 builder.Services.AddScoped<PedagogicalRetrievalItemGenerationValidator>();
 builder.Services.AddScoped<RetrievalItemGenerationService>();

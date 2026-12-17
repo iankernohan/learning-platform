@@ -30,7 +30,8 @@ internal static class RetrievalGenerationWorkflowSpec
             request.Connections is null ||
             request.Connections.Count > 200)
         {
-            throw new RetrievalItemGenerationValidationException();
+            throw new RetrievalItemGenerationValidationException(
+                RetrievalItemGenerationValidationReason.InvalidKnowledgeInput);
         }
 
         var conceptAliases = new Dictionary<Guid, string>();
@@ -45,7 +46,8 @@ internal static class RetrievalGenerationWorkflowSpec
                 !IsText(concept.Evidence, 1_000) ||
                 (concept.ApplicationEvidence is not null && !IsText(concept.ApplicationEvidence, 1_000)))
             {
-                throw new RetrievalItemGenerationValidationException();
+                throw new RetrievalItemGenerationValidationException(
+                    RetrievalItemGenerationValidationReason.InvalidKnowledgeInput);
             }
         }
 
@@ -61,7 +63,8 @@ internal static class RetrievalGenerationWorkflowSpec
                 !Enum.IsDefined(connection.Type) ||
                 !IsText(connection.Evidence, 1_000))
             {
-                throw new RetrievalItemGenerationValidationException();
+                throw new RetrievalItemGenerationValidationException(
+                    RetrievalItemGenerationValidationReason.InvalidKnowledgeInput);
             }
         }
 

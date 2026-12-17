@@ -915,7 +915,7 @@ public sealed class BenchmarkComparisonAndTelemetryTests
         Assert.Equal("1", v1Manifest.ManifestVersion);
         Assert.Equal("c9636611a38fae050ba73bf19cb4f9e9d77c9bcc308e7f86e4600487c69afdff", v1Manifest.DatasetHash);
         Assert.Equal("ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af", v1Manifest.RubricHash);
-        Assert.Equal("55dbbaf2379b0003b8bdb02a7fc87324a3d2cb6b541ff92ffa32aa7a8bf8b47e", v1Manifest.ScorerHash);
+        Assert.Equal("9bbb4892a67835fcd7582ec572741fa1d28d89ac2688d5a607706880ae610de2", v1Manifest.ScorerHash);
 
         // V2 pinned dataset, rubric, and LF scorer hashes across all 3 workflows.
         var v2Outcomes = SyntheticExtractionBenchmarkV2.Cases
@@ -932,7 +932,7 @@ public sealed class BenchmarkComparisonAndTelemetryTests
 
         Assert.Equal("45437ff4e6abe027c51e9a035e429664846d7164925951879220bac9549e2d6c", v2Manifest.Workflows[1].DatasetHash);
         Assert.Equal("a7f1e28c0506cf4ed2e78a403a12d1b4f1f3a5cee6b35d3f40edfe39b644d21c", v2Manifest.Workflows[1].RubricHash);
-        Assert.Equal("d6b81faf7fed2ed86fcd1244e08c7397a454a45bd42bbc9c92e70ad564d6bd5f", v2Manifest.Workflows[1].ScorerHash);
+        Assert.Equal("d659821a975502042c3ecb745e0ea575a90431dda281c33046f3db931788eb61", v2Manifest.Workflows[1].ScorerHash);
 
         Assert.Equal("2e9f1a03936f9fe3ec40eb7897790354f9e585f6dd94a63356461cc8c9b3809a", v2Manifest.Workflows[2].DatasetHash);
         Assert.Equal("7ce8b0ee41ac7e4e5681eff09a8b30263790390496d9ecb547fc0da7fd306fc3", v2Manifest.Workflows[2].RubricHash);

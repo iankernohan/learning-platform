@@ -121,9 +121,10 @@ public sealed class OpenAiRetrievalItemGeneratorTests
             ApiKey,
             Options() with { MaxInputBytes = 10 });
 
-        await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
+        var exception = await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
             generator.GenerateAsync(CreateRequest(), CancellationToken.None));
 
+        Assert.Equal(RetrievalItemGenerationValidationReason.InputSizeLimitExceeded, exception.Reason);
         Assert.Equal(0, handler.CallCount);
     }
 
@@ -138,9 +139,10 @@ public sealed class OpenAiRetrievalItemGeneratorTests
             ApiKey,
             Options() with { MaxRequestBytes = 100 });
 
-        await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
+        var requestException = await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
             requestLimited.GenerateAsync(CreateRequest(), CancellationToken.None));
 
+        Assert.Equal(RetrievalItemGenerationValidationReason.RequestSizeLimitExceeded, requestException.Reason);
         Assert.Equal(0, noCallHandler.CallCount);
 
         var oversizedHandler = new FakeHandler((_, _) =>
@@ -542,11 +544,12 @@ public sealed class OpenAiRetrievalItemGeneratorTests
             conceptIds,
             connectionIds);
 
-        Assert.Throws<RetrievalItemGenerationValidationException>(() => validator.Validate(
+        var validationException = Assert.Throws<RetrievalItemGenerationValidationException>(() => validator.Validate(
             ungroundedContract,
             "Neural networks learn patterns. Backpropagation adjusts weights.",
             Concepts,
             Connections));
+        Assert.Equal(RetrievalItemGenerationValidationReason.ItemEvidenceNotFound, validationException.Reason);
     }
 
     private static void AssertOpenAiStrictSchemaCompliant(JsonElement node, string path)

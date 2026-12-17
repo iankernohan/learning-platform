@@ -45,8 +45,9 @@ public sealed class RetrievalItemGenerationValidatorTests
         };
         var contract = Contract(new GeneratedRetrievalItem("Application", [concept.Id]));
 
-        Assert.Throws<RetrievalItemGenerationValidationException>(
+        var applicationException = Assert.Throws<RetrievalItemGenerationValidationException>(
             () => new RetrievalItemGenerationValidator().Validate(contract, SourceText, [concept]));
+        Assert.Equal(RetrievalItemGenerationValidationReason.MissingApplicationEvidence, applicationException.Reason);
 
         Assert.Throws<ArgumentException>(() =>
             RetrievalItemGenerationValidator.CreatePrompt(RetrievalExerciseType.Application, [concept]));
@@ -111,12 +112,21 @@ public sealed class RetrievalItemGenerationValidatorTests
             [Concepts[0].Id, Concepts[1].Id],
             Connections[0].Id));
 
-        Assert.Throws<RetrievalItemGenerationValidationException>(
+        var connectionException = Assert.Throws<RetrievalItemGenerationValidationException>(
             () => new RetrievalItemGenerationValidator().Validate(
                 contract,
                 SourceText,
                 Concepts,
                 [unrelatedConnection]));
+        Assert.Equal(RetrievalItemGenerationValidationReason.InvalidKnowledgeInput, connectionException.Reason);
+
+        var missingRelationshipException = Assert.Throws<RetrievalItemGenerationValidationException>(
+            () => new RetrievalItemGenerationValidator().Validate(
+                Contract(new GeneratedRetrievalItem("Connection", [Concepts[0].Id, Concepts[1].Id], Guid.NewGuid())),
+                SourceText,
+                Concepts,
+                Connections));
+        Assert.Equal(RetrievalItemGenerationValidationReason.InvalidConnectionSelection, missingRelationshipException.Reason);
     }
 
     [Theory]

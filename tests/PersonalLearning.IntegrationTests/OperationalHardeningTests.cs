@@ -758,6 +758,117 @@ public sealed class OperationalHardeningTests
             jwt);
     }
 
+    [Fact]
+    public async Task RetrievalGenerationValidationFailureLogsStructuredReasonWithoutUserContent()
+    {
+        const string sentinelNote = "private-retrieval-validation-note-201";
+        const string sentinelConceptName = "private-retrieval-validation-concept-201";
+        const string sentinelDefinition = "private-retrieval-validation-definition-201";
+        const string sentinelPrompt = "private-model-prompt-201";
+        const string sentinelAnswer = "private-model-answer-201";
+        const string sentinelEvidence = "fabricated-retrieval-evidence-201";
+        var loggerProvider = new InMemoryLoggerProvider();
+        var source = new LearningSource("retrieval-val-user", sentinelNote);
+        var acceptedConcept = new KnowledgeConcept(
+            "retrieval-val-user",
+            source.Id,
+            sentinelConceptName,
+            sentinelDefinition,
+            null,
+            sentinelNote,
+            0.95,
+            [],
+            DateTimeOffset.UtcNow);
+        acceptedConcept.SetReviewStatus(KnowledgeReviewStatus.Accepted, DateTimeOffset.UtcNow);
+
+        using var factory = new OperationalApiFactory(
+            environmentName: Environments.Production,
+            settings: new Dictionary<string, string?>(),
+            loggerProvider: loggerProvider,
+            configureTestServices: services =>
+            {
+                services.RemoveAll<IProviderConsentGate>();
+                services.AddScoped<IProviderConsentGate, PermissiveProviderConsentGate>();
+                services.RemoveAll<ILearningSourceRepository>();
+                services.AddSingleton<ILearningSourceRepository>(new StatefulStubLearningSourceRepository(source));
+                services.RemoveAll<IKnowledgeRepository>();
+                services.AddSingleton<IKnowledgeRepository>(new StatefulStubKnowledgeRepository(
+                    source.Id,
+                    new KnowledgeGraph([acceptedConcept], [], [])));
+                services.RemoveAll<IRetrievalItemRepository>();
+                services.AddScoped<IRetrievalItemRepository>(_ => new StubRetrievalItemRepository());
+                services.RemoveAll<IKnowledgeProcessor>();
+                services.AddSingleton<IKnowledgeProcessor>(new ValidExtractionStubProcessor(
+                    sentinelConceptName,
+                    sentinelDefinition,
+                    sentinelNote));
+                services.RemoveAll<IRetrievalItemGenerator>();
+                services.AddSingleton<IRetrievalItemGenerator>(new InvalidRetrievalContractStub(
+                    sentinelPrompt,
+                    sentinelAnswer,
+                    sentinelEvidence));
+            });
+
+        using var client = factory.CreateClient();
+        var jwt = factory.CreateAsymmetricToken("retrieval-val-user");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+
+        using var generateResponse = await client.PostAsync(
+            $"/api/v1/sources/{source.Id}/retrieval-items",
+            content: null);
+        var generateBody = await generateResponse.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, generateResponse.StatusCode);
+        Assert.DoesNotContain(sentinelNote, generateBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(sentinelPrompt, generateBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(sentinelEvidence, generateBody, StringComparison.Ordinal);
+
+        using var capturePayload = new StringContent(
+            JsonSerializer.Serialize(new { originalText = sentinelNote }),
+            Encoding.UTF8,
+            "application/json");
+        using var captureResponse = await client.PostAsync("/api/v1/sources/capture-and-process", capturePayload);
+        var captureBody = await captureResponse.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, captureResponse.StatusCode);
+        using (var captureDoc = JsonDocument.Parse(captureBody))
+        {
+            Assert.True(captureDoc.RootElement.GetProperty("saved").GetBoolean());
+            Assert.True(captureDoc.RootElement.GetProperty("extracted").GetBoolean());
+            Assert.Equal(0, captureDoc.RootElement.GetProperty("itemsGenerated").GetInt32());
+        }
+
+        Assert.Contains(
+            loggerProvider.Entries,
+            entry => entry.Category == OperationalCategory &&
+                entry.LogLevel == LogLevel.Warning &&
+                entry.EventId.Id == 1008 &&
+                entry.Message.Contains("Workflow=RetrievalItemGeneration", StringComparison.Ordinal) &&
+                entry.Message.Contains("ErrorCode=ValidationFailed", StringComparison.Ordinal) &&
+                entry.Message.Contains("Reason=ItemEvidenceNotFound", StringComparison.Ordinal) &&
+                entry.Message.Contains("StatusCode=422", StringComparison.Ordinal));
+
+        Assert.Contains(
+            loggerProvider.Entries,
+            entry => entry.Category == OperationalCategory &&
+                entry.LogLevel == LogLevel.Warning &&
+                entry.EventId.Id == 1008 &&
+                entry.Message.Contains("Workflow=RetrievalItemGeneration", StringComparison.Ordinal) &&
+                entry.Message.Contains("ErrorCode=ValidationFailed", StringComparison.Ordinal) &&
+                entry.Message.Contains("Reason=ItemEvidenceNotFound", StringComparison.Ordinal) &&
+                entry.Message.Contains("StatusCode=200", StringComparison.Ordinal));
+
+        AssertNoSensitiveValuesInLogs(
+            loggerProvider.Entries,
+            sentinelNote,
+            sentinelConceptName,
+            sentinelDefinition,
+            sentinelPrompt,
+            sentinelAnswer,
+            sentinelEvidence,
+            jwt);
+    }
+
     private static HttpRequestMessage CreateForwardedRequest(string remoteIp)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, "/health");
@@ -1174,6 +1285,28 @@ public sealed class OperationalHardeningTests
             RetrievalItemGenerationRequest request,
             CancellationToken cancellationToken) =>
             throw exception;
+    }
+
+    private sealed class InvalidRetrievalContractStub(
+        string prompt,
+        string referenceAnswer,
+        string fabricatedEvidence) : IRetrievalItemGenerator
+    {
+        public Task<RetrievalItemGenerationContract> GenerateAsync(
+            RetrievalItemGenerationRequest request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new RetrievalItemGenerationContract(
+                RetrievalItemGenerationVersions.Current,
+                [
+                    new GeneratedRetrievalItem(
+                        "Recall",
+                        [request.Concepts[0].Id],
+                        null,
+                        prompt,
+                        referenceAnswer,
+                        "Award credit for accurate recall.",
+                        [fabricatedEvidence])
+                ]));
     }
 
     private sealed class StatefulStubKnowledgeRepository : IKnowledgeRepository
