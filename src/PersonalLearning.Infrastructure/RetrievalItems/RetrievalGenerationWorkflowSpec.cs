@@ -107,6 +107,7 @@ internal static class RetrievalGenerationWorkflowSpec
             if (item is null ||
                 string.IsNullOrWhiteSpace(item.ExerciseType) ||
                 item.ConceptAliases is null ||
+                item.ConceptAliases.Count is < 1 or > 5 ||
                 item.ConceptAliases.Any(alias => alias is null || !conceptIds.ContainsKey(alias)) ||
                 (item.RelationshipAlias is not null && !connectionIds.ContainsKey(item.RelationshipAlias)))
             {
@@ -156,8 +157,6 @@ internal static class RetrievalGenerationWorkflowSpec
                 items = new
                 {
                     type = "array",
-                    minItems = 1,
-                    maxItems = 50,
                     items = new
                     {
                         type = "object",
@@ -168,20 +167,16 @@ internal static class RetrievalGenerationWorkflowSpec
                             conceptAliases = new
                             {
                                 type = "array",
-                                minItems = 1,
-                                maxItems = 5,
-                                items = new { type = "string", maxLength = 36 }
+                                items = new { type = "string" }
                             },
-                            relationshipAlias = new { type = new[] { "string", "null" }, maxLength = 34 },
-                            prompt = new { type = "string", minLength = 1, maxLength = PersonalLearning.Domain.RetrievalItems.RetrievalItem.MaximumPromptLength },
-                            referenceAnswer = new { type = "string", minLength = 1, maxLength = PersonalLearning.Domain.RetrievalItems.RetrievalItem.MaximumReferenceAnswerLength },
-                            evaluationRubric = new { type = "string", minLength = 1, maxLength = PersonalLearning.Domain.RetrievalItems.RetrievalItem.MaximumEvaluationRubricLength },
+                            relationshipAlias = new { type = new[] { "string", "null" } },
+                            prompt = new { type = "string" },
+                            referenceAnswer = new { type = "string" },
+                            evaluationRubric = new { type = "string" },
                             evidence = new
                             {
                                 type = "array",
-                                minItems = 1,
-                                maxItems = 5,
-                                items = new { type = "string", minLength = 1, maxLength = 1_000 }
+                                items = new { type = "string" }
                             }
                         },
                         required = new[] { "exerciseType", "conceptAliases", "relationshipAlias", "prompt", "referenceAnswer", "evaluationRubric", "evidence" }

@@ -112,9 +112,16 @@ public sealed class BenchmarkComparisonAndTelemetryTests
                 Assert.Equal(lWf.CanonicalSchemaHash, hWf.CanonicalSchemaHash);
                 Assert.Equal(lWf.AggregateContextHash, hWf.AggregateContextHash);
 
-                // OpenAI uses canonical schema; Anthropic uses Option A adapted schema with stripped bounds.
+                // OpenAI uses canonical schema; Anthropic strips any remaining bound keywords.
                 Assert.Equal(lWf.CanonicalSchemaHash, lWf.ProviderSchemaHash);
-                Assert.NotEqual(hWf.CanonicalSchemaHash, hWf.ProviderSchemaHash);
+                if (hWf.Workflow == "retrieval")
+                {
+                    Assert.Equal(hWf.CanonicalSchemaHash, hWf.ProviderSchemaHash);
+                }
+                else
+                {
+                    Assert.NotEqual(hWf.CanonicalSchemaHash, hWf.ProviderSchemaHash);
+                }
             }
         }
 
@@ -144,7 +151,7 @@ public sealed class BenchmarkComparisonAndTelemetryTests
             "provider_plus_envelope_workflow_comparison",
             comparison.EnvelopeAndParity.ComparisonClassification);
 
-        // Option A stripped constraints explicitly recorded per workflow (18, 13, 16).
+        // Option A stripped constraints explicitly recorded per workflow (18, 0, 2).
         Assert.Collection(
             comparison.EnvelopeAndParity.WorkflowSchemaDifferences,
             ext =>
@@ -157,16 +164,16 @@ public sealed class BenchmarkComparisonAndTelemetryTests
             ret =>
             {
                 Assert.Equal("retrieval", ret.Workflow);
-                Assert.False(ret.ProviderSchemasIdentical);
+                Assert.True(ret.ProviderSchemasIdentical);
                 Assert.Equal(0, ret.LeftStrippedConstraintCount);
-                Assert.Equal(13, ret.RightStrippedConstraintCount);
+                Assert.Equal(0, ret.RightStrippedConstraintCount);
             },
             eval =>
             {
                 Assert.Equal("evaluation", eval.Workflow);
                 Assert.False(eval.ProviderSchemasIdentical);
                 Assert.Equal(0, eval.LeftStrippedConstraintCount);
-                Assert.Equal(16, eval.RightStrippedConstraintCount);
+                Assert.Equal(2, eval.RightStrippedConstraintCount);
             });
 
         Assert.Contains(
@@ -1841,7 +1848,14 @@ public sealed class BenchmarkComparisonAndTelemetryTests
                 Assert.True(doc.RootElement.GetProperty("envelopeAndParity").GetProperty("settingDifferences").GetArrayLength() > 0);
                 foreach (var wfDiff in doc.RootElement.GetProperty("envelopeAndParity").GetProperty("workflowSchemaDifferences").EnumerateArray())
                 {
-                    Assert.False(wfDiff.GetProperty("providerSchemasIdentical").GetBoolean());
+                    if (wfDiff.GetProperty("workflow").GetString() == "retrieval")
+                    {
+                        Assert.True(wfDiff.GetProperty("providerSchemasIdentical").GetBoolean());
+                    }
+                    else
+                    {
+                        Assert.False(wfDiff.GetProperty("providerSchemasIdentical").GetBoolean());
+                    }
                 }
             }
 

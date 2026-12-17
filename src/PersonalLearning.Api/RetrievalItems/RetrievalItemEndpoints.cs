@@ -194,12 +194,17 @@ public static class RetrievalItemEndpoints
                 "Approved concepts changed during generation; retry the request.",
                 statusCode: StatusCodes.Status409Conflict);
         }
-        catch (RetrievalItemProviderException)
+        catch (RetrievalItemProviderException ex)
         {
-            OperationalLogging.LogWorkflowError(
+            OperationalLogging.LogWorkflowProviderError(
                 logger,
                 "RetrievalItemGeneration",
                 "ProviderFailed",
+                ex.Code,
+                ex.ProviderStatusCode,
+                ex.ProviderErrorType,
+                ex.ProviderErrorCode,
+                ex.ProviderErrorParam,
                 StatusCodes.Status502BadGateway,
                 httpContext.TraceIdentifier);
             return TypedResults.Problem(

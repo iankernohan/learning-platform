@@ -166,7 +166,13 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
 
                     if (!response.IsSuccessStatusCode)
                     {
-                        throw new RetrievalItemProviderException("provider_request_failed");
+                        var errorMetadata = await OpenAiErrorMetadataReader.ReadAsync(response, deadline.Token);
+                        throw new RetrievalItemProviderException(
+                            "provider_request_failed",
+                            providerStatusCode: (int)response.StatusCode,
+                            providerErrorType: errorMetadata.Type,
+                            providerErrorCode: errorMetadata.Code,
+                            providerErrorParam: errorMetadata.Param);
                     }
 
                     var responseBytes = await ReadLimitedResponseAsync(
@@ -174,7 +180,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
                         _options.MaxResponseBytes,
                         deadline.Token);
                     (LastModelSnapshot, LastUsage) = OpenAiResponseMetadataReader.Read(responseBytes, ConfiguredModel);
-                    return ParseOutput(responseBytes, projection.ConceptIds, projection.ConnectionIds);
+                    return ParseOutput(responseBytes, (int)response.StatusCode, projection.ConceptIds, projection.ConnectionIds);
                 }
             }
         }
@@ -229,6 +235,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
 
     private static RetrievalItemGenerationContract ParseOutput(
         byte[] responseBytes,
+        int providerStatusCode,
         IReadOnlyDictionary<string, Guid> conceptIds,
         IReadOnlyDictionary<string, Guid> connectionIds)
     {
@@ -242,7 +249,13 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
                 !root.TryGetProperty("output", out var output) ||
                 output.ValueKind != JsonValueKind.Array)
             {
-                throw new RetrievalItemProviderException("provider_incomplete");
+                var incompleteMetadata = OpenAiErrorMetadataReader.ReadIncompleteMetadata(root);
+                throw new RetrievalItemProviderException(
+                    "provider_incomplete",
+                    providerStatusCode: providerStatusCode,
+                    providerErrorType: incompleteMetadata.Type,
+                    providerErrorCode: incompleteMetadata.Code,
+                    providerErrorParam: incompleteMetadata.Param);
             }
 
             string? contractJson = null;
@@ -264,7 +277,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
 
                     if (type.GetString() == "refusal")
                     {
-                        throw new RetrievalItemProviderException("provider_refusal");
+                        throw new RetrievalItemProviderException("provider_refusal", providerStatusCode);
                     }
 
                     if (type.GetString() == "output_text" &&
@@ -273,7 +286,7 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
                     {
                         if (contractJson is not null)
                         {
-                            throw new RetrievalItemProviderException("response_schema_invalid");
+                            throw new RetrievalItemProviderException("response_schema_invalid", providerStatusCode);
                         }
 
                         contractJson = text.GetString();
@@ -283,18 +296,18 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
 
             if (string.IsNullOrWhiteSpace(contractJson))
             {
-                throw new RetrievalItemProviderException("response_schema_invalid");
+                throw new RetrievalItemProviderException("response_schema_invalid", providerStatusCode);
             }
 
             return RetrievalGenerationWorkflowSpec.ParseContract(contractJson, conceptIds, connectionIds);
         }
         catch (JsonException)
         {
-            throw new RetrievalItemProviderException("response_schema_invalid");
+            throw new RetrievalItemProviderException("response_schema_invalid", providerStatusCode);
         }
         catch (InvalidOperationException)
         {
-            throw new RetrievalItemProviderException("response_schema_invalid");
+            throw new RetrievalItemProviderException("response_schema_invalid", providerStatusCode);
         }
     }
 }

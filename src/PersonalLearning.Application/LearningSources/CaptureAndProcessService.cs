@@ -7,6 +7,13 @@ using PersonalLearning.Domain.LearningSources;
 
 namespace PersonalLearning.Application.LearningSources;
 
+public sealed record RetrievalProviderFailureDiagnostics(
+    string ProviderCode,
+    int? ProviderStatusCode = null,
+    string? ProviderErrorType = null,
+    string? ProviderErrorCode = null,
+    string? ProviderErrorParam = null);
+
 public sealed record CaptureAndProcessResult(
     LearningSource Source,
     bool Saved,
@@ -16,7 +23,9 @@ public sealed record CaptureAndProcessResult(
     bool AiUnavailable,
     bool ConsentRequired,
     string? ProcessingError,
-    KnowledgeExtractionValidationReason? ValidationReason = null);
+    KnowledgeExtractionValidationReason? ValidationReason = null,
+    string? RetrievalFailureCode = null,
+    RetrievalProviderFailureDiagnostics? RetrievalProviderDiagnostics = null);
 
 public sealed class CaptureAndProcessService(
     ICurrentUser currentUser,
@@ -125,6 +134,8 @@ public sealed class CaptureAndProcessService(
         var aiUnavailable = false;
         var consentRequired = false;
         string? processingError = null;
+        string? retrievalFailureCode = null;
+        RetrievalProviderFailureDiagnostics? retrievalProviderDiagnostics = null;
         if (hasAcceptedConcepts)
         {
             try
@@ -142,12 +153,31 @@ public sealed class CaptureAndProcessService(
             {
                 aiUnavailable = true;
             }
-            catch (Exception ex) when (ex is RetrievalItemGenerationValidationException
-                or RetrievalItemProviderException
-                or RetrievalItemKnowledgeChangedException
-                or NoApprovedRetrievalConceptsException)
+            catch (RetrievalItemProviderException ex)
             {
                 processingError = ex.Message;
+                retrievalFailureCode = "ProviderFailed";
+                retrievalProviderDiagnostics = new RetrievalProviderFailureDiagnostics(
+                    ex.Code,
+                    ex.ProviderStatusCode,
+                    ex.ProviderErrorType,
+                    ex.ProviderErrorCode,
+                    ex.ProviderErrorParam);
+            }
+            catch (RetrievalItemGenerationValidationException ex)
+            {
+                processingError = ex.Message;
+                retrievalFailureCode = "ValidationFailed";
+            }
+            catch (RetrievalItemKnowledgeChangedException ex)
+            {
+                processingError = ex.Message;
+                retrievalFailureCode = "KnowledgeChanged";
+            }
+            catch (NoApprovedRetrievalConceptsException ex)
+            {
+                processingError = ex.Message;
+                retrievalFailureCode = "NoApprovedConcepts";
             }
         }
 
@@ -159,6 +189,8 @@ public sealed class CaptureAndProcessService(
             NeedsReviewCount: needsReviewCount,
             AiUnavailable: aiUnavailable,
             ConsentRequired: consentRequired,
-            ProcessingError: processingError);
+            ProcessingError: processingError,
+            RetrievalFailureCode: retrievalFailureCode,
+            RetrievalProviderDiagnostics: retrievalProviderDiagnostics);
     }
 }

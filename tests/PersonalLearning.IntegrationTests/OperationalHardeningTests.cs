@@ -631,6 +631,133 @@ public sealed class OperationalHardeningTests
             jwt);
     }
 
+    [Fact]
+    public async Task RetrievalGenerationProviderFailureLogsSafeDiagnosticsForGenerateAndCaptureAndProcess()
+    {
+        const string sentinelNote = "private-retrieval-note-content-196";
+        const string sentinelConceptName = "private-retrieval-concept-196";
+        const string sentinelDefinition = "private-retrieval-definition-196";
+        var loggerProvider = new InMemoryLoggerProvider();
+        var source = new LearningSource("retrieval-diag-user", sentinelNote);
+        var acceptedConcept = new KnowledgeConcept(
+            "retrieval-diag-user",
+            source.Id,
+            sentinelConceptName,
+            sentinelDefinition,
+            null,
+            sentinelNote,
+            0.95,
+            [],
+            DateTimeOffset.UtcNow);
+        acceptedConcept.SetReviewStatus(KnowledgeReviewStatus.Accepted, DateTimeOffset.UtcNow);
+
+        using var factory = new OperationalApiFactory(
+            environmentName: Environments.Production,
+            settings: new Dictionary<string, string?>(),
+            loggerProvider: loggerProvider,
+            configureTestServices: services =>
+            {
+                services.RemoveAll<IProviderConsentGate>();
+                services.AddScoped<IProviderConsentGate, PermissiveProviderConsentGate>();
+                services.RemoveAll<ILearningSourceRepository>();
+                services.AddSingleton<ILearningSourceRepository>(new StatefulStubLearningSourceRepository(source));
+                services.RemoveAll<IKnowledgeRepository>();
+                services.AddSingleton<IKnowledgeRepository>(new StatefulStubKnowledgeRepository(
+                    source.Id,
+                    new KnowledgeGraph([acceptedConcept], [], [])));
+                services.RemoveAll<IRetrievalItemRepository>();
+                services.AddScoped<IRetrievalItemRepository>(_ => new StubRetrievalItemRepository());
+                services.RemoveAll<IKnowledgeProcessor>();
+                services.AddSingleton<IKnowledgeProcessor>(new ValidExtractionStubProcessor(
+                    sentinelConceptName,
+                    sentinelDefinition,
+                    sentinelNote));
+                services.RemoveAll<IRetrievalItemGenerator>();
+                services.AddSingleton<IRetrievalItemGenerator>(new FailingRetrievalGeneratorStub(
+                    new RetrievalItemProviderException(
+                        "provider_request_failed",
+                        providerStatusCode: 400,
+                        providerErrorType: "invalid_request_error",
+                        providerErrorCode: "invalid_json_schema",
+                        providerErrorParam: "text.format.schema")));
+            });
+
+        using var client = factory.CreateClient();
+        var jwt = factory.CreateAsymmetricToken("retrieval-diag-user");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+
+        using var generateResponse = await client.PostAsync(
+            $"/api/v1/sources/{source.Id}/retrieval-items",
+            content: null);
+        var generateBody = await generateResponse.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.BadGateway, generateResponse.StatusCode);
+        Assert.Equal("application/problem+json", generateResponse.Content.Headers.ContentType?.MediaType);
+        using (var problem = JsonDocument.Parse(generateBody))
+        {
+            Assert.Equal(502, problem.RootElement.GetProperty("status").GetInt32());
+            Assert.Equal(
+                "Retrieval generation could not be completed. Please try again.",
+                problem.RootElement.GetProperty("detail").GetString());
+        }
+
+        Assert.DoesNotContain("invalid_json_schema", generateBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("text.format.schema", generateBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(sentinelNote, generateBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(sentinelConceptName, generateBody, StringComparison.Ordinal);
+
+        using var capturePayload = new StringContent(
+            JsonSerializer.Serialize(new { originalText = sentinelNote }),
+            Encoding.UTF8,
+            "application/json");
+        using var captureResponse = await client.PostAsync("/api/v1/sources/capture-and-process", capturePayload);
+        var captureBody = await captureResponse.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, captureResponse.StatusCode);
+        using (var captureDoc = JsonDocument.Parse(captureBody))
+        {
+            Assert.True(captureDoc.RootElement.GetProperty("saved").GetBoolean());
+            Assert.True(captureDoc.RootElement.GetProperty("extracted").GetBoolean());
+            Assert.Equal(0, captureDoc.RootElement.GetProperty("itemsGenerated").GetInt32());
+        }
+
+        Assert.DoesNotContain("invalid_json_schema", captureBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("text.format.schema", captureBody, StringComparison.Ordinal);
+
+        Assert.Contains(
+            loggerProvider.Entries,
+            entry => entry.Category == OperationalCategory &&
+                entry.LogLevel == LogLevel.Error &&
+                entry.Message.Contains("Workflow=RetrievalItemGeneration", StringComparison.Ordinal) &&
+                entry.Message.Contains("ErrorCode=ProviderFailed", StringComparison.Ordinal) &&
+                entry.Message.Contains("ProviderCode=provider_request_failed", StringComparison.Ordinal) &&
+                entry.Message.Contains("ProviderStatusCode=400", StringComparison.Ordinal) &&
+                entry.Message.Contains("ProviderErrorType=invalid_request_error", StringComparison.Ordinal) &&
+                entry.Message.Contains("ProviderErrorCode=invalid_json_schema", StringComparison.Ordinal) &&
+                entry.Message.Contains("ProviderErrorParam=text.format.schema", StringComparison.Ordinal) &&
+                entry.Message.Contains("StatusCode=502", StringComparison.Ordinal));
+
+        Assert.Contains(
+            loggerProvider.Entries,
+            entry => entry.Category == OperationalCategory &&
+                entry.LogLevel == LogLevel.Warning &&
+                entry.Message.Contains("Workflow=RetrievalItemGeneration", StringComparison.Ordinal) &&
+                entry.Message.Contains("ErrorCode=ProviderFailed", StringComparison.Ordinal) &&
+                entry.Message.Contains("ProviderCode=provider_request_failed", StringComparison.Ordinal) &&
+                entry.Message.Contains("ProviderStatusCode=400", StringComparison.Ordinal) &&
+                entry.Message.Contains("ProviderErrorType=invalid_request_error", StringComparison.Ordinal) &&
+                entry.Message.Contains("ProviderErrorCode=invalid_json_schema", StringComparison.Ordinal) &&
+                entry.Message.Contains("ProviderErrorParam=text.format.schema", StringComparison.Ordinal) &&
+                entry.Message.Contains("StatusCode=200", StringComparison.Ordinal));
+
+        AssertNoSensitiveValuesInLogs(
+            loggerProvider.Entries,
+            sentinelNote,
+            sentinelConceptName,
+            sentinelDefinition,
+            jwt);
+    }
+
     private static HttpRequestMessage CreateForwardedRequest(string remoteIp)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, "/health");
@@ -1015,5 +1142,114 @@ public sealed class OperationalHardeningTests
                         [])
                 ],
                 []));
+    }
+
+    private sealed class ValidExtractionStubProcessor(
+        string conceptName,
+        string conceptDefinition,
+        string validEvidence) : IKnowledgeProcessor
+    {
+        public Task<KnowledgeExtractionContract> ExtractAsync(
+            KnowledgeExtractionRequest request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new KnowledgeExtractionContract(
+                KnowledgeExtractionVersions.Current,
+                [
+                    new ExtractedConcept(
+                        "c1",
+                        conceptName,
+                        conceptDefinition,
+                        null,
+                        validEvidence,
+                        0.95,
+                        [])
+                ],
+                []));
+    }
+
+    private sealed class FailingRetrievalGeneratorStub(
+        RetrievalItemProviderException exception) : IRetrievalItemGenerator
+    {
+        public Task<RetrievalItemGenerationContract> GenerateAsync(
+            RetrievalItemGenerationRequest request,
+            CancellationToken cancellationToken) =>
+            throw exception;
+    }
+
+    private sealed class StatefulStubKnowledgeRepository : IKnowledgeRepository
+    {
+        private readonly ConcurrentDictionary<Guid, KnowledgeGraph> _graphs = new();
+
+        public StatefulStubKnowledgeRepository(Guid initialSourceId, KnowledgeGraph initialGraph)
+        {
+            _graphs[initialSourceId] = initialGraph;
+        }
+
+        public Task<KnowledgeGraph> GetBySourceAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult(_graphs.TryGetValue(sourceId, out var graph)
+                ? graph
+                : new KnowledgeGraph([], [], []));
+
+        public Task<KnowledgeConcept?> FindConceptByIdAndUserAsync(Guid conceptId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult<KnowledgeConcept?>(null);
+
+        public Task<KnowledgeRelationship?> FindRelationshipByIdAndUserAsync(Guid relationshipId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult<KnowledgeRelationship?>(null);
+
+        public Task SaveExtractionAsync(
+            Guid sourceId,
+            string userId,
+            Guid attemptId,
+            IReadOnlyList<KnowledgeConcept> concepts,
+            IReadOnlyList<KnowledgeRelationship> relationships,
+            IReadOnlyList<KnowledgeReviewEvent> reviewHistory,
+            string? subject,
+            string? topic,
+            string[]? tags,
+            CancellationToken cancellationToken)
+        {
+            _graphs[sourceId] = new KnowledgeGraph(concepts, relationships, reviewHistory);
+            return Task.CompletedTask;
+        }
+
+        public Task SaveConceptReviewAsync(KnowledgeConcept concept, KnowledgeReviewEvent reviewEvent, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task SaveRelationshipReviewAsync(KnowledgeRelationship relationship, KnowledgeReviewEvent reviewEvent, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class StatefulStubLearningSourceRepository : ILearningSourceRepository
+    {
+        private readonly ConcurrentDictionary<Guid, LearningSource> _sources = new();
+
+        public StatefulStubLearningSourceRepository(LearningSource initialSource)
+        {
+            _sources[initialSource.Id] = initialSource;
+        }
+
+        public Task AddAsync(LearningSource learningSource, CancellationToken cancellationToken)
+        {
+            _sources[learningSource.Id] = learningSource;
+            return Task.CompletedTask;
+        }
+
+        public Task<LearningSource?> FindByIdAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult(_sources.TryGetValue(sourceId, out var found) && found.UserId == userId ? found : null);
+
+        public Task<LearningSource?> TryStartProcessingAsync(Guid sourceId, string userId, Guid attemptId, DateTimeOffset now, TimeSpan leaseDuration, CancellationToken cancellationToken) =>
+            FindByIdAndUserAsync(sourceId, userId, cancellationToken);
+
+        public Task FailProcessingAsync(Guid sourceId, string userId, Guid attemptId, string errorCode, DateTimeOffset now, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task<LearningSourcePage> ListByUserAsync(string userId, int offset, int limit, CancellationToken cancellationToken)
+        {
+            var items = _sources.Values.Where(s => s.UserId == userId).ToArray();
+            return Task.FromResult(new LearningSourcePage(items, offset, limit, items.Length));
+        }
+
+        public Task<bool> DeleteByIdAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken) =>
+            Task.FromResult(_sources.TryRemove(sourceId, out _));
     }
 }

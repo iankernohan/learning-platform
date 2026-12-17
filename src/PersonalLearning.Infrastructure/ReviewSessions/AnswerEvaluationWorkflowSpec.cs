@@ -79,9 +79,9 @@ internal static class AnswerEvaluationWorkflowSpec
             additionalProperties = false,
             properties = new
             {
-                description = new { type = "string", maxLength = 500 },
-                evidence = new { type = "string", maxLength = 1_000 },
-                learnerAnswerQuote = new { type = new[] { "string", "null" }, maxLength = 1_000 }
+                description = new { type = "string" },
+                evidence = new { type = "string" },
+                learnerAnswerQuote = new { type = new[] { "string", "null" } }
             },
             required = new[] { "description", "evidence", "learnerAnswerQuote" }
         };
@@ -91,9 +91,9 @@ internal static class AnswerEvaluationWorkflowSpec
             additionalProperties = false,
             properties = new
             {
-                description = new { type = "string", maxLength = 500 },
-                evidence = new { type = "string", maxLength = 1_000 },
-                learnerAnswerQuote = new { type = "string", minLength = 1, maxLength = 1_000 }
+                description = new { type = "string" },
+                evidence = new { type = "string" },
+                learnerAnswerQuote = new { type = "string" }
             },
             required = new[] { "description", "evidence", "learnerAnswerQuote" }
         };
@@ -111,28 +111,24 @@ internal static class AnswerEvaluationWorkflowSpec
                 omissions = new
                 {
                     type = "array",
-                    maxItems = AnswerEvaluationValidator.MaximumFindingsPerCategory,
                     items = omissionSchema
                 },
                 misconceptions = new
                 {
                     type = "array",
-                    maxItems = AnswerEvaluationValidator.MaximumFindingsPerCategory,
                     items = misconceptionSchema
                 },
                 evidenceUsed = new
                 {
                     type = "array",
-                    minItems = 1,
-                    maxItems = AnswerEvaluationValidator.MaximumFindingsPerCategory,
-                    items = new { type = "string", maxLength = 1_000 }
+                    items = new { type = "string" }
                 },
-                feedback = new { type = "string", maxLength = 1_000 },
+                feedback = new { type = "string" },
                 suggestedRating = new { type = "string", @enum = Enum.GetNames<SchedulingRating>() },
                 confidence = new { type = "number", minimum = 0, maximum = 1 },
-                followUpEvidence = new { type = new[] { "string", "null" }, maxLength = 400 },
+                followUpEvidence = new { type = new[] { "string", "null" } },
                 followUpPurposeful = new { type = "boolean" },
-                followUpQuestion = new { type = new[] { "string", "null" }, maxLength = PedagogicalAnswerEvaluationValidator.MaximumFollowUpQuestionLength }
+                followUpQuestion = new { type = new[] { "string", "null" } }
             },
             required = new[]
             {
