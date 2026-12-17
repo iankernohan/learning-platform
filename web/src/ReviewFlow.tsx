@@ -29,7 +29,9 @@ import type { ReviewHistoryItem, ReviewRating, ReviewSession } from './reviewSes
 import {
   formatConfirmedScheduleMessage,
   formatIntervalShort,
+  formatRelativeRecallTime,
   formatScheduleDate,
+  formatScheduleDateAutoYear,
 } from './fsrsScheduleFormat'
 import {
   deactivateRetrievalItem,
@@ -41,6 +43,35 @@ import type { RetrievalItem } from './retrievalItems'
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+}
+
+function getEmptyStateMessage(
+  activeRetrievalItems: number | null | undefined,
+  nextDueAt: string | null | undefined,
+): { lead: string; detail: string } {
+  if (nextDueAt) {
+    const dueMs = new Date(nextDueAt).getTime()
+    if (!Number.isNaN(dueMs) && dueMs > Date.now()) {
+      const relative = formatRelativeRecallTime(nextDueAt)
+      const dateLabel = formatScheduleDateAutoYear(nextDueAt)
+      return {
+        lead: 'No items are due for recall right now.',
+        detail: `All caught up · next recall ${relative} (${dateLabel}).`,
+      }
+    }
+  }
+
+  if (activeRetrievalItems === 0) {
+    return {
+      lead: 'No active retrieval items yet.',
+      detail: 'Capture learning notes or generate retrieval items from Sources → Review knowledge to start practicing.',
+    }
+  }
+
+  return {
+    lead: 'No items are due for recall right now.',
+    detail: 'All caught up. Check back when your next recall is scheduled, or capture new notes.',
+  }
 }
 
 interface RatingOption {
@@ -61,12 +92,16 @@ export function ReviewFlow({
   autoStart = false,
   conceptId = null,
   includeEarlyNew = false,
+  activeRetrievalItems = null,
+  nextDueAt = null,
   onSessionComplete,
 }: {
   token: string
   autoStart?: boolean
   conceptId?: string | null
   includeEarlyNew?: boolean
+  activeRetrievalItems?: number | null
+  nextDueAt?: string | null
   onSessionComplete?: () => void
 }) {
   const theme = useTheme()
@@ -81,6 +116,7 @@ export function ReviewFlow({
   const [history, setHistory] = useState<ReviewHistoryItem[]>([])
   const [historyLoaded, setHistoryLoaded] = useState(false)
   const [loading, setLoading] = useState(autoStart)
+  const [noDueItems, setNoDueItems] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [historyError, setHistoryError] = useState('')
@@ -128,13 +164,16 @@ export function ReviewFlow({
     setLoading(true)
     setError('')
     setLastConfirmedNotice('')
+    setNoDueItems(false)
     try {
       let next = await startOrResumeReview(token, conceptId, includeEarlyNew)
       if (!next && fallbackToAllDue && conceptId) {
         next = await startOrResumeReview(token, null, includeEarlyNew)
       }
+      setNoDueItems(next === null)
       applySession(next)
     } catch (reason) {
+      setNoDueItems(false)
       setError(message(reason))
     } finally {
       setLoading(false)
@@ -146,10 +185,14 @@ export function ReviewFlow({
     let active = true
     startOrResumeReview(initialToken, conceptId, includeEarlyNew)
       .then((next) => {
-        if (active) applySession(next)
+        if (!active) return
+        setNoDueItems(next === null)
+        applySession(next)
       })
       .catch((reason: unknown) => {
-        if (active) setError(message(reason))
+        if (!active) return
+        setNoDueItems(false)
+        setError(message(reason))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -374,23 +417,38 @@ export function ReviewFlow({
         </Alert>
       )}
 
-      {!session && (
-        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
-          <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
-            <Typography variant="body1">
-              Practice due concepts through active recall, grounded feedback, and spaced repetition.
-            </Typography>
-            <Button
-              variant="contained"
-              onClick={() => void loadSession()}
-              disabled={loading}
-              sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
-            >
-              {loading ? 'Loading review…' : 'Start or resume review'}
-            </Button>
-          </Stack>
-        </Paper>
-      )}
+      {!session && (() => {
+        const emptyState = noDueItems && !loading
+          ? getEmptyStateMessage(activeRetrievalItems, nextDueAt)
+          : null
+        return (
+          <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+            <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+              <Typography variant="body1">
+                Practice due concepts through active recall, grounded feedback, and spaced repetition.
+              </Typography>
+              {emptyState && (
+                <Alert severity="info" role="status" sx={{ width: '100%' }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                    {emptyState.lead}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                    {emptyState.detail}
+                  </Typography>
+                </Alert>
+              )}
+              <Button
+                variant={emptyState ? 'outlined' : 'contained'}
+                onClick={() => void loadSession()}
+                disabled={loading}
+                sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+              >
+                {loading ? 'Loading review…' : 'Start or resume review'}
+              </Button>
+            </Stack>
+          </Paper>
+        )
+      })()}
 
       {session && !current && (() => {
         const remainingDue = session.remainingDueCount ?? 0

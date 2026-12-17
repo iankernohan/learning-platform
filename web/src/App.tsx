@@ -719,6 +719,8 @@ function AppContent() {
                 autoStart={autoStartReview}
                 conceptId={selectedConceptId}
                 includeEarlyNew={includeEarlyNew}
+                activeRetrievalItems={dueSummary?.activeRetrievalItems ?? null}
+                nextDueAt={dueSummary?.nextDueAt ?? null}
                 onSessionComplete={() => {
                   refreshDueSummary(session.access_token)
                 }}

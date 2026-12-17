@@ -723,4 +723,60 @@ describe('authenticated source capture and navigation shell', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Review' })).toBeTruthy())
     expect(screen.queryByRole('button', { name: /Review \(2\)/ })).toBeNull()
   })
+
+  it('passes dueSummary context to ReviewFlow for differentiated empty-state feedback', async () => {
+    await signedIn()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+    fetchMock.mockResolvedValueOnce(response(null, 204))
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+
+    const noItemsStatus = await screen.findByRole('status')
+    expect(noItemsStatus.textContent).toContain('No active retrieval items yet.')
+    expect(noItemsStatus.textContent).toContain('Sources → Review knowledge')
+
+    cleanup()
+    const nextDueAt = new Date(Date.now() + 24 * 3_600_000).toISOString()
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') {
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: {
+            ...emptyProgress.counts,
+            activeRetrievalItems: 3,
+            due: { due: 0, overdue: 0 },
+          },
+        }))
+      }
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: 0,
+          overdueCount: 0,
+          newCount: 0,
+          estimatedSessionLimit: 0,
+          remainingBacklogCount: 0,
+          topics: [],
+          upcomingNewCount: 0,
+          cappedNewCount: 0,
+          nextDueAt,
+        }))
+      }
+      if (url === '/api/v1/review-sessions/daily') {
+        return Promise.resolve(response(null, 204))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByText(/All caught up · next recall in/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+
+    const caughtUpStatus = await screen.findByRole('status')
+    expect(caughtUpStatus.textContent).toContain('No items are due for recall right now.')
+    expect(caughtUpStatus.textContent).toMatch(/All caught up · next recall in/)
+  })
 })
+
