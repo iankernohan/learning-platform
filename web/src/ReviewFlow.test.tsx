@@ -548,4 +548,67 @@ describe('review flow', () => {
     fireEvent.keyDown(window, { key: '4' })
     expect((screen.getByLabelText('Easy') as HTMLInputElement).checked).toBe(true)
   })
+
+  it('shows a clear empty-state notice on 204 No Content and clears it on later session start or error', async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(null, 204))
+      .mockResolvedValueOnce(response(session()))
+      .mockResolvedValueOnce(response(null, 204))
+      .mockResolvedValueOnce(response({ detail: 'Review service unavailable.' }, 503))
+
+    render(<ReviewFlow token="access" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toContain('No items are due for recall right now.')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Start or resume review' })).toBeTruthy()
+
+    // Subsequent successful session start clears the empty-state notice
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    expect(await screen.findByText('What does a neural network learn?')).toBeTruthy()
+    expect(screen.queryByText('No items are due for recall right now.')).toBeNull()
+
+    // Verify error clears a previously shown empty-state notice
+    cleanup()
+    render(<ReviewFlow token="access" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    expect(await screen.findByText('No items are due for recall right now.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    expect(await screen.findByText('Review service unavailable.')).toBeTruthy()
+    expect(screen.queryByText('No items are due for recall right now.')).toBeNull()
+  })
+
+  it('shows the same empty-state feedback when autoStart is enabled and no items are due', async () => {
+    fetchMock.mockResolvedValueOnce(response(null, 204))
+
+    render(<ReviewFlow token="access" autoStart />)
+
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toContain('No items are due for recall right now.')
+    expect(screen.getByRole('button', { name: 'Start or resume review' })).toBeTruthy()
+  })
+
+  it('differentiates between no active retrieval items and being caught up with future recalls', async () => {
+    fetchMock.mockResolvedValueOnce(response(null, 204))
+    render(<ReviewFlow token="access" activeRetrievalItems={0} nextDueAt={null} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    const noItemsStatus = await screen.findByRole('status')
+    expect(noItemsStatus.textContent).toContain('No active retrieval items yet.')
+    expect(noItemsStatus.textContent).toContain('Sources → Review knowledge')
+
+    cleanup()
+    const nextDueAt = new Date(Date.now() + 24 * 3_600_000).toISOString()
+    fetchMock.mockResolvedValueOnce(response(null, 204))
+    render(<ReviewFlow token="access" activeRetrievalItems={4} nextDueAt={nextDueAt} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    const caughtUpStatus = await screen.findByRole('status')
+    expect(caughtUpStatus.textContent).toContain('No items are due for recall right now.')
+    expect(caughtUpStatus.textContent).toMatch(/All caught up · next recall in/)
+  })
 })
+
