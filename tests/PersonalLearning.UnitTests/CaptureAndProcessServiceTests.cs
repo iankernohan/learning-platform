@@ -247,6 +247,25 @@ public sealed class CaptureAndProcessServiceTests
         Assert.Equal("text.format.schema", result.RetrievalProviderDiagnostics.ProviderErrorParam);
     }
 
+    [Fact]
+    public async Task CaptureAndProcessRecordsRetrievalValidationReasonOnValidationFailure()
+    {
+        var fixture = new Fixture();
+        fixture.Generator.ValidationException = new RetrievalItemGenerationValidationException(
+            RetrievalItemGenerationValidationReason.ItemEvidenceNotFound);
+
+        var result = await fixture.CreateService().CaptureAndProcessAsync(
+            OriginalText, null, null, null, null, CancellationToken.None);
+
+        Assert.True(result.Saved);
+        Assert.True(result.Extracted);
+        Assert.Equal(0, result.ItemsGenerated);
+        Assert.NotNull(result.ProcessingError);
+        Assert.Equal("ValidationFailed", result.RetrievalFailureCode);
+        Assert.Equal(RetrievalItemGenerationValidationReason.ItemEvidenceNotFound, result.RetrievalValidationReason);
+        Assert.Null(result.RetrievalProviderDiagnostics);
+    }
+
     private sealed class Fixture
     {
         private readonly InMemoryStore _store = new();
@@ -385,6 +404,7 @@ public sealed class CaptureAndProcessServiceTests
         public bool ThrowUnavailable { get; set; }
         public bool ThrowProviderError { get; set; }
         public RetrievalItemProviderException? ProviderException { get; set; }
+        public RetrievalItemGenerationValidationException? ValidationException { get; set; }
 
         public Task<RetrievalItemGenerationContract> GenerateAsync(
             RetrievalItemGenerationRequest request,
@@ -399,6 +419,11 @@ public sealed class CaptureAndProcessServiceTests
             if (ProviderException is not null)
             {
                 throw ProviderException;
+            }
+
+            if (ValidationException is not null)
+            {
+                throw ValidationException;
             }
 
             if (ThrowProviderError)

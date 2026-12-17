@@ -14,10 +14,22 @@ public sealed class RetrievalItemGenerationValidator
         if (contract is null ||
             contract.Version != RetrievalItemGenerationVersions.Current ||
             contract.Items is null ||
-            contract.Items.Count is < 1 or > 50 ||
             approvedConcepts is null)
         {
-            throw new RetrievalItemGenerationValidationException();
+            throw new RetrievalItemGenerationValidationException(
+                RetrievalItemGenerationValidationReason.InvalidContractEnvelope);
+        }
+
+        if (contract.Items.Count < 1)
+        {
+            throw new RetrievalItemGenerationValidationException(
+                RetrievalItemGenerationValidationReason.EmptyItems);
+        }
+
+        if (contract.Items.Count > 50)
+        {
+            throw new RetrievalItemGenerationValidationException(
+                RetrievalItemGenerationValidationReason.TooManyItems);
         }
 
         ValidateKnowledge(originalContent, approvedConcepts, approvedConnections);
@@ -27,31 +39,66 @@ public sealed class RetrievalItemGenerationValidator
         var itemKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in contract.Items)
         {
-            if (item is null ||
-                !Enum.TryParse<RetrievalExerciseType>(item.ExerciseType, ignoreCase: false, out var type) ||
+            if (item is null)
+            {
+                throw new RetrievalItemGenerationValidationException(
+                    RetrievalItemGenerationValidationReason.InvalidContractEnvelope);
+            }
+
+            if (!Enum.TryParse<RetrievalExerciseType>(item.ExerciseType, ignoreCase: false, out var type) ||
                 !Enum.IsDefined(type) ||
-                Enum.GetName(type) != item.ExerciseType ||
-                item.ConceptIds is null ||
+                Enum.GetName(type) != item.ExerciseType)
+            {
+                throw new RetrievalItemGenerationValidationException(
+                    RetrievalItemGenerationValidationReason.InvalidExerciseType);
+            }
+
+            if (item.ConceptIds is null ||
                 item.ConceptIds.Count is < 1 or > 5 ||
                 item.ConceptIds.Distinct().Count() != item.ConceptIds.Count ||
-                item.ConceptIds.Any(conceptId => !conceptsById.ContainsKey(conceptId)) ||
-                (type == RetrievalExerciseType.Connection &&
-                 (item.ConceptIds.Count != 2 ||
-                  item.RelationshipId is not Guid relationshipId ||
-                  !connectionsById.TryGetValue(relationshipId, out var selectedConnection) ||
-                  !HasSameEndpoints(item.ConceptIds, selectedConnection))) ||
-                (type != RetrievalExerciseType.Connection &&
-                 (item.ConceptIds.Count != 1 || item.RelationshipId is not null)) ||
-                !itemKeys.Add(CreateItemKey(type, item.ConceptIds)))
+                item.ConceptIds.Any(conceptId => !conceptsById.ContainsKey(conceptId)))
             {
-                throw new RetrievalItemGenerationValidationException();
+                throw new RetrievalItemGenerationValidationException(
+                    RetrievalItemGenerationValidationReason.InvalidConceptSelection);
+            }
+
+            if (type == RetrievalExerciseType.Connection)
+            {
+                if (item.ConceptIds.Count != 2 ||
+                    item.RelationshipId is not Guid relationshipId ||
+                    !connectionsById.TryGetValue(relationshipId, out var selectedConnection) ||
+                    !HasSameEndpoints(item.ConceptIds, selectedConnection))
+                {
+                    throw new RetrievalItemGenerationValidationException(
+                        RetrievalItemGenerationValidationReason.InvalidConnectionSelection);
+                }
+            }
+            else
+            {
+                if (item.ConceptIds.Count != 1)
+                {
+                    throw new RetrievalItemGenerationValidationException(
+                        RetrievalItemGenerationValidationReason.InvalidConceptSelection);
+                }
+
+                if (item.RelationshipId is not null)
+                {
+                    throw new RetrievalItemGenerationValidationException(
+                        RetrievalItemGenerationValidationReason.InvalidConnectionSelection);
+                }
+            }
+
+            if (!itemKeys.Add(CreateItemKey(type, item.ConceptIds)))
+            {
+                throw new RetrievalItemGenerationValidationException(
+                    RetrievalItemGenerationValidationReason.DuplicateItemKey);
             }
 
             var selectedConcepts = item.ConceptIds.Select(conceptId => conceptsById[conceptId]).ToArray();
             var selectedRelationship = item.RelationshipId is Guid id ? connectionsById[id] : null;
-            if (!IsValidGeneratedContent(type, selectedConcepts, selectedRelationship))
+            if (TryGetInvalidGeneratedContentReason(type, selectedConcepts, selectedRelationship) is { } failureReason)
             {
-                throw new RetrievalItemGenerationValidationException();
+                throw new RetrievalItemGenerationValidationException(failureReason);
             }
         }
     }
@@ -63,37 +110,60 @@ public sealed class RetrievalItemGenerationValidator
     {
         if (string.IsNullOrEmpty(originalContent) ||
             approvedConcepts is null ||
-            approvedConcepts.Count == 0 ||
-            approvedConcepts.Any(concept =>
-                concept is null ||
+            approvedConcepts.Count == 0)
+        {
+            throw new RetrievalItemGenerationValidationException(
+                RetrievalItemGenerationValidationReason.InvalidKnowledgeInput);
+        }
+
+        var seenConceptIds = new HashSet<Guid>();
+        foreach (var concept in approvedConcepts)
+        {
+            if (concept is null ||
                 concept.Id == Guid.Empty ||
+                !seenConceptIds.Add(concept.Id) ||
                 !IsText(concept.Name, 200) ||
                 !IsText(concept.Definition, 4_000) ||
                 (concept.Explanation is not null && !IsText(concept.Explanation, 4_000)) ||
                 !IsText(concept.Evidence, 1_000) ||
-                !originalContent.Contains(concept.Evidence, StringComparison.Ordinal) ||
                 (concept.ApplicationEvidence is not null &&
-                 (!IsText(concept.ApplicationEvidence, KnowledgeConcept.MaxApplicationEvidenceLength) ||
-                  !originalContent.Contains(concept.ApplicationEvidence, StringComparison.Ordinal)))) ||
-            approvedConcepts.Select(concept => concept.Id).Distinct().Count() != approvedConcepts.Count)
-        {
-            throw new RetrievalItemGenerationValidationException();
+                 !IsText(concept.ApplicationEvidence, KnowledgeConcept.MaxApplicationEvidenceLength)))
+            {
+                throw new RetrievalItemGenerationValidationException(
+                    RetrievalItemGenerationValidationReason.InvalidKnowledgeInput);
+            }
+
+            if (!originalContent.Contains(concept.Evidence, StringComparison.Ordinal) ||
+                (concept.ApplicationEvidence is not null &&
+                 !originalContent.Contains(concept.ApplicationEvidence, StringComparison.Ordinal)))
+            {
+                throw new RetrievalItemGenerationValidationException(
+                    RetrievalItemGenerationValidationReason.ConceptEvidenceNotFound);
+            }
         }
 
         var conceptsById = approvedConcepts.ToDictionary(concept => concept.Id);
-        var connections = (approvedConnections ?? []).ToArray();
-        if (connections.Any(connection =>
-                connection is null ||
+        var seenConnectionIds = new HashSet<Guid>();
+        foreach (var connection in approvedConnections ?? [])
+        {
+            if (connection is null ||
                 connection.Id == Guid.Empty ||
+                !seenConnectionIds.Add(connection.Id) ||
                 connection.FromConceptId == connection.ToConceptId ||
                 !conceptsById.ContainsKey(connection.FromConceptId) ||
                 !conceptsById.ContainsKey(connection.ToConceptId) ||
                 !Enum.IsDefined(connection.Type) ||
-                !IsText(connection.Evidence, 1_000) ||
-                !originalContent.Contains(connection.Evidence, StringComparison.Ordinal)) ||
-            connections.Select(connection => connection.Id).Distinct().Count() != connections.Length)
-        {
-            throw new RetrievalItemGenerationValidationException();
+                !IsText(connection.Evidence, 1_000))
+            {
+                throw new RetrievalItemGenerationValidationException(
+                    RetrievalItemGenerationValidationReason.InvalidKnowledgeInput);
+            }
+
+            if (!originalContent.Contains(connection.Evidence, StringComparison.Ordinal))
+            {
+                throw new RetrievalItemGenerationValidationException(
+                    RetrievalItemGenerationValidationReason.ConnectionEvidenceNotFound);
+            }
         }
     }
 
@@ -161,7 +231,7 @@ public sealed class RetrievalItemGenerationValidator
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 
-    private static bool IsValidGeneratedContent(
+    private static RetrievalItemGenerationValidationReason? TryGetInvalidGeneratedContentReason(
         RetrievalExerciseType type,
         IReadOnlyList<ApprovedRetrievalConcept> concepts,
         ApprovedRetrievalConnection? connection)
@@ -170,20 +240,22 @@ public sealed class RetrievalItemGenerationValidator
             (concepts.Count != 1 ||
              !IsText(concepts[0].ApplicationEvidence, KnowledgeConcept.MaxApplicationEvidenceLength)))
         {
-            return false;
+            return RetrievalItemGenerationValidationReason.MissingApplicationEvidence;
         }
 
         if (type == RetrievalExerciseType.Connection && connection is null)
         {
-            return false;
+            return RetrievalItemGenerationValidationReason.InvalidConnectionSelection;
         }
 
         var prompt = CreatePrompt(type, concepts, connection);
         var answer = CreateReferenceAnswer(type, concepts, connection);
         var rubric = CreateEvaluationRubric(type, concepts);
         return IsText(prompt, RetrievalItem.MaximumPromptLength) &&
-            IsText(answer, RetrievalItem.MaximumReferenceAnswerLength) &&
-            IsText(rubric, RetrievalItem.MaximumEvaluationRubricLength);
+               IsText(answer, RetrievalItem.MaximumReferenceAnswerLength) &&
+               IsText(rubric, RetrievalItem.MaximumEvaluationRubricLength)
+            ? null
+            : RetrievalItemGenerationValidationReason.InvalidAuthoredContent;
     }
 
     private static string GetApplicationEvidence(IReadOnlyList<ApprovedRetrievalConcept> concepts)
@@ -227,7 +299,15 @@ public sealed class RetrievalItemGenerationValidator
 public sealed class RetrievalItemGenerationValidationException : Exception
 {
     public RetrievalItemGenerationValidationException()
-        : base("The generator output did not satisfy the supported retrieval item contract.")
+        : this(RetrievalItemGenerationValidationReason.Unknown)
     {
     }
+
+    public RetrievalItemGenerationValidationException(RetrievalItemGenerationValidationReason reason)
+        : base("The generator output did not satisfy the supported retrieval item contract.")
+    {
+        Reason = reason;
+    }
+
+    public RetrievalItemGenerationValidationReason Reason { get; }
 }

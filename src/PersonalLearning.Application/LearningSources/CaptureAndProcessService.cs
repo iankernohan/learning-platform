@@ -25,7 +25,8 @@ public sealed record CaptureAndProcessResult(
     string? ProcessingError,
     KnowledgeExtractionValidationReason? ValidationReason = null,
     string? RetrievalFailureCode = null,
-    RetrievalProviderFailureDiagnostics? RetrievalProviderDiagnostics = null);
+    RetrievalProviderFailureDiagnostics? RetrievalProviderDiagnostics = null,
+    RetrievalItemGenerationValidationReason? RetrievalValidationReason = null);
 
 public sealed class CaptureAndProcessService(
     ICurrentUser currentUser,
@@ -136,6 +137,7 @@ public sealed class CaptureAndProcessService(
         string? processingError = null;
         string? retrievalFailureCode = null;
         RetrievalProviderFailureDiagnostics? retrievalProviderDiagnostics = null;
+        RetrievalItemGenerationValidationReason? retrievalValidationReason = null;
         if (hasAcceptedConcepts)
         {
             try
@@ -168,6 +170,7 @@ public sealed class CaptureAndProcessService(
             {
                 processingError = ex.Message;
                 retrievalFailureCode = "ValidationFailed";
+                retrievalValidationReason = ex.Reason;
             }
             catch (RetrievalItemKnowledgeChangedException ex)
             {
@@ -191,6 +194,7 @@ public sealed class CaptureAndProcessService(
             ConsentRequired: consentRequired,
             ProcessingError: processingError,
             RetrievalFailureCode: retrievalFailureCode,
-            RetrievalProviderDiagnostics: retrievalProviderDiagnostics);
+            RetrievalProviderDiagnostics: retrievalProviderDiagnostics,
+            RetrievalValidationReason: retrievalValidationReason);
     }
 }

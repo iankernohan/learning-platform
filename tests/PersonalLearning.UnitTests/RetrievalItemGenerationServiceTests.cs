@@ -165,9 +165,101 @@ public sealed class RetrievalItemGenerationServiceTests
         var repository = new FakeRetrievalItemRepository();
         var service = CreateService(source, [concept], generator, repository);
 
-        await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
+        var exception = await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
             service.GenerateAsync(source.Id, CancellationToken.None));
 
+        Assert.Equal(RetrievalItemGenerationValidationReason.MissingApplicationEvidence, exception.Reason);
+        Assert.Equal(0, repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task NormalizesMarkdownEvidenceAndPrunesMalformedItemsBeforePersistingValidItems()
+    {
+        const string markdownSource =
+            "## Neural Networks\r\n" +
+            "- Neural networks learn patterns\r\n" +
+            "  - from training examples.\r\n" +
+            "> Backpropagation adjusts weights — using gradients.";
+        var source = new LearningSource(UserId, markdownSource);
+        var first = CreateConcept(
+            source.Id,
+            "Neural network",
+            "Neural networks learn patterns\r\n  - from training examples.",
+            accepted: true);
+        var second = CreateConcept(
+            source.Id,
+            "Backpropagation",
+            "Backpropagation adjusts weights — using gradients.",
+            accepted: true);
+        var generator = new FakeGenerator
+        {
+            ContractFactory = _ => new RetrievalItemGenerationContract(
+                RetrievalItemGenerationVersions.Current,
+                [
+                    new GeneratedRetrievalItem(
+                        "Recall",
+                        [first.Id],
+                        null,
+                        "How do neural networks learn?",
+                        "They learn patterns from training examples.",
+                        "Mention learning patterns from training examples.",
+                        ["Neural networks learn patterns from training examples."]),
+                    new GeneratedRetrievalItem(
+                        "Recall",
+                        [first.Id],
+                        null,
+                        "Duplicate question?",
+                        "Duplicate answer.",
+                        "Duplicate rubric.",
+                        ["Neural networks learn patterns from training examples."]),
+                    new GeneratedRetrievalItem(
+                        "Explanation",
+                        [second.Id],
+                        null,
+                        "Explain backpropagation.",
+                        "It adjusts weights using gradients.",
+                        "Mention gradient-based weight adjustment.",
+                        ["Paraphrased evidence that does not exist."])
+                ])
+        };
+        var repository = new FakeRetrievalItemRepository();
+        var service = CreateService(source, [first, second], generator, repository);
+
+        var result = await service.GenerateAsync(source.Id, CancellationToken.None);
+
+        var items = Assert.IsAssignableFrom<IReadOnlyList<RetrievalItem>>(result);
+        var persisted = Assert.Single(items);
+        Assert.Equal("How do neural networks learn?", persisted.Prompt);
+        Assert.Equal(1, repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task AllItemsFailingGroundingFailsClosedWithItemEvidenceNotFoundAndPersistsZeroItems()
+    {
+        var source = new LearningSource(UserId, SourceText);
+        var accepted = CreateConcept(source.Id, "Neural network", "Neural networks learn patterns.", accepted: true);
+        var generator = new FakeGenerator
+        {
+            ContractFactory = _ => new RetrievalItemGenerationContract(
+                RetrievalItemGenerationVersions.Current,
+                [
+                    new GeneratedRetrievalItem(
+                        "Recall",
+                        [accepted.Id],
+                        null,
+                        "What is a neural network?",
+                        "A model that learns patterns.",
+                        "Mention patterns.",
+                        ["Completely fabricated quote not in source."])
+                ])
+        };
+        var repository = new FakeRetrievalItemRepository();
+        var service = CreateService(source, [accepted], generator, repository);
+
+        var exception = await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
+            service.GenerateAsync(source.Id, CancellationToken.None));
+
+        Assert.Equal(RetrievalItemGenerationValidationReason.ItemEvidenceNotFound, exception.Reason);
         Assert.Equal(0, repository.SaveCount);
     }
 
@@ -258,9 +350,10 @@ public sealed class RetrievalItemGenerationServiceTests
         var generator = new FakeGenerator();
         var service = CreateService(source, [ungrounded], generator, new FakeRetrievalItemRepository());
 
-        await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
+        var exception = await Assert.ThrowsAsync<RetrievalItemGenerationValidationException>(() =>
             service.GenerateAsync(source.Id, CancellationToken.None));
 
+        Assert.Equal(RetrievalItemGenerationValidationReason.ConceptEvidenceNotFound, exception.Reason);
         Assert.Empty(generator.Requests);
     }
 

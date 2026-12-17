@@ -47,7 +47,8 @@ public sealed class AnthropicRetrievalItemGenerator : IRetrievalItemGenerator, I
         var projection = RetrievalGenerationWorkflowSpec.CreateProjection(request);
         if (projection.ProjectionBytes.Length > _options.MaxInputBytes)
         {
-            throw new RetrievalItemGenerationValidationException();
+            throw new RetrievalItemGenerationValidationException(
+                RetrievalItemGenerationValidationReason.InputSizeLimitExceeded);
         }
 
         string jsonText;
@@ -73,7 +74,8 @@ public sealed class AnthropicRetrievalItemGenerator : IRetrievalItemGenerator, I
         }
         catch (RetrievalItemProviderException exception) when (exception.Code == "request_limit_exceeded")
         {
-            throw new RetrievalItemGenerationValidationException();
+            throw new RetrievalItemGenerationValidationException(
+                RetrievalItemGenerationValidationReason.RequestSizeLimitExceeded);
         }
 
         try

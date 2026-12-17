@@ -146,12 +146,13 @@ public static class RetrievalItemEndpoints
                 "The source has no approved concepts available for retrieval generation.",
                 statusCode: StatusCodes.Status422UnprocessableEntity);
         }
-        catch (RetrievalItemGenerationValidationException)
+        catch (RetrievalItemGenerationValidationException ex)
         {
-            OperationalLogging.LogWorkflowWarning(
+            OperationalLogging.LogWorkflowValidationWarning(
                 logger,
                 "RetrievalItemGeneration",
                 "ValidationFailed",
+                ex.Reason.ToString(),
                 StatusCodes.Status422UnprocessableEntity,
                 httpContext.TraceIdentifier);
             return TypedResults.Problem(

@@ -84,7 +84,8 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
         var projection = RetrievalGenerationWorkflowSpec.CreateProjection(request);
         if (projection.ProjectionBytes.Length > _options.MaxInputBytes)
         {
-            throw new RetrievalItemGenerationValidationException();
+            throw new RetrievalItemGenerationValidationException(
+                RetrievalItemGenerationValidationReason.InputSizeLimitExceeded);
         }
 
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
@@ -115,7 +116,8 @@ public sealed class OpenAiRetrievalItemGenerator : IRetrievalItemGenerator, IPro
 
         if (payload.Length > _options.MaxRequestBytes)
         {
-            throw new RetrievalItemGenerationValidationException();
+            throw new RetrievalItemGenerationValidationException(
+                RetrievalItemGenerationValidationReason.RequestSizeLimitExceeded);
         }
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

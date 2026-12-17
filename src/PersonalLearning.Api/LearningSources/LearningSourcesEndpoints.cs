@@ -118,6 +118,16 @@ public static class LearningSourcesEndpoints
                 StatusCodes.Status200OK,
                 httpContext.TraceIdentifier);
         }
+        else if (result.RetrievalValidationReason is { } retrievalValidationReason)
+        {
+            OperationalLogging.LogWorkflowValidationWarning(
+                loggerFactory.CreateLogger(OperationalLogging.CategoryName),
+                "RetrievalItemGeneration",
+                result.RetrievalFailureCode ?? "ValidationFailed",
+                retrievalValidationReason.ToString(),
+                StatusCodes.Status200OK,
+                httpContext.TraceIdentifier);
+        }
         else if (result.RetrievalFailureCode is { } retrievalFailureCode)
         {
             OperationalLogging.LogWorkflowWarning(

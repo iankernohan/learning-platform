@@ -167,7 +167,7 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
         Assert.Equal("c9636611a38fae050ba73bf19cb4f9e9d77c9bcc308e7f86e4600487c69afdff", v1Manifest.DatasetHash);
         Assert.Equal("ea848662047c4a20b0a27fa45e014898232b8d5ada734175aa743f8da591a8af", v1Manifest.RubricHash);
         Assert.Equal(
-            "55dbbaf2379b0003b8bdb02a7fc87324a3d2cb6b541ff92ffa32aa7a8bf8b47e",
+            "9bbb4892a67835fcd7582ec572741fa1d28d89ac2688d5a607706880ae610de2",
             v1Manifest.ScorerHash);
     }
 
@@ -188,7 +188,7 @@ public sealed class SyntheticProviderBenchmarkV2RunnerTests
             ("extraction", BenchmarkV2RunManifestFactory.ExtractionScorerResources,
                 "d6ca13f28f7669b819b6eaa7422b6c92baf8763731789349718c89b4baf2621b"),
             ("retrieval", BenchmarkV2RunManifestFactory.RetrievalScorerResources,
-                "d6b81faf7fed2ed86fcd1244e08c7397a454a45bd42bbc9c92e70ad564d6bd5f"),
+                "d659821a975502042c3ecb745e0ea575a90431dda281c33046f3db931788eb61"),
             ("evaluation", BenchmarkV2RunManifestFactory.EvaluationScorerResources,
                 "54a71f949395a78fdc54bd86df62c3e81f4aa7bd48e76c3647d18f3274a9468b")
         };
