@@ -305,6 +305,297 @@ public sealed class OpenAiRetrievalItemGeneratorTests
             new OpenAiRetrievalItemGenerator(client, ApiKey, Options() with { Model = new string('a', 101) }));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "invalid_request_error", "invalid_json_schema", "text.format.schema")]
+    [InlineData(HttpStatusCode.Unauthorized, "authentication_error", "invalid_api_key", null)]
+    [InlineData(HttpStatusCode.NotFound, "invalid_request_error", "model_not_found", "model")]
+    [InlineData(HttpStatusCode.TooManyRequests, "rate_limit_error", "rate_limit_exceeded", null)]
+    [InlineData(HttpStatusCode.InternalServerError, "server_error", "internal_error", null)]
+    public async Task ExtractsSafeOpenAiErrorMetadataWithoutPropagatingRawErrorMessage(
+        HttpStatusCode statusCode,
+        string errorType,
+        string errorCode,
+        string? errorParam)
+    {
+        const string sensitiveErrorMessage = "Invalid schema containing private user note: Neural networks learn patterns. sk-secret";
+        var errorPayload = JsonSerializer.Serialize(new
+        {
+            error = new
+            {
+                message = sensitiveErrorMessage,
+                type = errorType,
+                code = errorCode,
+                param = errorParam
+            }
+        });
+        var handler = new FakeHandler((_, _) => Task.FromResult(new HttpResponseMessage(statusCode)
+        {
+            Content = new StringContent(errorPayload)
+        }));
+        using var client = new HttpClient(handler);
+        var generator = new OpenAiRetrievalItemGenerator(client, ApiKey, Options() with { MaxRetries = 0 });
+
+        var exception = await Assert.ThrowsAsync<RetrievalItemProviderException>(() =>
+            generator.GenerateAsync(CreateRequest(), CancellationToken.None));
+
+        Assert.Equal("provider_request_failed", exception.Code);
+        Assert.Equal((int)statusCode, exception.ProviderStatusCode);
+        Assert.Equal(errorType, exception.ProviderErrorType);
+        Assert.Equal(errorCode, exception.ProviderErrorCode);
+        Assert.Equal(errorParam, exception.ProviderErrorParam);
+        Assert.DoesNotContain(sensitiveErrorMessage, exception.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(ApiKey, exception.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(SourceText, exception.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DropsUnsafeOrOverlongProviderErrorIdentifiersWhileKeepingStatusCode()
+    {
+        var unsafePayload = JsonSerializer.Serialize(new
+        {
+            error = new
+            {
+                message = "private user echo",
+                type = "invalid request with spaces",
+                code = "bad\ncode",
+                param = new string('a', 101)
+            }
+        });
+        var handler = new FakeHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent(unsafePayload)
+        }));
+        using var client = new HttpClient(handler);
+        var generator = new OpenAiRetrievalItemGenerator(client, ApiKey, Options() with { MaxRetries = 0 });
+
+        var exception = await Assert.ThrowsAsync<RetrievalItemProviderException>(() =>
+            generator.GenerateAsync(CreateRequest(), CancellationToken.None));
+
+        Assert.Equal("provider_request_failed", exception.Code);
+        Assert.Equal(400, exception.ProviderStatusCode);
+        Assert.Null(exception.ProviderErrorType);
+        Assert.Null(exception.ProviderErrorCode);
+        Assert.Null(exception.ProviderErrorParam);
+    }
+
+    [Fact]
+    public async Task ExtractsSafeIncompleteMetadataOnProviderIncomplete()
+    {
+        var incompleteBody = JsonSerializer.Serialize(new
+        {
+            status = "incomplete",
+            incomplete_details = new
+            {
+                reason = "max_output_tokens"
+            },
+            output = Array.Empty<object>()
+        });
+        var handler = new FakeHandler((_, _) => Task.FromResult(JsonResponse(incompleteBody)));
+        using var client = new HttpClient(handler);
+        var generator = new OpenAiRetrievalItemGenerator(client, ApiKey, Options());
+
+        var exception = await Assert.ThrowsAsync<RetrievalItemProviderException>(() =>
+            generator.GenerateAsync(CreateRequest(), CancellationToken.None));
+
+        Assert.Equal("provider_incomplete", exception.Code);
+        Assert.Equal(200, exception.ProviderStatusCode);
+        Assert.Equal("incomplete", exception.ProviderErrorType);
+        Assert.Equal("max_output_tokens", exception.ProviderErrorCode);
+        Assert.Null(exception.ProviderErrorParam);
+    }
+
+    [Fact]
+    public async Task ReportsProviderTimeoutWhenRequestDeadlineExpires()
+    {
+        var handler = new FakeHandler(async (_, cancellationToken) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            return JsonResponse("{}");
+        });
+        using var client = new HttpClient(handler);
+        var generator = new OpenAiRetrievalItemGenerator(
+            client,
+            ApiKey,
+            Options() with { RequestTimeoutSeconds = 1, MaxRetries = 0 });
+
+        var exception = await Assert.ThrowsAsync<RetrievalItemProviderException>(() =>
+            generator.GenerateAsync(CreateRequest(), CancellationToken.None));
+
+        Assert.Equal("provider_timeout", exception.Code);
+        Assert.Null(exception.ProviderStatusCode);
+        Assert.Null(exception.ProviderErrorType);
+        Assert.Null(exception.ProviderErrorCode);
+        Assert.Null(exception.ProviderErrorParam);
+    }
+
+    [Fact]
+    public void CanonicalSchemasConformToOpenAiStrictJsonSchemaRules()
+    {
+        AssertOpenAiStrictSchemaCompliant(RetrievalGenerationWorkflowSpec.CanonicalSchema, "$");
+        AssertOpenAiStrictSchemaCompliant(
+            PersonalLearning.Infrastructure.ReviewSessions.AnswerEvaluationWorkflowSpec.CanonicalSchema,
+            "$");
+    }
+
+    [Fact]
+    public void LocalContractParserAndPedagogicalValidatorStillEnforceBoundsRemovedFromProviderSchema()
+    {
+        var conceptAlias = "c-11111111111111111111111111111111";
+        var conceptIds = new Dictionary<string, Guid>(StringComparer.Ordinal)
+        {
+            [conceptAlias] = Concepts[0].Id
+        };
+        var connectionIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
+
+        // Empty items array rejected by ParseContract.
+        Assert.Throws<RetrievalItemProviderException>(() => RetrievalGenerationWorkflowSpec.ParseContract(
+            JsonSerializer.Serialize(new { version = RetrievalItemGenerationVersions.Current, items = Array.Empty<object>() }),
+            conceptIds,
+            connectionIds));
+
+        // Empty conceptAliases rejected by ParseContract.
+        Assert.Throws<RetrievalItemProviderException>(() => RetrievalGenerationWorkflowSpec.ParseContract(
+            JsonSerializer.Serialize(new
+            {
+                version = RetrievalItemGenerationVersions.Current,
+                items = new[]
+                {
+                    new
+                    {
+                        exerciseType = "Recall",
+                        conceptAliases = Array.Empty<string>(),
+                        relationshipAlias = (string?)null,
+                        prompt = "What is a neural network?",
+                        referenceAnswer = "A model that learns patterns.",
+                        evaluationRubric = "Mention learning patterns.",
+                        evidence = new[] { "Neural networks learn patterns." }
+                    }
+                }
+            }),
+            conceptIds,
+            connectionIds));
+
+        // Overlong prompt rejected by ParseContract.
+        Assert.Throws<RetrievalItemProviderException>(() => RetrievalGenerationWorkflowSpec.ParseContract(
+            JsonSerializer.Serialize(new
+            {
+                version = RetrievalItemGenerationVersions.Current,
+                items = new[]
+                {
+                    new
+                    {
+                        exerciseType = "Recall",
+                        conceptAliases = new[] { conceptAlias },
+                        relationshipAlias = (string?)null,
+                        prompt = new string('p', PersonalLearning.Domain.RetrievalItems.RetrievalItem.MaximumPromptLength + 1),
+                        referenceAnswer = "A model that learns patterns.",
+                        evaluationRubric = "Mention learning patterns.",
+                        evidence = new[] { "Neural networks learn patterns." }
+                    }
+                }
+            }),
+            conceptIds,
+            connectionIds));
+
+        // Empty evidence array rejected by ParseContract.
+        Assert.Throws<RetrievalItemProviderException>(() => RetrievalGenerationWorkflowSpec.ParseContract(
+            JsonSerializer.Serialize(new
+            {
+                version = RetrievalItemGenerationVersions.Current,
+                items = new[]
+                {
+                    new
+                    {
+                        exerciseType = "Recall",
+                        conceptAliases = new[] { conceptAlias },
+                        relationshipAlias = (string?)null,
+                        prompt = "What is a neural network?",
+                        referenceAnswer = "A model that learns patterns.",
+                        evaluationRubric = "Mention learning patterns.",
+                        evidence = Array.Empty<string>()
+                    }
+                }
+            }),
+            conceptIds,
+            connectionIds));
+
+        // Ungrounded evidence rejected by PedagogicalRetrievalItemGenerationValidator.
+        var validator = new PedagogicalRetrievalItemGenerationValidator();
+        var ungroundedContract = RetrievalGenerationWorkflowSpec.ParseContract(
+            JsonSerializer.Serialize(new
+            {
+                version = RetrievalItemGenerationVersions.Current,
+                items = new[]
+                {
+                    new
+                    {
+                        exerciseType = "Recall",
+                        conceptAliases = new[] { conceptAlias },
+                        relationshipAlias = (string?)null,
+                        prompt = "What is a neural network?",
+                        referenceAnswer = "A model that learns patterns.",
+                        evaluationRubric = "Mention learning patterns.",
+                        evidence = new[] { "Fabricated quote not in original text." }
+                    }
+                }
+            }),
+            conceptIds,
+            connectionIds);
+
+        Assert.Throws<RetrievalItemGenerationValidationException>(() => validator.Validate(
+            ungroundedContract,
+            "Neural networks learn patterns. Backpropagation adjusts weights.",
+            Concepts,
+            Connections));
+    }
+
+    private static void AssertOpenAiStrictSchemaCompliant(JsonElement node, string path)
+    {
+        Assert.Equal(JsonValueKind.Object, node.ValueKind);
+
+        string[] forbiddenKeywords =
+        [
+            "minLength", "maxLength", "minItems", "maxItems",
+            "oneOf", "allOf", "not", "default", "if", "then", "else"
+        ];
+        foreach (var forbidden in forbiddenKeywords)
+        {
+            Assert.False(
+                node.TryGetProperty(forbidden, out _),
+                $"Schema node at '{path}' must not contain unsupported/strict-incompatible keyword '{forbidden}'.");
+        }
+
+        if (node.TryGetProperty("type", out var typeProp) &&
+            typeProp.ValueKind == JsonValueKind.String &&
+            typeProp.GetString() == "object")
+        {
+            Assert.True(
+                node.TryGetProperty("additionalProperties", out var additionalProps) &&
+                additionalProps.ValueKind == JsonValueKind.False,
+                $"Object schema at '{path}' must set additionalProperties: false.");
+            Assert.True(
+                node.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object,
+                $"Object schema at '{path}' must define properties.");
+            Assert.True(
+                node.TryGetProperty("required", out var req) && req.ValueKind == JsonValueKind.Array,
+                $"Object schema at '{path}' must define required.");
+
+            var requiredNames = req.EnumerateArray().Select(e => e.GetString()).ToHashSet(StringComparer.Ordinal);
+            foreach (var prop in props.EnumerateObject())
+            {
+                Assert.True(
+                    requiredNames.Contains(prop.Name),
+                    $"Object schema at '{path}' must include property '{prop.Name}' in required.");
+                AssertOpenAiStrictSchemaCompliant(prop.Value, $"{path}.properties.{prop.Name}");
+            }
+        }
+
+        if (node.TryGetProperty("items", out var itemsProp))
+        {
+            AssertOpenAiStrictSchemaCompliant(itemsProp, $"{path}.items");
+        }
+    }
+
     private static RetrievalItemGenerationRequest CreateRequest() =>
         new(SourceId, SourceText, Concepts, Connections);
 

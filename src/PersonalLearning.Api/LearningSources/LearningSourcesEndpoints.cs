@@ -104,6 +104,29 @@ public static class LearningSourcesEndpoints
                 StatusCodes.Status200OK,
                 httpContext.TraceIdentifier);
         }
+        else if (result.RetrievalProviderDiagnostics is { } providerDiagnostics)
+        {
+            OperationalLogging.LogWorkflowProviderWarning(
+                loggerFactory.CreateLogger(OperationalLogging.CategoryName),
+                "RetrievalItemGeneration",
+                result.RetrievalFailureCode ?? "ProviderFailed",
+                providerDiagnostics.ProviderCode,
+                providerDiagnostics.ProviderStatusCode,
+                providerDiagnostics.ProviderErrorType,
+                providerDiagnostics.ProviderErrorCode,
+                providerDiagnostics.ProviderErrorParam,
+                StatusCodes.Status200OK,
+                httpContext.TraceIdentifier);
+        }
+        else if (result.RetrievalFailureCode is { } retrievalFailureCode)
+        {
+            OperationalLogging.LogWorkflowWarning(
+                loggerFactory.CreateLogger(OperationalLogging.CategoryName),
+                "RetrievalItemGeneration",
+                retrievalFailureCode,
+                StatusCodes.Status200OK,
+                httpContext.TraceIdentifier);
+        }
         else if (result.ProcessingError is not null)
         {
             OperationalLogging.LogWorkflowError(

@@ -90,6 +90,38 @@ internal static partial class OperationalLogging
         string traceId);
 
     [LoggerMessage(
+        EventId = 1009,
+        Level = LogLevel.Error,
+        Message = "Workflow provider failure: Workflow={Workflow}, ErrorCode={ErrorCode}, ProviderCode={ProviderCode}, ProviderStatusCode={ProviderStatusCode}, ProviderErrorType={ProviderErrorType}, ProviderErrorCode={ProviderErrorCode}, ProviderErrorParam={ProviderErrorParam}, StatusCode={StatusCode}, TraceId={TraceId}")]
+    public static partial void LogWorkflowProviderError(
+        ILogger logger,
+        string workflow,
+        string errorCode,
+        string providerCode,
+        int? providerStatusCode,
+        string? providerErrorType,
+        string? providerErrorCode,
+        string? providerErrorParam,
+        int statusCode,
+        string traceId);
+
+    [LoggerMessage(
+        EventId = 1010,
+        Level = LogLevel.Warning,
+        Message = "Workflow provider did not complete: Workflow={Workflow}, ErrorCode={ErrorCode}, ProviderCode={ProviderCode}, ProviderStatusCode={ProviderStatusCode}, ProviderErrorType={ProviderErrorType}, ProviderErrorCode={ProviderErrorCode}, ProviderErrorParam={ProviderErrorParam}, StatusCode={StatusCode}, TraceId={TraceId}")]
+    public static partial void LogWorkflowProviderWarning(
+        ILogger logger,
+        string workflow,
+        string errorCode,
+        string providerCode,
+        int? providerStatusCode,
+        string? providerErrorType,
+        string? providerErrorCode,
+        string? providerErrorParam,
+        int statusCode,
+        string traceId);
+
+    [LoggerMessage(
         EventId = 1006,
         Level = LogLevel.Information,
         Message = "Request canceled by client: StatusCode={StatusCode}, HttpMethod={HttpMethod}, Route={Route}, TraceId={TraceId}")]

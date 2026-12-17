@@ -292,7 +292,8 @@ public sealed class OpenAiAnswerEvaluatorTests
         var misconceptionQuote = properties.GetProperty("misconceptions").GetProperty("items")
             .GetProperty("properties").GetProperty("learnerAnswerQuote");
         Assert.Equal("string", misconceptionQuote.GetProperty("type").GetString());
-        Assert.Equal(1, misconceptionQuote.GetProperty("minLength").GetInt32());
+        Assert.False(misconceptionQuote.TryGetProperty("minLength", out _));
+        Assert.False(misconceptionQuote.TryGetProperty("maxLength", out _));
     }
 
     [Fact]

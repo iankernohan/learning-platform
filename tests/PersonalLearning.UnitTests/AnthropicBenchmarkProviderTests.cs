@@ -34,20 +34,20 @@ public sealed class AnthropicBenchmarkProviderTests
         var evaluation = AnthropicAnswerEvaluator.AdaptedSchema;
 
         Assert.Equal(18, extraction.StrippedConstraints.Count);
-        Assert.Equal(13, retrieval.StrippedConstraints.Count);
-        Assert.Equal(16, evaluation.StrippedConstraints.Count);
+        Assert.Empty(retrieval.StrippedConstraints);
+        Assert.Equal(2, evaluation.StrippedConstraints.Count);
 
-        // Canonical schemas remain completely unchanged for OpenAI.
+        // Extraction canonical schema retains its bounds; Retrieval and Evaluation omit length/cardinality bounds for OpenAI strict compatibility.
         Assert.Equal(100, KnowledgeExtractionWorkflowSpec.CanonicalSchema
             .GetProperty("properties").GetProperty("concepts").GetProperty("maxItems").GetInt32());
-        Assert.Equal(50, RetrievalGenerationWorkflowSpec.CanonicalSchema
-            .GetProperty("properties").GetProperty("items").GetProperty("maxItems").GetInt32());
-        Assert.Equal(1, AnswerEvaluationWorkflowSpec.CanonicalSchema
+        Assert.False(RetrievalGenerationWorkflowSpec.CanonicalSchema
+            .GetProperty("properties").GetProperty("items").TryGetProperty("maxItems", out _));
+        Assert.False(AnswerEvaluationWorkflowSpec.CanonicalSchema
             .GetProperty("properties").GetProperty("misconceptions")
             .GetProperty("items").GetProperty("properties")
-            .GetProperty("learnerAnswerQuote").GetProperty("minLength").GetInt32());
+            .GetProperty("learnerAnswerQuote").TryGetProperty("minLength", out _));
 
-        // Adapted schemas preserve minItems: 1 (supported by Anthropic), nullability, enums, required, and additionalProperties: false.
+        // Adapted schemas preserve minItems: 1 where present (extraction), nullability, enums, required, and additionalProperties: false.
         var adaptedConcepts = extraction.Schema.GetProperty("properties").GetProperty("concepts");
         Assert.Equal(1, adaptedConcepts.GetProperty("minItems").GetInt32());
         Assert.False(adaptedConcepts.TryGetProperty("maxItems", out _));
@@ -58,10 +58,10 @@ public sealed class AnthropicBenchmarkProviderTests
             .GetProperty("confidence").TryGetProperty("minimum", out _));
 
         var adaptedItems = retrieval.Schema.GetProperty("properties").GetProperty("items");
-        Assert.Equal(1, adaptedItems.GetProperty("minItems").GetInt32());
+        Assert.False(adaptedItems.TryGetProperty("minItems", out _));
         Assert.False(adaptedItems.TryGetProperty("maxItems", out _));
-        Assert.Equal(1, adaptedItems.GetProperty("items").GetProperty("properties")
-            .GetProperty("conceptAliases").GetProperty("minItems").GetInt32());
+        Assert.False(adaptedItems.GetProperty("items").GetProperty("properties")
+            .GetProperty("conceptAliases").TryGetProperty("minItems", out _));
         Assert.False(adaptedItems.GetProperty("items").GetProperty("properties")
             .GetProperty("conceptAliases").TryGetProperty("maxItems", out _));
         Assert.Equal(
@@ -70,7 +70,7 @@ public sealed class AnthropicBenchmarkProviderTests
                 .GetProperty("exerciseType").GetProperty("enum").EnumerateArray().Select(v => v.GetString()!).ToArray());
 
         var adaptedEvalProps = evaluation.Schema.GetProperty("properties");
-        Assert.Equal(1, adaptedEvalProps.GetProperty("evidenceUsed").GetProperty("minItems").GetInt32());
+        Assert.False(adaptedEvalProps.GetProperty("evidenceUsed").TryGetProperty("minItems", out _));
         Assert.False(adaptedEvalProps.GetProperty("evidenceUsed").TryGetProperty("maxItems", out _));
         Assert.False(adaptedEvalProps.GetProperty("misconceptions").GetProperty("items")
             .GetProperty("properties").GetProperty("learnerAnswerQuote").TryGetProperty("minLength", out _));
@@ -447,7 +447,7 @@ public sealed class AnthropicBenchmarkProviderTests
         Assert.Equal(BenchmarkModels.ClaudeHaiku55, oversizedItemsGen.LastModelSnapshot);
         Assert.Equal(170, oversizedItemsGen.LastUsage!.InputTokens);
 
-        // Empty conceptAliases rejected by RetrievalItemGenerationValidator.
+        // Empty conceptAliases rejected fail-closed by ParseContract and RetrievalItemGenerationValidator.
         var emptyAliasesHandler = new FakeHandler((_, _) =>
             Task.FromResult(JsonResponse(AnthropicSuccessEnvelope(
                 JsonSerializer.Serialize(new
@@ -460,9 +460,17 @@ public sealed class AnthropicBenchmarkProviderTests
                 })))));
         using var emptyAliasesClient = new HttpClient(emptyAliasesHandler);
         var emptyAliasesGen = new AnthropicRetrievalItemGenerator(emptyAliasesClient, TestApiKey, Options());
-        var parsed = await emptyAliasesGen.GenerateAsync(request, CancellationToken.None);
+        var emptyAliasesEx = await Assert.ThrowsAsync<RetrievalItemProviderException>(() =>
+            emptyAliasesGen.GenerateAsync(request, CancellationToken.None));
+        Assert.Equal("response_schema_invalid", emptyAliasesEx.Code);
         Assert.Throws<RetrievalItemGenerationValidationException>(() =>
-            new RetrievalItemGenerationValidator().Validate(parsed, SourceText, concepts, []));
+            new RetrievalItemGenerationValidator().Validate(
+                new RetrievalItemGenerationContract(
+                    RetrievalItemGenerationVersions.Current,
+                    [new GeneratedRetrievalItem("Recall", [], null)]),
+                SourceText,
+                concepts,
+                []));
     }
 
     [Theory]

@@ -220,6 +220,33 @@ public sealed class CaptureAndProcessServiceTests
         Assert.Single(graph.ReviewHistory, e => e.RelationshipId is not null && e.Action == KnowledgeReviewAction.AutoAccept && e.Actor == KnowledgeReviewActor.System);
     }
 
+    [Fact]
+    public async Task CaptureAndProcessRecordsSafeRetrievalProviderDiagnosticsOnFailure()
+    {
+        var fixture = new Fixture();
+        fixture.Generator.ProviderException = new RetrievalItemProviderException(
+            "provider_request_failed",
+            providerStatusCode: 400,
+            providerErrorType: "invalid_request_error",
+            providerErrorCode: "invalid_json_schema",
+            providerErrorParam: "text.format.schema");
+
+        var result = await fixture.CreateService().CaptureAndProcessAsync(
+            OriginalText, null, null, null, null, CancellationToken.None);
+
+        Assert.True(result.Saved);
+        Assert.True(result.Extracted);
+        Assert.Equal(0, result.ItemsGenerated);
+        Assert.NotNull(result.ProcessingError);
+        Assert.Equal("ProviderFailed", result.RetrievalFailureCode);
+        Assert.NotNull(result.RetrievalProviderDiagnostics);
+        Assert.Equal("provider_request_failed", result.RetrievalProviderDiagnostics!.ProviderCode);
+        Assert.Equal(400, result.RetrievalProviderDiagnostics.ProviderStatusCode);
+        Assert.Equal("invalid_request_error", result.RetrievalProviderDiagnostics.ProviderErrorType);
+        Assert.Equal("invalid_json_schema", result.RetrievalProviderDiagnostics.ProviderErrorCode);
+        Assert.Equal("text.format.schema", result.RetrievalProviderDiagnostics.ProviderErrorParam);
+    }
+
     private sealed class Fixture
     {
         private readonly InMemoryStore _store = new();
@@ -357,6 +384,7 @@ public sealed class CaptureAndProcessServiceTests
         public int CallCount { get; private set; }
         public bool ThrowUnavailable { get; set; }
         public bool ThrowProviderError { get; set; }
+        public RetrievalItemProviderException? ProviderException { get; set; }
 
         public Task<RetrievalItemGenerationContract> GenerateAsync(
             RetrievalItemGenerationRequest request,
@@ -366,6 +394,11 @@ public sealed class CaptureAndProcessServiceTests
             if (ThrowUnavailable)
             {
                 throw new RetrievalItemGeneratorUnavailableException();
+            }
+
+            if (ProviderException is not null)
+            {
+                throw ProviderException;
             }
 
             if (ThrowProviderError)
