@@ -34,7 +34,7 @@ public sealed class AnthropicBenchmarkProviderTests
         var evaluation = AnthropicAnswerEvaluator.AdaptedSchema;
 
         Assert.Equal(18, extraction.StrippedConstraints.Count);
-        Assert.Equal(0, retrieval.StrippedConstraints.Count);
+        Assert.Empty(retrieval.StrippedConstraints);
         Assert.Equal(2, evaluation.StrippedConstraints.Count);
 
         // Extraction canonical schema retains its bounds; Retrieval and Evaluation omit length/cardinality bounds for OpenAI strict compatibility.
