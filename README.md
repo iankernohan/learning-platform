@@ -25,10 +25,11 @@ repository permissions and branch protection to enforce approval and merge
 restrictions. The readiness label is not a lock. Existing CI checks remain
 separate from this manual agent handoff.
 
-Role instructions live under `factory/` and are configured as manual-only
-custom agents for GitHub Copilot in `.github/agents/` (using `.github/skills/`)
-and for Antigravity in `.agents/agents/` (with `.agents/skills.json` exposing
-`.github/skills/`).
+Canonical procedural workflows live as reusable skills under `.github/skills/`
+(`roadmap-planning`, `issue-implementation`, and `pull-request-review`), exposed
+to Antigravity via `.agents/skills.json`. Thin role charters live under
+`factory/` and are wired as manual-only custom agents for GitHub Copilot in
+`.github/agents/` and for Antigravity in `.agents/agents/`.
 
 ## Prerequisites
 
