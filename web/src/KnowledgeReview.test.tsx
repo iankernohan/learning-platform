@@ -103,7 +103,7 @@ describe('source-linked knowledge review', () => {
     queueKnowledgeResponses(response(emptyGraph), response(graph))
     render(<KnowledgeReview token="test-token" source={metadataFreeSource} onClose={() => undefined} />)
 
-    expect(screen.getByText(/only the original source text/)).toBeTruthy()
+    expect(screen.getByText(/only your study note text/)).toBeTruthy()
     expect(screen.getByText(/Captured /)).toBeTruthy()
     expect(screen.queryByText(/2026-01-01T00:00:00Z/)).toBeNull()
     expect(screen.getByText(/Line four beyond preview\./)).toBeTruthy()

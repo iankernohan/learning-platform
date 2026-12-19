@@ -89,6 +89,7 @@ function mockMobileViewport(isMobile: boolean) {
 beforeEach(() => {
   vi.clearAllMocks()
   window.localStorage.clear()
+  window.sessionStorage.clear()
   const meta = document.querySelector('meta[name="theme-color"]')
   if (meta) {
     meta.setAttribute('content', '#FFFFFF')
@@ -106,6 +107,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   window.localStorage.clear()
+  window.sessionStorage.clear()
   document.title = 'Personal Learning & Retention Platform'
   window.history.replaceState({}, '', '/')
 })
@@ -135,18 +137,19 @@ describe('authenticated source capture and navigation shell', () => {
     const text = '  First line\nSecond line  '
     let resolveSave!: (value: ReturnType<typeof response>) => void
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
-    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: text } })
+    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: text } })
     fireEvent.click(screen.getByRole('button', { name: 'Add optional details' }))
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Biology' } })
     fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'Cells' } })
-    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'Book' } })
+    fireEvent.change(screen.getByLabelText('Book, URL, or lecture'), { target: { value: 'Book' } })
     fireEvent.change(screen.getByLabelText('Tags (comma-separated)'), { target: { value: 'one, two' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(screen.queryByText(/Source saved/)).toBeNull()
-    expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe(text)
+    expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe(text)
     expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sources/capture-and-process', {
       method: 'POST',
       cache: 'no-store',
+      signal: expect.any(AbortSignal),
       headers: { Authorization: 'Bearer ' + 'access-1', 'Content-Type': 'application/json' },
       body: JSON.stringify({ originalText: text, subject: 'Biology', topic: 'Cells', source: 'Book', tags: ['one', 'two'] }),
     })
@@ -162,7 +165,7 @@ describe('authenticated source capture and navigation shell', () => {
     }, 200)))
     expect(await screen.findByText('Source saved and knowledge extracted. Generated 2 recall items · first recall scheduled in 24 hours. 1 concept needs review.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Practice now' })).toBeTruthy()
-    expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe('')
     expect(screen.queryByText('Your sources')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'View in Sources' }))
@@ -175,7 +178,7 @@ describe('authenticated source capture and navigation shell', () => {
 
   it('shows graceful fallback notice when AI is unconsented or unavailable without losing the saved source', async () => {
     await signedIn()
-    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Unconsented notes' } })
+    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Unconsented notes' } })
     fetchMock.mockResolvedValueOnce(response({
       source: source('src-1', 'Unconsented notes'),
       saved: true,
@@ -189,7 +192,7 @@ describe('authenticated source capture and navigation shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByText(/Automatic AI processing was skipped because external AI consent has not been granted/)).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Unavailable notes' } })
+    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Unavailable notes' } })
     fetchMock.mockResolvedValueOnce(response({
       source: { ...source('src-2', 'Unavailable notes'), subject: null, topic: null },
       saved: true,
@@ -291,9 +294,10 @@ describe('authenticated source capture and navigation shell', () => {
     await signedIn()
     const initialRequestCount = fetchMock.mock.calls.length
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
-    expect(screen.getByText('Original text must not be empty.')).toBeTruthy()
+    expect(screen.getByText('Study notes must not be empty.')).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledTimes(initialRequestCount)
-    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Keep me' } })
+    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Keep me' } })
+    expect(screen.queryByText('Study notes must not be empty.')).toBeNull()
     fetchMock.mockResolvedValueOnce(response({}, 401))
       .mockResolvedValueOnce(response({ errors: { originalText: ['Invalid source.'] } }, 400))
       .mockRejectedValueOnce(new Error('Network unavailable'))
@@ -303,7 +307,7 @@ describe('authenticated source capture and navigation shell', () => {
     expect(await screen.findByText('Invalid source.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByText('Network unavailable')).toBeTruthy()
-    expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('Keep me')
+    expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe('Keep me')
     expect(screen.queryByText(/Source saved/)).toBeNull()
   })
 
@@ -404,7 +408,7 @@ describe('authenticated source capture and navigation shell', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/review-sessions/daily', expect.objectContaining({ method: 'POST' })))
   })
 
-  it('shows due-topic chips on the workspace and launches a focused review for the selected concept', async () => {
+  it('shows due-topic chips on the workspace, caps overflow with +N more toggle, and launches focused review', async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
       if (url === '/api/v1/dashboard/progress') {
@@ -412,30 +416,24 @@ describe('authenticated source capture and navigation shell', () => {
           ...emptyProgress,
           counts: {
             ...emptyProgress.counts,
-            activeRetrievalItems: 4,
-            due: { due: 2, overdue: 1 },
+            activeRetrievalItems: 10,
+            due: { due: 6, overdue: 1 },
           },
         }))
       }
       if (url === '/api/v1/review-sessions/due') {
         return Promise.resolve(response({
-          totalDueCount: 2,
+          totalDueCount: 6,
           overdueCount: 1,
           newCount: 0,
           estimatedSessionLimit: 20,
           remainingBacklogCount: 0,
           topics: [
-            {
-              conceptId: 'concept-mitosis',
-              conceptName: 'Mitosis',
-              subject: 'Biology',
-              topic: 'Cell Division',
-              dueCount: 2,
-              overdueCount: 1,
-              newCount: 0,
-              earliestDueAt: '2026-12-01T10:00:00Z',
-              lowestRetrievability: 0.72,
-            },
+            { conceptId: 'concept-mitosis', conceptName: 'Mitosis', subject: 'Biology', topic: 'Cell Division', dueCount: 2, overdueCount: 1, newCount: 0, earliestDueAt: '2026-12-01T10:00:00Z', lowestRetrievability: 0.72 },
+            { conceptId: 'concept-2', conceptName: 'Meiosis', subject: 'Biology', topic: 'Cell Division', dueCount: 1, overdueCount: 0, newCount: 0, earliestDueAt: '2026-12-01T10:00:00Z', lowestRetrievability: 0.75 },
+            { conceptId: 'concept-3', conceptName: 'Osmosis', subject: 'Biology', topic: 'Membranes', dueCount: 1, overdueCount: 0, newCount: 0, earliestDueAt: '2026-12-01T10:00:00Z', lowestRetrievability: 0.78 },
+            { conceptId: 'concept-4', conceptName: 'Diffusion', subject: 'Biology', topic: 'Membranes', dueCount: 1, overdueCount: 0, newCount: 0, earliestDueAt: '2026-12-01T10:00:00Z', lowestRetrievability: 0.8 },
+            { conceptId: 'concept-5', conceptName: 'Glycolysis', subject: 'Biology', topic: 'Metabolism', dueCount: 1, overdueCount: 0, newCount: 0, earliestDueAt: '2026-12-01T10:00:00Z', lowestRetrievability: 0.82 },
           ],
         }))
       }
@@ -453,6 +451,9 @@ describe('authenticated source capture and navigation shell', () => {
     render(<App />)
     authChange(session('user-1', 'access-1'))
     const chip = await screen.findByRole('button', { name: 'Mitosis (2)' })
+    expect(screen.queryByRole('button', { name: 'Glycolysis (1)' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '+1 more' }))
+    expect(screen.getByRole('button', { name: 'Glycolysis (1)' })).toBeTruthy()
     fireEvent.click(chip)
     expect(await screen.findByText('Recall review')).toBeTruthy()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -503,19 +504,31 @@ describe('authenticated source capture and navigation shell', () => {
     authChange(session('user-1', 'user1-token-b'))
     expect(screen.queryByRole('dialog')).toBeNull()
 
-    // Unsaved draft in Original text survives switching to Settings and back
-    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Unsaved multi-page draft' } })
+    // Unsaved draft in Study notes survives switching to Settings and back, and URL resets cleanly to Capture
+    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Unsaved multi-page draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Review session' })).toBeTruthy()
+    expect(window.location.search).toBe('?view=settings')
     fireEvent.click(screen.getByRole('button', { name: 'Capture' }))
-    expect((screen.getByLabelText('Original text') as HTMLInputElement).value).toBe('Unsaved multi-page draft')
+    expect(window.location.search).toBe('')
+    expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe('Unsaved multi-page draft')
 
-    // Direct user-to-user switch immediately clears previous user's due count & title
+    // Direct user-to-user switch immediately clears previous user's due count, title, and capture draft without resurrecting it on unmount
     authChange(session('user-2', 'user2-token'))
     expect(screen.queryByText('2 items ready for recall')).toBeNull()
     expect(document.title).toBe('Personal Learning & Retention Platform')
+    expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe('')
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-1')).toBeNull()
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft-owner')).toBe('user-2')
     await act(async () => resolveUser2Progress(response(emptyProgress)))
     expect(screen.queryByText('2 items ready for recall')).toBeNull()
+
+    // Typing a draft for user-2 then signing out must leave sessionStorage completely clean
+    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'User 2 private draft' } })
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-2')).toContain('User 2 private draft')
+    authChange(null)
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-2')).toBeNull()
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft-owner')).toBeNull()
   })
 
   it('opens the Review tab directly when ?tab=review is present in the URL', async () => {
@@ -525,14 +538,18 @@ describe('authenticated source capture and navigation shell', () => {
     expect(await screen.findByText('Recall review')).toBeTruthy()
   })
 
-  it('opens the Sources view directly when ?view=sources or ?tab=sources is present in the URL', async () => {
+  it('opens the Sources view directly when ?view=sources or ?tab=sources is present in the URL and clears query when returning to Capture', async () => {
     window.history.replaceState({}, '', '/?view=sources')
     render(<App />)
     authChange(session('user-1', 'access-1'))
     expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Skip to main content' }).getAttribute('href')).toBe('#main-content')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Capture' }))
+    expect(window.location.search).toBe('')
   })
 
-  it('renders mobile bottom navigation with five destinations and due badge on small viewports', async () => {
+  it('renders mobile bottom navigation with five destinations and accessible due badge on small viewports', async () => {
     mockMobileViewport(true)
     fetchMock.mockImplementation((url: string) => {
       if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
@@ -560,7 +577,7 @@ describe('authenticated source capture and navigation shell', () => {
     expect(getComputedStyle(buttons[0]).borderRadius).toBe('0px')
     expect(screen.getByRole('button', { name: 'Capture' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('button', { name: 'Sources' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Review/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Review, 4 due' })).toBeTruthy()
     expect(screen.getByText('4')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Progress' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
@@ -591,7 +608,7 @@ describe('authenticated source capture and navigation shell', () => {
     expect(window.localStorage.getItem('learning-platform.theme-mode')).toBe('light')
   })
 
-  it('shows caught-up next recall banner and wires Practice new items and Practice now with includeEarlyNew', async () => {
+  it('shows caught-up next recall banner with inline date and wires Practice new items and Practice now with includeEarlyNew', async () => {
     const nextDueAt = new Date(Date.now() + 24 * 3_600_000).toISOString()
     fetchMock.mockImplementation((url: string) => {
       if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
@@ -632,7 +649,7 @@ describe('authenticated source capture and navigation shell', () => {
 
     render(<App />)
     authChange(session('user-1', 'access-1'))
-    expect(await screen.findByText(/All caught up · next recall in/)).toBeTruthy()
+    expect(await screen.findByText(/All caught up · next recall in .+\(.+\)/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Practice new items' }))
     expect(await screen.findByText('Recall review')).toBeTruthy()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -645,7 +662,7 @@ describe('authenticated source capture and navigation shell', () => {
 
     fetchMock.mockClear()
     fireEvent.click(screen.getByRole('button', { name: 'Capture' }))
-    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Fresh capture notes' } })
+    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Fresh capture notes' } })
     fetchMock.mockImplementationOnce(() => Promise.resolve(response({
       source: source('src-early', 'Fresh capture notes'),
       saved: true,
@@ -724,7 +741,7 @@ describe('authenticated source capture and navigation shell', () => {
 
     await signedIn()
 
-    fireEvent.change(screen.getByLabelText('Original text'), { target: { value: 'Temporary captured note' } })
+    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Temporary captured note' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByRole('button', { name: 'Practice now' })).toBeTruthy()
 

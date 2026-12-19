@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Chip,
   Dialog,
   DialogActions,
@@ -11,13 +13,17 @@ import {
   Divider,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material'
+import { alpha } from '@mui/material/styles'
 import type { RotationDegrees } from './imagePreprocessor'
+import { SourceMarkdownPreview } from './SourceMarkdownPreview'
 
 export type MergeNotesMode = 'insert' | 'append' | 'replace'
 
-export type VerificationPageStatus = 'verified' | 'warnings' | 'failed' | 'retrying'
+export type VerificationPageStatus = 'reviewed' | 'unreviewed' | 'warnings' | 'failed' | 'retrying'
 
 export interface VerificationPage {
   id: string
@@ -29,6 +35,7 @@ export interface VerificationPage {
   hasIllegibleText: boolean
   failed: boolean
   retrying: boolean
+  reviewed?: boolean
   error?: string
 }
 
@@ -37,16 +44,24 @@ export interface ImageVerificationViewProps {
   currentIndex: number
   onSelectPage: (index: number) => void
   onChangeMarkdown: (pageId: string, markdown: string) => void
+  onToggleReviewed?: (pageId: string) => void
   onRetryHigherAccuracy: (pageId: string) => void
   onRemovePage: (pageId: string) => void
   onMerge: (mode: MergeNotesMode) => void
   onBackToStaging?: () => void
   onCancel: () => void
+  onGrantConsent?: () => void
   hasExistingNotes: boolean
   busy?: boolean
+  inDialog?: boolean
   summaryMessage?: string
   batchError?: string
   consentRequiredError?: boolean
+  discardConfirmation?: {
+    message: string
+    onConfirm: () => void
+    onCancel: () => void
+  }
 }
 
 const MIN_ZOOM = 1
@@ -63,12 +78,13 @@ export function getVerificationPageStatus(page: VerificationPage): VerificationP
   ) {
     return 'warnings'
   }
-  return 'verified'
+  if (page.reviewed) return 'reviewed'
+  return 'unreviewed'
 }
 
 function statusChipProps(status: VerificationPageStatus): {
   label: string
-  color: 'success' | 'warning' | 'error' | 'info'
+  color: 'success' | 'warning' | 'error' | 'info' | 'default'
 } {
   switch (status) {
     case 'retrying':
@@ -77,8 +93,50 @@ function statusChipProps(status: VerificationPageStatus): {
       return { label: 'Failed', color: 'error' }
     case 'warnings':
       return { label: 'Needs review', color: 'warning' }
-    case 'verified':
-      return { label: 'Verified', color: 'success' }
+    case 'reviewed':
+      return { label: 'Reviewed', color: 'success' }
+    case 'unreviewed':
+      return { label: 'Unreviewed', color: 'default' }
+  }
+}
+
+function StatusGlyph({ status }: { status: VerificationPageStatus }) {
+  switch (status) {
+    case 'reviewed':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+      )
+    case 'warnings':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+          <path d="M12 9v4" />
+          <path d="M12 17h.01" />
+        </svg>
+      )
+    case 'failed':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <path d="m15 9-6 6" />
+          <path d="m9 9 6 6" />
+        </svg>
+      )
+    case 'retrying':
+      return (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+          <path d="M21 3v6h-6" />
+        </svg>
+      )
+    case 'unreviewed':
+      return (
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
+          <circle cx="5" cy="5" r="3" />
+        </svg>
+      )
   }
 }
 
@@ -87,19 +145,25 @@ export function ImageVerificationView({
   currentIndex,
   onSelectPage,
   onChangeMarkdown,
+  onToggleReviewed,
   onRetryHigherAccuracy,
   onRemovePage,
   onMerge,
   onBackToStaging,
   onCancel,
+  onGrantConsent,
   hasExistingNotes,
   busy = false,
+  inDialog = false,
   summaryMessage,
   batchError,
   consentRequiredError = false,
+  discardConfirmation,
 }: ImageVerificationViewProps) {
   const [zoomDialogOpen, setZoomDialogOpen] = useState(false)
   const [zoomLevel, setZoomLevel] = useState(1)
+  const [editorMode, setEditorMode] = useState<'write' | 'preview'>('write')
+  const [confirmingReplace, setConfirmingReplace] = useState(false)
 
   if (pages.length === 0) {
     return null
@@ -112,6 +176,11 @@ export function ImageVerificationView({
   const hasIllegible =
     currentPage.hasIllegibleText || /\[illegible\]/i.test(currentPage.extractedMarkdown)
 
+  const pageStatuses = pages.map((page) => getVerificationPageStatus(page))
+  const attentionCount = pageStatuses.filter(
+    (status) => status === 'warnings' || status === 'failed',
+  ).length
+
   const anyRetrying = pages.some((page) => page.retrying)
   const hasMergeableContent = pages.some(
     (page) => page.extractedMarkdown.trim().length > 0,
@@ -120,6 +189,7 @@ export function ImageVerificationView({
 
   function handleSelectPage(nextIndex: number) {
     setZoomLevel(1)
+    setConfirmingReplace(false)
     onSelectPage(nextIndex)
   }
 
@@ -135,17 +205,36 @@ export function ImageVerificationView({
     setZoomLevel(1)
   }
 
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (zoomDialogOpen) return
+    if (event.altKey && event.key === 'ArrowLeft' && safeIndex > 0 && !busy) {
+      event.preventDefault()
+      handleSelectPage(safeIndex - 1)
+    } else if (event.altKey && event.key === 'ArrowRight' && safeIndex < pages.length - 1 && !busy) {
+      event.preventDefault()
+      handleSelectPage(safeIndex + 1)
+    }
+  }
+
+  const isRotatedQuarter = currentPage.rotationDegrees === 90 || currentPage.rotationDegrees === 270
+  const imageZoomWidth = zoomLevel === 1 ? 'auto' : `${Math.round(zoomLevel * 100)}%`
+
   return (
     <Box
       role="region"
       aria-label="Verify extracted notes"
-      sx={{
-        p: { xs: 2, sm: 2.5 },
-        border: 1,
-        borderColor: 'divider',
-        borderRadius: 2,
-        bgcolor: 'background.default',
-      }}
+      onKeyDown={handleKeyDown}
+      sx={
+        inDialog
+          ? { p: 0 }
+          : {
+              p: { xs: 2, sm: 2.5 },
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: 2,
+              bgcolor: 'background.default',
+            }
+      }
     >
       <Stack spacing={2}>
         <Stack
@@ -154,7 +243,7 @@ export function ImageVerificationView({
           sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
         >
           <Box>
-            <Typography component="h3" variant="h6">
+            <Typography id={inDialog ? 'image-extraction-dialog-title' : undefined} component="h3" variant="h6">
               Verify extracted notes
             </Typography>
             <Typography variant="body2" color="text.secondary">
@@ -172,21 +261,43 @@ export function ImageVerificationView({
           </Button>
         </Stack>
 
+        {discardConfirmation && (
+          <Alert
+            severity="warning"
+            action={(
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={discardConfirmation.onCancel}>
+                  Keep editing
+                </Button>
+                <Button size="small" variant="contained" color="warning" sx={{ minHeight: 44 }} onClick={discardConfirmation.onConfirm}>
+                  Discard
+                </Button>
+              </Stack>
+            )}
+          >
+            {discardConfirmation.message}
+          </Alert>
+        )}
+
         {summaryMessage && <Alert severity="success">{summaryMessage}</Alert>}
         {batchError && (
-          <Alert severity={consentRequiredError ? 'warning' : 'error'}>
+          <Alert
+            severity={consentRequiredError ? 'warning' : 'error'}
+            action={
+              consentRequiredError && onGrantConsent ? (
+                <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={onGrantConsent}>
+                  Review &amp; grant consent
+                </Button>
+              ) : undefined
+            }
+          >
             {batchError}
           </Alert>
         )}
 
         <Stack
-          direction="row"
-          spacing={1}
+          spacing={1.25}
           sx={{
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 1,
             p: 1.25,
             border: 1,
             borderColor: 'divider',
@@ -194,41 +305,141 @@ export function ImageVerificationView({
             bgcolor: 'background.paper',
           }}
         >
-          <Button
-            type="button"
-            variant="outlined"
-            color="secondary"
-            size="small"
-            disabled={safeIndex === 0 || busy}
-            sx={{ minHeight: 44, minWidth: 44 }}
-            onClick={() => handleSelectPage(safeIndex - 1)}
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 1,
+            }}
           >
-            Previous
-          </Button>
-
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
-            <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              Page {safeIndex + 1} of {pages.length}
-            </Typography>
-            <Chip
-              size="small"
+            <Button
+              type="button"
               variant="outlined"
-              color={chipProps.color}
-              label={chipProps.label}
-            />
+              color="secondary"
+              size="small"
+              disabled={safeIndex === 0 || busy}
+              sx={{ minHeight: 44, minWidth: 44 }}
+              onClick={() => handleSelectPage(safeIndex - 1)}
+            >
+              Previous
+            </Button>
+
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                Page {safeIndex + 1} of {pages.length}
+              </Typography>
+              <Chip
+                size="small"
+                variant="outlined"
+                color={chipProps.color}
+                label={chipProps.label}
+              />
+              {onToggleReviewed && (pageStatus === 'unreviewed' || pageStatus === 'reviewed') && (
+                <Button
+                  type="button"
+                  size="small"
+                  variant={pageStatus === 'reviewed' ? 'text' : 'outlined'}
+                  color={pageStatus === 'reviewed' ? 'secondary' : 'primary'}
+                  sx={{ minHeight: 44 }}
+                  onClick={() => onToggleReviewed(currentPage.id)}
+                >
+                  {pageStatus === 'reviewed' ? 'Mark unreviewed' : 'Mark reviewed'}
+                </Button>
+              )}
+            </Stack>
+
+            <Button
+              type="button"
+              variant="outlined"
+              color="secondary"
+              size="small"
+              disabled={safeIndex >= pages.length - 1 || busy}
+              sx={{ minHeight: 44, minWidth: 44 }}
+              onClick={() => handleSelectPage(safeIndex + 1)}
+            >
+              Next
+            </Button>
           </Stack>
 
-          <Button
-            type="button"
-            variant="outlined"
-            color="secondary"
-            size="small"
-            disabled={safeIndex >= pages.length - 1 || busy}
-            sx={{ minHeight: 44, minWidth: 44 }}
-            onClick={() => handleSelectPage(safeIndex + 1)}
-          >
-            Next
-          </Button>
+          {pages.length > 1 && (
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1,
+                pt: 0.75,
+                borderTop: 1,
+                borderColor: 'divider',
+              }}
+            >
+              <Stack
+                direction="row"
+                spacing={0.75}
+                role="navigation"
+                aria-label="Extracted pages"
+                sx={{ flexWrap: 'wrap', gap: 0.75 }}
+              >
+                {pages.map((page, index) => {
+                  const status = pageStatuses[index]
+                  const statusLabel = statusChipProps(status).label
+                  const isActive = index === safeIndex
+                  const colorTone =
+                    status === 'failed'
+                      ? 'error.main'
+                      : status === 'warnings'
+                        ? 'warning.main'
+                        : status === 'reviewed'
+                          ? 'success.main'
+                          : 'text.secondary'
+                  return (
+                    <Button
+                      key={page.id}
+                      type="button"
+                      size="small"
+                      variant={isActive ? 'contained' : 'outlined'}
+                      color={isActive ? 'primary' : 'inherit'}
+                      aria-current={isActive ? 'step' : undefined}
+                      aria-label={`Page ${index + 1}: ${statusLabel}`}
+                      disabled={busy}
+                      onClick={() => handleSelectPage(index)}
+                      sx={{
+                        minHeight: 44,
+                        minWidth: 44,
+                        px: 1.25,
+                        gap: 0.5,
+                        fontVariantNumeric: 'tabular-nums',
+                        borderColor: isActive ? 'primary.main' : 'divider',
+                        color: isActive ? 'primary.contrastText' : 'text.primary',
+                      }}
+                    >
+                      <span>{index + 1}</span>
+                      <Box
+                        component="span"
+                        sx={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          color: isActive ? 'inherit' : colorTone,
+                        }}
+                      >
+                        <StatusGlyph status={status} />
+                      </Box>
+                    </Button>
+                  )
+                })}
+              </Stack>
+              {attentionCount > 0 && (
+                <Typography variant="caption" color="warning.main" sx={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
+                  {attentionCount} of {pages.length} {pages.length === 1 ? 'page needs' : 'pages need'} attention
+                </Typography>
+              )}
+            </Stack>
+          )}
         </Stack>
 
         <Box
@@ -249,33 +460,55 @@ export function ImageVerificationView({
             }}
           >
             <Box
+              data-testid="inline-photo-scroll-container"
               sx={{
                 position: 'relative',
-                height: { xs: 148, md: 360 },
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
+                height: { xs: 168, md: 360 },
                 overflow: 'auto',
+                display: 'grid',
+                placeItems: zoomLevel > 1 ? 'start' : 'center',
                 bgcolor: 'background.default',
                 p: 1,
               }}
             >
               {currentPage.previewUrl ? (
-                <Box
-                  component="img"
-                  src={currentPage.previewUrl}
-                  alt={`Page ${safeIndex + 1}: ${currentPage.fileName}`}
+                <ButtonBase
+                  type="button"
+                  aria-label={`Expand Page ${safeIndex + 1} photo`}
                   onClick={() => setZoomDialogOpen(true)}
                   sx={{
-                    maxWidth: '100%',
-                    maxHeight: '100%',
-                    objectFit: 'contain',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: imageZoomWidth,
+                    maxWidth: zoomLevel === 1 ? '100%' : 'none',
+                    maxHeight: zoomLevel === 1 ? '100%' : 'none',
+                    margin: 'auto',
+                    borderRadius: 1,
                     cursor: 'zoom-in',
-                    transform: `rotate(${currentPage.rotationDegrees}deg) scale(${zoomLevel})`,
-                    transformOrigin: 'center center',
-                    transition: 'transform 150ms ease',
+                    '&:focus-visible': {
+                      outline: (theme) => `2px solid ${theme.palette.primary.main}`,
+                      outlineOffset: 2,
+                    },
                   }}
-                />
+                >
+                  <Box
+                    component="img"
+                    src={currentPage.previewUrl}
+                    alt={`Page ${safeIndex + 1}: ${currentPage.fileName}`}
+                    sx={{
+                      display: 'block',
+                      width: zoomLevel === 1 ? 'auto' : '100%',
+                      maxWidth: zoomLevel === 1 ? '100%' : 'none',
+                      maxHeight: zoomLevel === 1 ? (isRotatedQuarter ? 280 : 340) : 'none',
+                      height: 'auto',
+                      objectFit: 'contain',
+                      transform: currentPage.rotationDegrees !== 0 ? `rotate(${currentPage.rotationDegrees}deg)` : 'none',
+                      transformOrigin: 'center center',
+                      transition: 'transform 150ms ease',
+                    }}
+                  />
+                </ButtonBase>
               ) : (
                 <Typography variant="body2" color="text.secondary">
                   Preview unavailable
@@ -311,8 +544,15 @@ export function ImageVerificationView({
                     sx={{ minHeight: 44, minWidth: 44 }}
                     onClick={handleZoomOut}
                   >
-                    -
+                    −
                   </Button>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ minWidth: 38, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {Math.round(zoomLevel * 100)}%
+                  </Typography>
                   <Button
                     type="button"
                     size="small"
@@ -380,17 +620,66 @@ export function ImageVerificationView({
               </Stack>
             )}
 
-            <TextField
-              label={`Page ${safeIndex + 1} extracted Markdown`}
-              placeholder="Extracted Markdown will appear here…"
-              multiline
-              minRows={8}
-              maxRows={18}
-              fullWidth
-              disabled={currentPage.retrying}
-              value={currentPage.extractedMarkdown}
-              onChange={(event) => onChangeMarkdown(currentPage.id, event.target.value)}
-            />
+            <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+              <ToggleButtonGroup
+                exclusive
+                size="small"
+                value={editorMode}
+                aria-label="Markdown editor mode"
+                onChange={(_event, nextMode: 'write' | 'preview' | null) => {
+                  if (nextMode) setEditorMode(nextMode)
+                }}
+              >
+                <ToggleButton value="write" sx={{ minHeight: 44, px: 1.5 }}>
+                  Edit Markdown
+                </ToggleButton>
+                <ToggleButton value="preview" sx={{ minHeight: 44, px: 1.5 }}>
+                  Preview
+                </ToggleButton>
+              </ToggleButtonGroup>
+            </Stack>
+
+            {editorMode === 'write' ? (
+              <TextField
+                label={`Page ${safeIndex + 1} extracted Markdown`}
+                placeholder="Extracted Markdown will appear here…"
+                multiline
+                minRows={8}
+                maxRows={18}
+                fullWidth
+                disabled={currentPage.retrying}
+                value={currentPage.extractedMarkdown}
+                onChange={(event) => onChangeMarkdown(currentPage.id, event.target.value)}
+              />
+            ) : (
+              <Box
+                role="region"
+                aria-label={`Page ${safeIndex + 1} Markdown preview`}
+                sx={{
+                  minHeight: 204,
+                  maxHeight: 420,
+                  overflow: 'auto',
+                  p: 2,
+                  border: 1,
+                  borderColor: 'divider',
+                  borderRadius: 2,
+                  bgcolor: 'background.paper',
+                }}
+              >
+                {currentPage.extractedMarkdown.trim() ? (
+                  <SourceMarkdownPreview
+                    markdown={currentPage.extractedMarkdown}
+                    component="div"
+                    variant="body1"
+                    clampLines={false}
+                  />
+                ) : (
+                  <Typography variant="body2" color="text.secondary">
+                    Nothing extracted for this page yet.
+                  </Typography>
+                )}
+              </Box>
+            )}
 
             <Stack
               direction="row"
@@ -420,6 +709,33 @@ export function ImageVerificationView({
             </Stack>
           </Stack>
         </Box>
+
+        {confirmingReplace && (
+          <Alert
+            severity="warning"
+            action={(
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={() => setConfirmingReplace(false)}>
+                  Keep existing
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="warning"
+                  sx={{ minHeight: 44 }}
+                  onClick={() => {
+                    setConfirmingReplace(false)
+                    onMerge('replace')
+                  }}
+                >
+                  Confirm replace
+                </Button>
+              </Stack>
+            )}
+          >
+            This will overwrite the notes currently in your capture form. You can still undo immediately afterward.
+          </Alert>
+        )}
 
         <Divider />
 
@@ -452,7 +768,7 @@ export function ImageVerificationView({
                   color="secondary"
                   disabled={!canMerge}
                   sx={{ minHeight: 44 }}
-                  onClick={() => onMerge('replace')}
+                  onClick={() => setConfirmingReplace(true)}
                 >
                   Replace
                 </Button>
@@ -493,14 +809,14 @@ export function ImageVerificationView({
         </DialogTitle>
         <DialogContent dividers>
           <Box
+            data-testid="expanded-photo-scroll-container"
             sx={{
               minHeight: 280,
               maxHeight: '70vh',
               overflow: 'auto',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              bgcolor: 'background.default',
+              display: 'grid',
+              placeItems: zoomLevel > 1 ? 'start' : 'center',
+              bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.04 : 0.03),
               p: 1,
             }}
           >
@@ -510,10 +826,14 @@ export function ImageVerificationView({
                 src={currentPage.previewUrl}
                 alt={`Expanded Page ${safeIndex + 1}: ${currentPage.fileName}`}
                 sx={{
-                  maxWidth: '100%',
-                  maxHeight: '65vh',
+                  display: 'block',
+                  width: imageZoomWidth,
+                  maxWidth: zoomLevel === 1 ? '100%' : 'none',
+                  maxHeight: zoomLevel === 1 ? '65vh' : 'none',
+                  height: 'auto',
+                  margin: 'auto',
                   objectFit: 'contain',
-                  transform: `rotate(${currentPage.rotationDegrees}deg) scale(${zoomLevel})`,
+                  transform: currentPage.rotationDegrees !== 0 ? `rotate(${currentPage.rotationDegrees}deg)` : 'none',
                   transformOrigin: 'center center',
                   transition: 'transform 150ms ease',
                 }}
@@ -533,7 +853,7 @@ export function ImageVerificationView({
             >
               Zoom out
             </Button>
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
               {Math.round(zoomLevel * 100)}%
             </Typography>
             <Button

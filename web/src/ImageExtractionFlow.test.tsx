@@ -48,9 +48,24 @@ describe('ImageExtractionFlow', () => {
       />,
     )
 
-    expect(screen.getByText(/Selected note photos \(with EXIF metadata stripped\)/)).toBeTruthy()
+    expect(screen.getByText(/Selected note photos \(with location and camera metadata removed\).*provider storage disabled/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Add more pages/ })).toBeNull()
 
     const fileInput = screen.getByTestId('image-extraction-file-input') as HTMLInputElement
+    fireEvent.change(fileInput, {
+      target: {
+        files: [makeImageFile('only-one.jpg')],
+      },
+    })
+    // Reorder buttons stay hidden for a single staged page
+    expect(screen.queryByRole('button', { name: 'Move Page 1 up' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Move Page 1 down' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Page 1' }))
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:preview-1')
+    createObjectUrlSpy.mockClear()
+    revokeObjectUrlSpy.mockClear()
+    urlCounter = 1
+
     fireEvent.change(fileInput, {
       target: {
         files: [
@@ -186,7 +201,7 @@ describe('ImageExtractionFlow', () => {
     expect(onExtracted.mock.calls[0][0]).toHaveLength(3)
   })
 
-  it('handles 428 consent required across 3 staged pages with Settings guidance and no stuck preprocessing state', async () => {
+  it('handles 428 consent required across 3 staged pages with grant-consent action and no stuck preprocessing state', async () => {
     vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
       blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
       fileName: file.name,
@@ -205,11 +220,13 @@ describe('ImageExtractionFlow', () => {
       ),
     )
 
+    const onGrantConsent = vi.fn()
     render(
       <ImageExtractionFlow
         token="access-token"
         status={defaultStatus}
         onClose={vi.fn()}
+        onGrantConsent={onGrantConsent}
       />,
     )
 
@@ -227,9 +244,11 @@ describe('ImageExtractionFlow', () => {
 
     expect(
       await screen.findByText(
-        /Review and accept the current AI provider disclosure before extracting text from images\. Grant consent in Settings, then try again — your staged pages are still here\./,
+        /Review and accept the current AI provider disclosure before extracting text from images\./,
       ),
     ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Review & grant consent' }))
+    expect(onGrantConsent).toHaveBeenCalledTimes(1)
     // All staged pages are preserved and none remain stuck in preprocessing or extracting
     expect(screen.getByText('p1.jpg')).toBeTruthy()
     expect(screen.getByText('p2.jpg')).toBeTruthy()
@@ -360,11 +379,13 @@ describe('ImageExtractionFlow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
     expect(await screen.findByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
     expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+    expect(screen.getByText('Unreviewed')).toBeTruthy()
 
-    // Edit page 1 inline
+    // Edit page 1 inline -> marks page 1 Reviewed
     fireEvent.change(screen.getByLabelText('Page 1 extracted Markdown'), {
       target: { value: 'Page 1 user edit' },
     })
+    expect(screen.getByText('Reviewed')).toBeTruthy()
 
     // Go to page 2 and retry with higher accuracy
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -372,7 +393,7 @@ describe('ImageExtractionFlow', () => {
     expect(screen.getByText('Blurry line')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry (higher accuracy)' }))
-    expect(await screen.findByText('Verified')).toBeTruthy()
+    expect(await screen.findByText('Reviewed')).toBeTruthy()
     expect((screen.getByLabelText('Page 2 extracted Markdown') as HTMLTextAreaElement).value).toBe(
       'Page 2 high accuracy fixed',
     )
@@ -392,6 +413,67 @@ describe('ImageExtractionFlow', () => {
     expect(screen.getByText('Page 1 of 1')).toBeTruthy()
     expect((screen.getByLabelText('Page 1 extracted Markdown') as HTMLTextAreaElement).value).toBe(
       'Page 1 user edit',
+    )
+  })
+
+  it('preserves already-extracted pages and manual edits when returning Back to photos to add a new page', async () => {
+    vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
+      blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
+      fileName: file.name,
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      originalWidth: 800,
+      originalHeight: 600,
+    }))
+
+    const extractSpy = vi.spyOn(extractionApi, 'extractTextFromImage')
+      .mockResolvedValueOnce({
+        extractedMarkdown: 'Page 1 initial',
+        warnings: [],
+        hasIllegibleText: false,
+      })
+      .mockResolvedValueOnce({
+        extractedMarkdown: 'Page 2 added later',
+        warnings: [],
+        hasIllegibleText: false,
+      })
+
+    render(
+      <ImageExtractionFlow
+        token="access-token"
+        status={defaultStatus}
+        onClose={vi.fn()}
+      />,
+    )
+
+    fireEvent.change(screen.getByTestId('image-extraction-file-input'), {
+      target: { files: [makeImageFile('p1.jpg')] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
+    expect(await screen.findByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Page 1 extracted Markdown'), {
+      target: { value: 'Page 1 edited carefully' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to photos' }))
+    expect(screen.getByRole('button', { name: 'Return to verification' })).toBeTruthy()
+
+    fireEvent.change(screen.getByTestId('image-extraction-file-input'), {
+      target: { files: [makeImageFile('p2.jpg')] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Extract 1 new page' }))
+    expect(await screen.findByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
+
+    // Page 1 was NOT re-extracted and kept its manual edit
+    expect(extractSpy).toHaveBeenCalledTimes(2)
+    expect((screen.getByLabelText('Page 1 extracted Markdown') as HTMLTextAreaElement).value).toBe(
+      'Page 1 edited carefully',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect((screen.getByLabelText('Page 2 extracted Markdown') as HTMLTextAreaElement).value).toBe(
+      'Page 2 added later',
     )
   })
 
@@ -451,7 +533,7 @@ describe('ImageExtractionFlow', () => {
     fireEvent.change(screen.getByLabelText('Page 2 extracted Markdown'), {
       target: { value: 'Page 2 manual transcription' },
     })
-    expect(screen.getByText('Verified')).toBeTruthy()
+    expect(screen.getByText('Reviewed')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Insert into notes' }))
     expect(onMergeNotes).toHaveBeenCalledWith(
@@ -460,7 +542,7 @@ describe('ImageExtractionFlow', () => {
     )
   })
 
-  it('ignores image paste during verification, clears [illegible] chip when resolved, and aborts retry on Cancel', async () => {
+  it('ignores image paste during verification, clears [illegible] chip when resolved, and confirms before aborting retry on Cancel', async () => {
     vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
       blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
       fileName: file.name,
@@ -511,22 +593,24 @@ describe('ImageExtractionFlow', () => {
     expect(imagePasteEvent.defaultPrevented).toBe(false)
     expect(screen.getByText('Page 1 of 1')).toBeTruthy()
 
-    // Resolving [illegible] inline clears the warning chip and switches status to Verified
+    // Resolving [illegible] inline clears the warning chip and switches status to Reviewed
     expect(screen.getByText('Contains [illegible] text')).toBeTruthy()
     expect(screen.getByText('Needs review')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Page 1 extracted Markdown'), {
       target: { value: 'Notes with clear word' },
     })
     expect(screen.queryByText('Contains [illegible] text')).toBeNull()
-    expect(screen.getByText('Verified')).toBeTruthy()
+    expect(screen.getByText('Reviewed')).toBeTruthy()
 
-    // Canceling mid-retry aborts the retry AbortSignal
+    // Canceling mid-retry asks for confirmation before discarding and aborting the retry AbortSignal
     fireEvent.click(screen.getByRole('button', { name: 'Retry (higher accuracy)' }))
     expect(await screen.findByText('Retrying…', { selector: '.MuiChip-label' })).toBeTruthy()
     expect(capturedRetrySignal).toBeDefined()
     expect(capturedRetrySignal?.aborted).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
     expect(capturedRetrySignal?.aborted).toBe(true)
     expect(onClose).toHaveBeenCalledTimes(1)
   })

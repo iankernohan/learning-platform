@@ -100,8 +100,16 @@ export function createSource(token: string, input: SourceInput): Promise<Learnin
   return request(token, '/api/v1/sources', { method: 'POST', body: JSON.stringify(input) })
 }
 
-export function captureAndProcessSource(token: string, input: SourceInput): Promise<CaptureAndProcessResult> {
-  return request(token, '/api/v1/sources/capture-and-process', { method: 'POST', body: JSON.stringify(input) })
+export function captureAndProcessSource(
+  token: string,
+  input: SourceInput,
+  options?: { signal?: AbortSignal },
+): Promise<CaptureAndProcessResult> {
+  return request(token, '/api/v1/sources/capture-and-process', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    ...(options?.signal ? { signal: options.signal } : {}),
+  })
 }
 
 export function deleteSource(token: string, sourceId: string): Promise<void> {

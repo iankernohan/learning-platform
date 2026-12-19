@@ -144,6 +144,17 @@ export function createAppTheme(mode: ThemeMode) {
       },
     },
     components: {
+      MuiCssBaseline: {
+        styleOverrides: (theme) => ({
+          '::selection': {
+            backgroundColor: alpha(theme.palette.primary.main, isDark ? 0.32 : 0.18),
+            color: theme.palette.text.primary,
+          },
+          'input, textarea': {
+            caretColor: theme.palette.primary.main,
+          },
+        }),
+      },
       MuiButton: {
         defaultProps: {
           disableElevation: true,

@@ -1,19 +1,39 @@
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { ClipboardEvent, FormEvent, KeyboardEvent } from 'react'
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
+  Chip,
+  CircularProgress,
   Collapse,
+  Dialog,
+  DialogContent,
+  IconButton,
+  LinearProgress,
   Paper,
+  Popover,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
+  useMediaQuery,
 } from '@mui/material'
+import { alpha, useTheme } from '@mui/material/styles'
+import {
+  readCaptureDraft,
+  removeCaptureDraft,
+  writeCaptureDraft,
+} from './captureDraft'
 import { ImageExtractionFlow } from './ImageExtractionFlow'
+import { isSupportedImageFile } from './imagePreprocessor'
 import type { MergeNotesMode } from './ImageVerificationView'
 import { getImageTextExtractionStatus } from './imageTextExtraction'
 import type { ImageTextExtractionStatus } from './imageTextExtraction'
+import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
+import { SourceMarkdownPreview } from './SourceMarkdownPreview'
 import { captureAndProcessSource } from './sources'
 import type { LearningSource } from './sources'
 
@@ -21,8 +41,61 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
 }
 
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === 'AbortError') ||
+    (error instanceof Error && error.name === 'AbortError')
+  )
+}
+
+function countWords(text: string): number {
+  const trimmed = text.trim()
+  if (!trimmed) return 0
+  return trimmed.split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token)).length
+}
+
+function parseTagList(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter(Boolean)
+}
+
+function CheckCircleIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  )
+}
+
+function CloseIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </svg>
+  )
+}
+
+function CameraIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+      <circle cx="12" cy="13" r="3" />
+    </svg>
+  )
+}
+
 export function CaptureCard({
   token,
+  userId,
+  isVisible = true,
+  consentGranted = null,
+  subjectSuggestions = [],
+  topicSuggestions = [],
+  onOpenConsent,
   onSourceCaptured,
   onSourceProcessed,
   onOpenSources,
@@ -30,40 +103,83 @@ export function CaptureCard({
   onPracticeNow,
 }: {
   token: string
+  userId?: string | null
+  isVisible?: boolean
+  consentGranted?: boolean | null
+  subjectSuggestions?: string[]
+  topicSuggestions?: string[]
+  onOpenConsent?: () => void
   onSourceCaptured?: (source: LearningSource) => void
   onSourceProcessed?: () => void
   onOpenSources?: () => void
   onReviewSource?: (source: LearningSource) => void
   onPracticeNow?: () => void
 }) {
+  const theme = useTheme()
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
+  const optionalDetailsId = useId()
+  const photoDialogId = useId()
+  const howItWorksId = useId()
+
+  const initialDraft = useMemo(() => (userId ? readCaptureDraft(userId) : null), [userId])
+
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+  const [textError, setTextError] = useState('')
   const [success, setSuccess] = useState('')
   const [fallbackNotice, setFallbackNotice] = useState('')
+  const [fallbackConsentRequired, setFallbackConsentRequired] = useState(false)
+  const [fallbackMayBeSaved, setFallbackMayBeSaved] = useState(false)
   const [lastSavedSource, setLastSavedSource] = useState<LearningSource | null>(null)
   const [generatedItemsCount, setGeneratedItemsCount] = useState(0)
-  const [showOptionalDetails, setShowOptionalDetails] = useState(false)
+  const [savedNeedsReviewCount, setSavedNeedsReviewCount] = useState(0)
+  const [showOptionalDetails, setShowOptionalDetails] = useState(
+    () => Boolean(initialDraft && (initialDraft.subject || initialDraft.topic || initialDraft.source || initialDraft.tags)),
+  )
   const [extractionStatus, setExtractionStatus] = useState<ImageTextExtractionStatus | null>(null)
   const [showImageExtraction, setShowImageExtraction] = useState(false)
-  const [originalText, setOriginalText] = useState('')
-  const [subject, setSubject] = useState('')
-  const [topic, setTopic] = useState('')
-  const [source, setSource] = useState('')
-  const [tags, setTags] = useState('')
-  const originalTextInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  const [pendingPhotoFiles, setPendingPhotoFiles] = useState<File[] | undefined>(undefined)
+  const [editorMode, setEditorMode] = useState<'write' | 'preview'>('write')
+  const [draftRestored, setDraftRestored] = useState(() => Boolean(initialDraft))
+  const [replacedPreviousText, setReplacedPreviousText] = useState<string | null>(null)
+  const [howItWorksAnchor, setHowItWorksAnchor] = useState<HTMLElement | null>(null)
 
-  function handleMergeExtractedNotes(markdown: string, mode: MergeNotesMode) {
-    setOriginalText((current) => {
-      if (mode === 'append' && current.trim()) {
-        return `${current.trimEnd()}\n\n${markdown}`
-      }
-      return markdown
-    })
-    setShowImageExtraction(false)
-    requestAnimationFrame(() => {
-      originalTextInputRef.current?.focus()
-    })
-  }
+  const [originalText, setOriginalText] = useState(() => initialDraft?.originalText ?? '')
+  const [subject, setSubject] = useState(() => initialDraft?.subject ?? '')
+  const [topic, setTopic] = useState(() => initialDraft?.topic ?? '')
+  const [source, setSource] = useState(() => initialDraft?.source ?? '')
+  const [tags, setTags] = useState(() => initialDraft?.tags ?? '')
+
+  const originalTextInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  const submitAbortRef = useRef<AbortController | null>(null)
+  const latestOriginalTextRef = useRef(originalText)
+  const photoFlowRequestCloseRef = useRef<(() => void) | null>(null)
+
+  // Keep latest text ref up to date and persist user-scoped draft synchronously while mounted.
+  // Never write back on unmount so sign-out or account switches cannot resurrect cleared drafts.
+  useEffect(() => {
+    latestOriginalTextRef.current = originalText
+    if (!userId) return
+    writeCaptureDraft({ originalText, subject, topic, source, tags }, userId)
+  }, [originalText, subject, topic, source, tags, userId])
+
+  useEffect(() => {
+    return () => {
+      submitAbortRef.current?.abort()
+    }
+  }, [])
+
+  // Warn before unloading when unsaved study notes exist
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    if (!originalText.trim() || saving) return
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [originalText, saving])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -87,25 +203,130 @@ export function CaptureCard({
     }
   }, [token])
 
-  async function submit(event: FormEvent) {
-    event.preventDefault()
+  function handleNotesChange(nextValue: string) {
+    setOriginalText(nextValue)
+    if (textError && nextValue.trim()) {
+      setTextError('')
+    }
+    if (nextValue.trim()) {
+      if (success) setSuccess('')
+      if (fallbackNotice) {
+        setFallbackNotice('')
+        setFallbackConsentRequired(false)
+        setFallbackMayBeSaved(false)
+      }
+      if (replacedPreviousText !== null) setReplacedPreviousText(null)
+    }
+    if (draftRestored) {
+      setDraftRestored(false)
+    }
+  }
+
+  function handleClearDraft() {
+    setOriginalText('')
+    setSubject('')
+    setTopic('')
+    setSource('')
+    setTags('')
+    setTextError('')
     setFormError('')
+    setDraftRestored(false)
+    setReplacedPreviousText(null)
+    if (userId) {
+      removeCaptureDraft(userId)
+    }
+    requestAnimationFrame(() => {
+      originalTextInputRef.current?.focus()
+    })
+  }
+
+  function handleMergeExtractedNotes(markdown: string, mode: MergeNotesMode) {
+    const previousText = latestOriginalTextRef.current
+    const hasPrevious = previousText.trim().length > 0
+    const nextText = mode === 'append' && hasPrevious
+      ? `${previousText.trimEnd()}\n\n${markdown}`
+      : markdown
+
+    setReplacedPreviousText(mode === 'replace' && hasPrevious ? previousText : null)
+    setOriginalText(nextText)
+    setTextError('')
+    setEditorMode('write')
+    setPendingPhotoFiles(undefined)
+    setShowImageExtraction(false)
+    requestAnimationFrame(() => {
+      originalTextInputRef.current?.focus()
+    })
+  }
+
+  function handleClosePhotoDialog() {
+    setPendingPhotoFiles(undefined)
+    setShowImageExtraction(false)
+    requestAnimationFrame(() => {
+      originalTextInputRef.current?.focus()
+    })
+  }
+
+  function handleCardPaste(event: ClipboardEvent<HTMLFormElement>) {
+    if (!isVisible || !extractionStatus?.enabled || saving || showImageExtraction) return
+    const files: File[] = []
+    if (event.clipboardData?.files?.length) {
+      files.push(...Array.from(event.clipboardData.files))
+    } else if (event.clipboardData?.items?.length) {
+      for (const item of Array.from(event.clipboardData.items)) {
+        if (item.kind === 'file') {
+          const file = item.getAsFile()
+          if (file) files.push(file)
+        }
+      }
+    }
+    const imageFiles = files.filter((file) => isSupportedImageFile(file))
+    if (imageFiles.length > 0) {
+      event.preventDefault()
+      setPendingPhotoFiles(imageFiles)
+      setShowImageExtraction(true)
+    }
+  }
+
+  function handleStopWaiting() {
+    submitAbortRef.current?.abort()
+  }
+
+  async function runSubmit() {
+    setFormError('')
+    setTextError('')
     setSuccess('')
     setFallbackNotice('')
+    setFallbackConsentRequired(false)
+    setFallbackMayBeSaved(false)
     setGeneratedItemsCount(0)
+    setSavedNeedsReviewCount(0)
+    setReplacedPreviousText(null)
+
     if (!originalText.trim()) {
-      setFormError('Original text must not be empty.')
+      setTextError('Study notes must not be empty.')
+      setEditorMode('write')
+      requestAnimationFrame(() => {
+        originalTextInputRef.current?.focus()
+      })
       return
     }
+
+    const controller = new AbortController()
+    submitAbortRef.current = controller
     setSaving(true)
     try {
-      const result = await captureAndProcessSource(token, {
-        originalText,
-        subject: subject || null,
-        topic: topic || null,
-        source: source || null,
-        tags: tags.trim() ? tags.split(',').map((tag) => tag.trim()).filter(Boolean) : null,
-      })
+      const parsedTags = parseTagList(tags)
+      const result = await captureAndProcessSource(
+        token,
+        {
+          originalText,
+          subject: subject || null,
+          topic: topic || null,
+          source: source || null,
+          tags: parsedTags.length > 0 ? parsedTags : null,
+        },
+        { signal: controller.signal },
+      )
       setLastSavedSource(result.source)
       onSourceCaptured?.(result.source)
       setOriginalText('')
@@ -113,6 +334,11 @@ export function CaptureCard({
       setTopic('')
       setSource('')
       setTags('')
+      setDraftRestored(false)
+      setEditorMode('write')
+      if (userId) {
+        removeCaptureDraft(userId)
+      }
 
       if (result.extracted) {
         const parts = ['Source saved and knowledge extracted.']
@@ -124,17 +350,20 @@ export function CaptureCard({
           onSourceProcessed?.()
         }
         if (result.needsReviewCount > 0) {
+          setSavedNeedsReviewCount(result.needsReviewCount)
           parts.push(`${result.needsReviewCount} ${result.needsReviewCount === 1 ? 'concept needs' : 'concepts need'} review.`)
         }
         setSuccess(parts.join(' '))
         if (result.aiUnavailable) {
           setFallbackNotice('Retrieval item generation is currently unavailable; you can generate items later from Review knowledge.')
         } else if (result.consentRequired) {
+          setFallbackConsentRequired(true)
           setFallbackNotice('Retrieval item generation was skipped because external AI consent has not been granted.')
         } else if (result.processingError) {
           setFallbackNotice(`Retrieval item generation could not be completed: ${result.processingError}`)
         }
       } else if (result.consentRequired) {
+        setFallbackConsentRequired(true)
         setFallbackNotice('Source saved. Automatic AI processing was skipped because external AI consent has not been granted.')
       } else if (result.aiUnavailable) {
         setFallbackNotice('Source saved. AI processing is currently unavailable; you can process this source later.')
@@ -144,41 +373,252 @@ export function CaptureCard({
         setSuccess('Source saved.')
       }
     } catch (error) {
-      setFormError(message(error))
+      if (isAbortError(error)) {
+        setFallbackMayBeSaved(true)
+        setFallbackNotice(
+          'Stopped waiting for processing. Your note may already have been saved in Sources — check Sources before saving again to avoid duplicates.',
+        )
+        onSourceProcessed?.()
+      } else {
+        setFormError(message(error))
+      }
     } finally {
+      if (submitAbortRef.current === controller) {
+        submitAbortRef.current = null
+      }
       setSaving(false)
     }
   }
 
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (!saving) {
+      void runSubmit()
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && isVisible && !saving && !showImageExtraction) {
+      event.preventDefault()
+      void runSubmit()
+    }
+  }
+
+  const parsedTags = useMemo(() => parseTagList(tags), [tags])
+  const filledMetadataEntries = useMemo(() => {
+    const entries: Array<{ label: string; value: string }> = []
+    if (subject.trim()) entries.push({ label: 'Subject', value: subject.trim() })
+    if (topic.trim()) entries.push({ label: 'Topic', value: topic.trim() })
+    if (source.trim()) entries.push({ label: 'Reference', value: source.trim() })
+    if (parsedTags.length > 0) {
+      entries.push({
+        label: 'Tags',
+        value: parsedTags.length === 1 ? parsedTags[0] : `${parsedTags.length} tags`,
+      })
+    }
+    return entries
+  }, [subject, topic, source, parsedTags])
+
+  const wordCount = useMemo(() => countWords(originalText), [originalText])
+  const charCount = originalText.length
+  const aiPausedByConsent = consentGranted === false
+  const submitLabel = aiPausedByConsent
+    ? saving
+      ? 'Saving notes…'
+      : 'Save notes'
+    : saving
+      ? 'Saving & processing…'
+      : 'Save & process'
+
+  const howItWorksOpen = Boolean(howItWorksAnchor)
+
   return (
     <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
-      <Box component="form" autoComplete="off" onSubmit={(event: FormEvent) => void submit(event)}>
+      <Box
+        component="form"
+        autoComplete="off"
+        onSubmit={handleSubmit}
+        onPaste={handleCardPaste}
+        onKeyDown={handleKeyDown}
+      >
         <Stack spacing={2}>
-          <Box>
-            <Typography component="h2" variant="h5">Capture learning notes</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              Paste or write notes from what you are studying — including multi-page material.
-            </Typography>
-          </Box>
-          {formError && <Alert severity="error">{formError}</Alert>}
-          {success && (
+          <Stack
+            direction="row"
+            spacing={1.5}
+            sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1 }}
+          >
+            <Box sx={{ flex: 1, minWidth: 220 }}>
+              <Typography component="h2" variant="h5">Capture learning notes</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: '68ch' }}>
+                Write or paste study notes (Markdown supported). Your original notes stay untouched while key concepts are extracted for first recall in 24 hours.
+              </Typography>
+            </Box>
+            <Button
+              type="button"
+              size="small"
+              variant="text"
+              color="secondary"
+              aria-expanded={howItWorksOpen}
+              aria-controls={howItWorksOpen ? howItWorksId : undefined}
+              sx={{ minHeight: 44, flexShrink: 0 }}
+              onClick={(event) => setHowItWorksAnchor(event.currentTarget)}
+            >
+              How capture works
+            </Button>
+          </Stack>
+
+          <Popover
+            id={howItWorksId}
+            open={isVisible && howItWorksOpen}
+            anchorEl={howItWorksAnchor}
+            onClose={() => setHowItWorksAnchor(null)}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+          >
+            <Box sx={{ p: 2.25, maxWidth: 340 }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                From study notes to long-term recall
+              </Typography>
+              <Stack component="ol" spacing={0.75} sx={{ m: 0, pl: 2.25, typography: 'body2', color: 'text.secondary' }}>
+                <li>
+                  <strong style={{ color: 'inherit' }}>Saved verbatim:</strong> Your original submission is preserved untouched in Sources.
+                </li>
+                <li>
+                  <strong style={{ color: 'inherit' }}>Structured automatically:</strong> Key concepts, relationships, and recall exercises are extracted when AI consent is enabled.
+                </li>
+                <li>
+                  <strong style={{ color: 'inherit' }}>24-hour FSRS delay:</strong> New items wait 24 hours before their first scheduled recall so you practice after sleep, with optional early practice anytime.
+                </li>
+              </Stack>
+            </Box>
+          </Popover>
+
+          {draftRestored && (
             <Alert
-              severity="success"
-              action={
-                (generatedItemsCount > 0 && onPracticeNow) || (lastSavedSource && (onReviewSource || onOpenSources)) ? (
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    {generatedItemsCount > 0 && onPracticeNow && (
-                      <Button size="small" color="inherit" onClick={onPracticeNow}>
-                        Practice now
-                      </Button>
-                    )}
+              severity="info"
+              action={(
+                <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={handleClearDraft}>
+                  Clear draft
+                </Button>
+              )}
+            >
+              Restored your unsaved draft from this session.
+            </Alert>
+          )}
+
+          {replacedPreviousText !== null && (
+            <Alert
+              severity="info"
+              action={(
+                <Button
+                  size="small"
+                  color="inherit"
+                  sx={{ minHeight: 44 }}
+                  onClick={() => {
+                    setOriginalText(replacedPreviousText)
+                    setReplacedPreviousText(null)
+                    requestAnimationFrame(() => originalTextInputRef.current?.focus())
+                  }}
+                >
+                  Undo replace
+                </Button>
+              )}
+            >
+              Replaced your previous notes with extracted pages.
+            </Alert>
+          )}
+
+          {formError && <Alert severity="error">{formError}</Alert>}
+
+          {success && (
+            <Box
+              role="status"
+              aria-live="polite"
+              sx={{
+                p: 2,
+                borderRadius: 2.5,
+                border: 1,
+                borderColor: (t) => alpha(t.palette.success.main, 0.4),
+                bgcolor: (t) => alpha(t.palette.success.main, t.palette.mode === 'dark' ? 0.1 : 0.06),
+              }}
+            >
+              <Stack spacing={1.5}>
+                <Stack direction="row" spacing={1.25} sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
+                  <Stack direction="row" spacing={1.25} sx={{ alignItems: 'flex-start', minWidth: 0 }}>
+                    <Box sx={{ color: 'success.main', pt: '1px', flexShrink: 0 }}>
+                      <CheckCircleIcon />
+                    </Box>
+                    <Typography variant="body2" color="text.primary" sx={{ fontWeight: 500 }}>
+                      {success}
+                    </Typography>
+                  </Stack>
+                  <IconButton
+                    type="button"
+                    size="small"
+                    aria-label="Dismiss confirmation"
+                    onClick={() => setSuccess('')}
+                    sx={{ minHeight: 44, minWidth: 44, mt: -1, mr: -1, color: 'text.secondary' }}
+                  >
+                    <CloseIcon />
+                  </IconButton>
+                </Stack>
+                {((generatedItemsCount > 0 && onPracticeNow) || (lastSavedSource && (onReviewSource || onOpenSources))) && (
+                  <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
                     {lastSavedSource && onReviewSource && (
-                      <Button size="small" color="inherit" onClick={() => onReviewSource(lastSavedSource)}>
+                      <Button
+                        type="button"
+                        size="small"
+                        variant={savedNeedsReviewCount > 0 ? 'contained' : 'outlined'}
+                        color={savedNeedsReviewCount > 0 ? 'primary' : 'secondary'}
+                        sx={{ minHeight: 44 }}
+                        onClick={() => onReviewSource(lastSavedSource)}
+                      >
                         Review knowledge
                       </Button>
                     )}
                     {lastSavedSource && onOpenSources && (
-                      <Button size="small" color="inherit" onClick={onOpenSources}>
+                      <Button
+                        type="button"
+                        size="small"
+                        variant="outlined"
+                        color="secondary"
+                        sx={{ minHeight: 44 }}
+                        onClick={onOpenSources}
+                      >
+                        View in Sources
+                      </Button>
+                    )}
+                    {generatedItemsCount > 0 && onPracticeNow && (
+                      <Button
+                        type="button"
+                        size="small"
+                        variant="text"
+                        color="primary"
+                        sx={{ minHeight: 44 }}
+                        onClick={onPracticeNow}
+                      >
+                        Practice now
+                      </Button>
+                    )}
+                  </Stack>
+                )}
+              </Stack>
+            </Box>
+          )}
+
+          {fallbackNotice && (
+            <Alert
+              severity={fallbackConsentRequired || fallbackMayBeSaved ? 'warning' : 'info'}
+              action={
+                (fallbackConsentRequired && onOpenConsent) || ((lastSavedSource || fallbackMayBeSaved) && onOpenSources) ? (
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    {fallbackConsentRequired && onOpenConsent && (
+                      <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={onOpenConsent}>
+                        Review &amp; grant consent
+                      </Button>
+                    )}
+                    {(lastSavedSource || fallbackMayBeSaved) && onOpenSources && (
+                      <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={onOpenSources}>
                         View in Sources
                       </Button>
                     )}
@@ -186,91 +626,355 @@ export function CaptureCard({
                 ) : undefined
               }
             >
-              {success}
-            </Alert>
-          )}
-          {fallbackNotice && (
-            <Alert
-              severity="info"
-              action={
-                lastSavedSource && onOpenSources ? (
-                  <Button size="small" color="inherit" onClick={onOpenSources}>
-                    View in Sources
-                  </Button>
-                ) : undefined
-              }
-            >
               {fallbackNotice}
             </Alert>
           )}
-          <TextField
-            label="Original text"
-            placeholder="Paste or write your learning notes here…"
-            multiline
-            minRows={6}
-            maxRows={18}
-            fullWidth
-            disabled={saving}
-            inputRef={originalTextInputRef}
-            value={originalText}
-            onChange={(event) => setOriginalText(event.target.value)}
-          />
-          <Collapse in={showOptionalDetails} unmountOnExit={false}>
-            <Box
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                gap: 2,
-                pt: 0.5,
+
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
+          >
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              value={editorMode}
+              aria-label="Study notes editor mode"
+              onChange={(_event, nextMode: 'write' | 'preview' | null) => {
+                if (nextMode) setEditorMode(nextMode)
               }}
             >
-              <TextField label="Subject" disabled={saving} value={subject} onChange={(event) => setSubject(event.target.value)} />
-              <TextField label="Topic" disabled={saving} value={topic} onChange={(event) => setTopic(event.target.value)} />
-              <TextField label="Source" disabled={saving} value={source} onChange={(event) => setSource(event.target.value)} />
-              <TextField label="Tags (comma-separated)" disabled={saving} value={tags} onChange={(event) => setTags(event.target.value)} />
+              <ToggleButton value="write" disabled={saving} sx={{ minHeight: 44, px: 1.75 }}>
+                Write
+              </ToggleButton>
+              <ToggleButton value="preview" disabled={saving} sx={{ minHeight: 44, px: 1.75 }}>
+                Preview
+              </ToggleButton>
+            </ToggleButtonGroup>
+
+            {extractionStatus?.enabled && (
+              <Button
+                type="button"
+                size="small"
+                variant="outlined"
+                color="secondary"
+                disabled={saving}
+                aria-expanded={showImageExtraction}
+                aria-controls={showImageExtraction ? photoDialogId : undefined}
+                startIcon={<CameraIcon />}
+                sx={{ minHeight: 44 }}
+                onClick={() => {
+                  setPendingPhotoFiles(undefined)
+                  setShowImageExtraction(true)
+                }}
+              >
+                Extract from photos
+              </Button>
+            )}
+          </Stack>
+
+          {editorMode === 'write' ? (
+            <TextField
+              label="Study notes"
+              placeholder="Paste or write your study notes here (Markdown supported)…"
+              multiline
+              minRows={6}
+              maxRows={18}
+              fullWidth
+              disabled={saving}
+              error={Boolean(textError)}
+              helperText={textError || undefined}
+              inputRef={originalTextInputRef}
+              value={originalText}
+              onChange={(event) => handleNotesChange(event.target.value)}
+            />
+          ) : (
+            <Box
+              role="region"
+              aria-label="Study notes Markdown preview"
+              sx={{
+                minHeight: 164,
+                maxHeight: 440,
+                overflow: 'auto',
+                p: 2,
+                border: 1,
+                borderColor: 'divider',
+                borderRadius: 2,
+                bgcolor: 'background.default',
+              }}
+            >
+              {originalText.trim() ? (
+                <SourceMarkdownPreview
+                  markdown={originalText}
+                  component="div"
+                  variant="body1"
+                  clampLines={false}
+                />
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  Nothing to preview yet. Switch to Write to enter your study notes.
+                </Typography>
+              )}
             </Box>
+          )}
+
+          {charCount > 0 && (
+            <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mt: -1 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {wordCount} {wordCount === 1 ? 'word' : 'words'} · {charCount} {charCount === 1 ? 'character' : 'characters'}
+              </Typography>
+              {extractionStatus?.enabled && (
+                <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                  Tip: paste a screenshot anywhere here to extract text.
+                </Typography>
+              )}
+            </Stack>
+          )}
+
+          <Collapse id={optionalDetailsId} in={showOptionalDetails} unmountOnExit={false}>
+            <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                  gap: 2,
+                }}
+              >
+                <Autocomplete
+                  freeSolo
+                  options={subjectSuggestions}
+                  inputValue={subject}
+                  onInputChange={(_event, nextValue) => setSubject(nextValue)}
+                  disabled={saving}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Subject"
+                      placeholder="e.g., Distributed Systems"
+                    />
+                  )}
+                />
+                <Autocomplete
+                  freeSolo
+                  options={topicSuggestions}
+                  inputValue={topic}
+                  onInputChange={(_event, nextValue) => setTopic(nextValue)}
+                  disabled={saving}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Topic"
+                      placeholder="e.g., Raft consensus"
+                    />
+                  )}
+                />
+                <TextField
+                  label="Book, URL, or lecture"
+                  placeholder="e.g., DDIA Ch. 9 or lecture link"
+                  disabled={saving}
+                  value={source}
+                  onChange={(event) => setSource(event.target.value)}
+                />
+                <TextField
+                  label="Tags (comma-separated)"
+                  placeholder="e.g., consensus, exam-1"
+                  disabled={saving}
+                  value={tags}
+                  onChange={(event) => setTags(event.target.value)}
+                />
+              </Box>
+              {parsedTags.length > 0 && (
+                <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', gap: 0.75 }} aria-label="Parsed tags">
+                  {parsedTags.map((tag, index) => (
+                    <Chip
+                      key={`${tag}-${index}`}
+                      size="small"
+                      variant="outlined"
+                      label={tag}
+                      onDelete={
+                        saving
+                          ? undefined
+                          : () => {
+                              const remaining = parsedTags.filter((_, i) => i !== index)
+                              setTags(remaining.join(', '))
+                            }
+                      }
+                    />
+                  ))}
+                </Stack>
+              )}
+            </Stack>
           </Collapse>
-          <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+
+          {!showOptionalDetails && filledMetadataEntries.length > 0 && (
+            <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', gap: 0.75 }} aria-label="Active optional details">
+              {filledMetadataEntries.map((entry) => (
+                <Chip
+                  key={entry.label}
+                  size="small"
+                  variant="outlined"
+                  label={`${entry.label}: ${entry.value}`}
+                  onClick={() => setShowOptionalDetails(true)}
+                />
+              ))}
+            </Stack>
+          )}
+
+          {aiPausedByConsent && (
+            <Box
+              sx={{
+                px: 1.75,
+                py: 1.25,
+                borderRadius: 2,
+                border: 1,
+                borderColor: 'divider',
+                bgcolor: 'background.default',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1,
+              }}
+            >
+              <Typography variant="body2" color="text.secondary">
+                External AI processing is paused — notes will save without automatic extraction.
+              </Typography>
+              {onOpenConsent && (
+                <Button
+                  type="button"
+                  size="small"
+                  variant="outlined"
+                  color="primary"
+                  sx={{ minHeight: 44 }}
+                  onClick={onOpenConsent}
+                >
+                  Review &amp; grant consent
+                </Button>
+              )}
+            </Box>
+          )}
+
+          {saving && (
+            <Box
+              role="status"
+              aria-live="polite"
+              sx={{
+                p: 1.75,
+                borderRadius: 2,
+                border: 1,
+                borderColor: 'divider',
+                bgcolor: 'background.default',
+              }}
+            >
+              <Stack spacing={1.25}>
+                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                  <Typography variant="body2" color="text.primary" sx={{ fontWeight: 500 }}>
+                    {aiPausedByConsent
+                      ? 'Saving your study notes…'
+                      : 'Saving your notes and extracting concepts… This can take up to 20 seconds.'}
+                  </Typography>
+                  <Button
+                    type="button"
+                    size="small"
+                    variant="outlined"
+                    color="secondary"
+                    sx={{ minHeight: 44 }}
+                    onClick={handleStopWaiting}
+                  >
+                    Stop waiting
+                  </Button>
+                </Stack>
+                <LinearProgress aria-label="Saving and processing progress" />
+              </Stack>
+            </Box>
+          )}
+
+          <Stack
+            direction={{ xs: 'column-reverse', sm: 'row' }}
+            spacing={1.5}
+            sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, gap: 1.25 }}
+          >
             <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
               <Button
                 type="button"
                 size="small"
                 color="secondary"
+                disabled={saving}
+                aria-expanded={showOptionalDetails}
+                aria-controls={optionalDetailsId}
                 sx={{ minHeight: 44 }}
                 onClick={() => setShowOptionalDetails((show) => !show)}
               >
-                {showOptionalDetails ? 'Hide optional details' : 'Add optional details'}
+                {showOptionalDetails
+                  ? 'Hide optional details'
+                  : filledMetadataEntries.length > 0
+                    ? `Optional details (${filledMetadataEntries.length} set)`
+                    : 'Add optional details'}
               </Button>
-              {extractionStatus?.enabled && (
-                <Button
-                  type="button"
-                  size="small"
-                  variant="outlined"
-                  color="secondary"
-                  sx={{ minHeight: 44 }}
-                  onClick={() => setShowImageExtraction((open) => !open)}
-                >
-                  Extract from photos
-                </Button>
-              )}
             </Stack>
-            <Button type="submit" variant="contained" disabled={saving} sx={{ minHeight: 44 }}>
-              {saving ? 'Saving & processing…' : 'Save & process'}
-            </Button>
+
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1.25}
+              sx={{ alignItems: { xs: 'stretch', sm: 'center' } }}
+            >
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ display: { xs: 'none', sm: 'inline' }, fontSize: '0.75rem' }}
+              >
+                Ctrl/⌘+Enter
+              </Typography>
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={saving}
+                startIcon={saving ? <CircularProgress size={16} color="inherit" /> : undefined}
+                sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+              >
+                {submitLabel}
+              </Button>
+            </Stack>
           </Stack>
-          {showImageExtraction && extractionStatus?.enabled && (
+
+          <ProviderTransmissionNotice workflow="extraction" />
+        </Stack>
+      </Box>
+
+      {extractionStatus?.enabled && (
+        <Dialog
+          id={photoDialogId}
+          open={isVisible && showImageExtraction}
+          fullScreen={isMobile}
+          maxWidth="md"
+          fullWidth
+          aria-labelledby="image-extraction-dialog-title"
+          onClose={(_event, reason) => {
+            if (reason === 'backdropClick') return
+            if (reason === 'escapeKeyDown') {
+              photoFlowRequestCloseRef.current?.()
+              return
+            }
+            handleClosePhotoDialog()
+          }}
+        >
+          <DialogContent sx={{ p: { xs: 2, sm: 3 } }}>
             <ImageExtractionFlow
               token={token}
               status={extractionStatus}
               subject={subject}
               topic={topic}
               hasExistingNotes={Boolean(originalText.trim())}
-              onClose={() => setShowImageExtraction(false)}
+              initialFiles={pendingPhotoFiles}
+              inDialog
+              requestCloseRef={photoFlowRequestCloseRef}
+              onGrantConsent={onOpenConsent}
+              onClose={handleClosePhotoDialog}
               onMergeNotes={handleMergeExtractedNotes}
             />
-          )}
-        </Stack>
-      </Box>
+          </DialogContent>
+        </Dialog>
+      )}
     </Paper>
   )
 }
