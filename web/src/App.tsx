@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
@@ -29,6 +29,7 @@ import { getProgressDashboard } from './progress'
 import type { ProviderConsent } from './providerConsent'
 import { clearReviewDrafts, getDueSummary, syncReviewDraftOwner } from './reviewSessions'
 import type { DueTopicSummary } from './reviewSessions'
+import { clearCaptureDrafts, syncCaptureDraftOwner } from './captureDraft'
 import type { LearningSource } from './sources'
 import { formatRelativeRecallTime, formatScheduleDateAutoYear } from './fsrsScheduleFormat'
 
@@ -44,6 +45,7 @@ interface DueSummary {
 }
 
 const baseTitle = 'Personal Learning & Retention Platform'
+const MAX_VISIBLE_DUE_TOPICS = 4
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
@@ -58,18 +60,19 @@ function BrandMark() {
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        width: 28,
-        height: 28,
-        borderRadius: 1.5,
+        width: 30,
+        height: 30,
+        borderRadius: 1.75,
         bgcolor: (theme) => alpha(theme.palette.primary.main, 0.12),
         color: 'primary.main',
         flexShrink: 0,
       }}
     >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-        <path d="M8 7h8" />
-        <path d="M8 11h6" />
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3.5" y="3.5" width="17" height="17" rx="3.5" />
+        <path d="M7.5 15.5c2-4.5 4.2-6.5 9-7" />
+        <circle cx="16.5" cy="8.5" r="1.25" fill="currentColor" stroke="none" />
+        <path d="M7.5 18.25h9" strokeOpacity="0.45" />
       </svg>
     </Box>
   )
@@ -222,16 +225,21 @@ function DueReviewStrip({
   summary: DueSummary | null
   onStartReview: (conceptId?: string, includeEarlyNew?: boolean, conceptName?: string | null) => void
 }) {
+  const [showAllTopics, setShowAllTopics] = useState(false)
+
   if (!summary) return null
 
   if (summary.due > 0) {
     const topics = summary.topics ?? []
+    const hiddenTopicCount = Math.max(0, topics.length - MAX_VISIBLE_DUE_TOPICS)
+    const visibleTopics = showAllTopics ? topics : topics.slice(0, MAX_VISIBLE_DUE_TOPICS)
+
     return (
       <Paper
         variant="outlined"
         sx={{
           px: 2.5,
-          py: 1.5,
+          py: 1.75,
           borderRadius: 2.5,
           display: 'flex',
           alignItems: 'center',
@@ -243,7 +251,7 @@ function DueReviewStrip({
       >
         <Stack spacing={1} sx={{ flex: 1, minWidth: 200 }}>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography variant="body1" sx={{ fontWeight: 600 }}>
+            <Typography variant="body1" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
               {summary.due} {summary.due === 1 ? 'item' : 'items'} ready for recall
             </Typography>
             {summary.overdue > 0 && (
@@ -252,16 +260,29 @@ function DueReviewStrip({
           </Stack>
           {topics.length > 0 && (
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 0.75 }}>
-              {topics.map((topic) => (
+              {visibleTopics.map((topic) => (
                 <Chip
                   key={topic.conceptId}
-                  size="small"
+                  size="medium"
                   variant="outlined"
                   clickable
                   label={`${topic.conceptName} (${topic.dueCount})`}
+                  sx={{ minHeight: { xs: 44, sm: 36 }, fontVariantNumeric: 'tabular-nums' }}
                   onClick={() => onStartReview(topic.conceptId, false, topic.conceptName)}
                 />
               ))}
+              {hiddenTopicCount > 0 && (
+                <Chip
+                  size="medium"
+                  variant="outlined"
+                  color="primary"
+                  clickable
+                  aria-expanded={showAllTopics}
+                  label={showAllTopics ? 'Show fewer' : `+${hiddenTopicCount} more`}
+                  sx={{ minHeight: { xs: 44, sm: 36 } }}
+                  onClick={() => setShowAllTopics((current) => !current)}
+                />
+              )}
             </Stack>
           )}
         </Stack>
@@ -278,13 +299,13 @@ function DueReviewStrip({
       : null
     return (
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 0.5, gap: 1, flexWrap: 'wrap' }}>
-        <Typography variant="body2" color="text.secondary" title={nextDate ? `Scheduled for ${nextDate}` : undefined}>
+        <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
           {summary.nextDueAt
-            ? `All caught up · next recall ${formatRelativeRecallTime(summary.nextDueAt)}`
+            ? `All caught up · next recall ${formatRelativeRecallTime(summary.nextDueAt)}${nextDate ? ` (${nextDate})` : ''}`
             : 'All caught up · no recalls due right now.'}
         </Typography>
         {summary.upcomingNewCount > 0 && (
-          <Button size="small" sx={{ minHeight: 40, flexShrink: 0 }} onClick={() => onStartReview(undefined, true)}>
+          <Button size="small" sx={{ minHeight: 44, flexShrink: 0 }} onClick={() => onStartReview(undefined, true)}>
             Practice new items
           </Button>
         )}
@@ -345,8 +366,17 @@ function MobileBottomNav({
       <Box sx={{ display: 'flex', alignItems: 'stretch', justifyContent: 'space-around', width: '100%' }}>
         {items.map((item) => {
           const isActive = currentView === item.view
-          const icon: ReactNode = item.badgeCount && item.badgeCount > 0 ? (
-            <Badge badgeContent={item.badgeCount} color="primary" max={99}>
+          const hasBadge = Boolean(item.badgeCount && item.badgeCount > 0)
+          const accessibleLabel = hasBadge
+            ? `${item.label}, ${item.badgeCount} due`
+            : item.label
+          const icon: ReactNode = hasBadge ? (
+            <Badge
+              badgeContent={item.badgeCount}
+              color="primary"
+              max={99}
+              slotProps={{ badge: { 'aria-hidden': true } }}
+            >
               <NavIcon view={item.view} />
             </Badge>
           ) : (
@@ -357,6 +387,7 @@ function MobileBottomNav({
               key={item.view}
               type="button"
               onClick={() => onSelectView(item.view)}
+              aria-label={accessibleLabel}
               aria-current={isActive ? 'page' : undefined}
               sx={{
                 flex: 1,
@@ -378,6 +409,7 @@ function MobileBottomNav({
               {icon}
               <Box
                 component="span"
+                aria-hidden="true"
                 sx={{
                   fontSize: '0.72rem',
                   fontWeight: isActive ? 600 : 500,
@@ -465,8 +497,10 @@ function AppContent() {
       if (userChanged) {
         if (previousUserId !== null && previousUserId !== nextUserId) {
           clearReviewDrafts()
+          clearCaptureDrafts()
         }
         syncReviewDraftOwner(nextUserId)
+        syncCaptureDraftOwner(nextUserId)
         dueSummaryRequestRef.current += 1
         consentRequestRef.current += 1
         setConsent(null)
@@ -553,17 +587,34 @@ function AppContent() {
     }
   }
 
-  function syncSourceHistory(nextSource: LearningSource | null) {
+  function syncViewHistory(nextView: WorkspaceView, nextSource: LearningSource | null = null) {
     if (typeof window === 'undefined') return
     const url = new URL(window.location.href)
-    if (nextSource) {
-      url.searchParams.set('view', 'sources')
-      url.searchParams.set('sourceId', nextSource.id)
-      window.history.pushState({ view: 'sources', sourceId: nextSource.id }, '', `${url.pathname}${url.search}`)
-    } else if (url.searchParams.has('sourceId')) {
-      url.searchParams.set('view', 'sources')
+    const before = `${url.pathname}${url.search}`
+    url.searchParams.delete('tab')
+
+    if (nextView === 'workspace') {
+      url.searchParams.delete('view')
       url.searchParams.delete('sourceId')
-      window.history.pushState({ view: 'sources' }, '', `${url.pathname}${url.search}`)
+    } else if (nextView === 'sources') {
+      url.searchParams.set('view', 'sources')
+      if (nextSource) {
+        url.searchParams.set('sourceId', nextSource.id)
+      } else {
+        url.searchParams.delete('sourceId')
+      }
+    } else {
+      url.searchParams.set('view', nextView)
+      url.searchParams.delete('sourceId')
+    }
+
+    const after = `${url.pathname}${url.search}`
+    if (after !== before) {
+      window.history.pushState(
+        nextSource ? { view: nextView, sourceId: nextSource.id } : { view: nextView },
+        '',
+        after,
+      )
     }
   }
 
@@ -573,12 +624,13 @@ function AppContent() {
     }
     setSelectedSource(null)
     setView('workspace')
+    syncViewHistory('workspace')
   }
 
   function openSources(sourceToReview: LearningSource | null = null) {
     setSelectedSource(sourceToReview)
     setView('sources')
-    syncSourceHistory(sourceToReview)
+    syncViewHistory('sources', sourceToReview)
   }
 
   function openReview(
@@ -595,6 +647,7 @@ function AppContent() {
     setHasOpenedReview(true)
     setReviewLaunchId((current) => current + 1)
     setView('review')
+    syncViewHistory('review')
   }
 
   const dueCount = dueSummary?.due ?? 0
@@ -608,14 +661,38 @@ function AppContent() {
       if (hasActiveReviewSession) {
         setSelectedSource(null)
         setView('review')
+        syncViewHistory('review')
       } else {
         openReview(dueCount > 0)
       }
     } else {
       setSelectedSource(null)
       setView(nextView)
+      syncViewHistory(nextView)
     }
   }
+
+  const subjectSuggestions = useMemo(() => {
+    const unique = new Set<string>()
+    for (const item of capturedSources) {
+      if (item.subject?.trim()) unique.add(item.subject.trim())
+    }
+    for (const item of dueSummary?.topics ?? []) {
+      if (item.subject?.trim()) unique.add(item.subject.trim())
+    }
+    return Array.from(unique).sort((a, b) => a.localeCompare(b))
+  }, [capturedSources, dueSummary?.topics])
+
+  const topicSuggestions = useMemo(() => {
+    const unique = new Set<string>()
+    for (const item of capturedSources) {
+      if (item.topic?.trim()) unique.add(item.topic.trim())
+    }
+    for (const item of dueSummary?.topics ?? []) {
+      if (item.topic?.trim()) unique.add(item.topic.trim())
+    }
+    return Array.from(unique).sort((a, b) => a.localeCompare(b))
+  }, [capturedSources, dueSummary?.topics])
 
   const navItems: NavItem[] = [
     { view: 'workspace', label: 'Capture' },
@@ -636,6 +713,33 @@ function AppContent() {
       }}
     >
       <Box
+        component="a"
+        href="#main-content"
+        sx={{
+          position: 'fixed',
+          top: 8,
+          left: 8,
+          zIndex: 1400,
+          px: 2,
+          py: 1.25,
+          borderRadius: 1.5,
+          bgcolor: 'primary.main',
+          color: 'primary.contrastText',
+          fontWeight: 600,
+          fontSize: '0.875rem',
+          textDecoration: 'none',
+          transform: 'translateY(-160%)',
+          '&:focus': {
+            transform: 'translateY(0)',
+            outline: (t) => `2px solid ${t.palette.primary.light}`,
+            outlineOffset: 2,
+          },
+        }}
+      >
+        Skip to main content
+      </Box>
+
+      <Box
         component="header"
         sx={{
           bgcolor: 'background.paper',
@@ -649,7 +753,7 @@ function AppContent() {
           pr: 'env(safe-area-inset-right, 0px)',
         }}
       >
-        <Container maxWidth="md" sx={{ py: isMobile ? 1.25 : 1.5 }}>
+        <Container maxWidth="md" sx={{ py: isMobile ? 1.25 : 1.25 }}>
           <Stack
             direction="row"
             spacing={2}
@@ -668,7 +772,7 @@ function AppContent() {
                   textOverflow: 'ellipsis',
                 }}
               >
-                {isMobile ? 'Learning' : baseTitle}
+                {isMobile ? 'Learning' : 'Learning Workspace'}
               </Typography>
             </Stack>
             {session && !isMobile && (
@@ -692,7 +796,7 @@ function AppContent() {
                       color={isActive ? 'primary' : 'inherit'}
                       aria-current={isActive ? 'page' : undefined}
                       onClick={() => handleSelectView(item.view)}
-                      sx={{ whiteSpace: 'nowrap' }}
+                      sx={{ whiteSpace: 'nowrap', minHeight: 40, px: 1.5, fontVariantNumeric: 'tabular-nums' }}
                     >
                       {buttonLabel}
                     </Button>
@@ -705,13 +809,16 @@ function AppContent() {
       </Box>
 
       <Container
+        id="main-content"
         component="main"
+        tabIndex={-1}
         maxWidth="md"
         sx={{
           pt: { xs: 2.5, sm: 4 },
           pb: isMobile && session ? 'calc(84px + env(safe-area-inset-bottom, 0px))' : 4,
           pl: 'max(16px, env(safe-area-inset-left, 0px))',
           pr: 'max(16px, env(safe-area-inset-right, 0px))',
+          '&:focus': { outline: 'none' },
         }}
       >
         {!auth ? (
@@ -742,6 +849,17 @@ function AppContent() {
                 <CaptureCard
                   key={`${session.user.id}-capture`}
                   token={session.access_token}
+                  userId={session.user.id}
+                  consentGranted={consent ? consent.isGranted : null}
+                  subjectSuggestions={subjectSuggestions}
+                  topicSuggestions={topicSuggestions}
+                  onOpenConsent={() => {
+                    if (consent && !consent.isGranted) {
+                      setConsentDismissed(false)
+                    } else {
+                      handleSelectView('settings')
+                    }
+                  }}
                   onSourceCaptured={(savedSource) => {
                     setCapturedSources((current) => [
                       savedSource,

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ImageVerificationView } from './ImageVerificationView'
@@ -22,6 +22,7 @@ function makePages(): VerificationPage[] {
       hasIllegibleText: false,
       failed: false,
       retrying: false,
+      reviewed: false,
     },
     {
       id: 'page-2',
@@ -33,6 +34,7 @@ function makePages(): VerificationPage[] {
       hasIllegibleText: true,
       failed: false,
       retrying: false,
+      reviewed: false,
     },
     {
       id: 'page-3',
@@ -44,13 +46,14 @@ function makePages(): VerificationPage[] {
       hasIllegibleText: false,
       failed: true,
       retrying: false,
+      reviewed: false,
       error: 'Provider timed out for page 3.',
     },
   ]
 }
 
 describe('ImageVerificationView', () => {
-  it('displays one page at a time with Previous/Next stepper, status indicators, and warning/illegible chips', () => {
+  it('starts uninspected pages as Unreviewed, supports page-pill navigation, Mark reviewed, and Markdown preview', () => {
     function Harness() {
       const [pages, setPages] = useState<VerificationPage[]>(makePages)
       const [index, setIndex] = useState(0)
@@ -60,7 +63,10 @@ describe('ImageVerificationView', () => {
           currentIndex={index}
           onSelectPage={setIndex}
           onChangeMarkdown={(id, markdown) =>
-            setPages((cur) => cur.map((p) => (p.id === id ? { ...p, extractedMarkdown: markdown } : p)))
+            setPages((cur) => cur.map((p) => (p.id === id ? { ...p, extractedMarkdown: markdown, reviewed: true } : p)))
+          }
+          onToggleReviewed={(id) =>
+            setPages((cur) => cur.map((p) => (p.id === id ? { ...p, reviewed: !p.reviewed } : p)))
           }
           onRetryHigherAccuracy={vi.fn()}
           onRemovePage={vi.fn()}
@@ -74,38 +80,49 @@ describe('ImageVerificationView', () => {
     render(<Harness />)
 
     expect(screen.getByText('Page 1 of 3')).toBeTruthy()
-    expect(screen.getByText('Verified')).toBeTruthy()
+    expect(screen.getByText('Unreviewed')).toBeTruthy()
+    expect(screen.getByText('2 of 3 pages need attention')).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Previous' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false)
     expect((screen.getByLabelText('Page 1 extracted Markdown') as HTMLTextAreaElement).value).toContain(
       'Clear notes on photosynthesis.',
     )
 
-    // Edit page 1, navigate to page 2, then back to page 1 to verify edit is preserved
+    // Explicit Mark reviewed marks the page Reviewed
+    fireEvent.click(screen.getByRole('button', { name: 'Mark reviewed' }))
+    expect(screen.getByText('Reviewed')).toBeTruthy()
+
+    // Preview mode renders formatted Markdown safely
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    expect(screen.getByRole('region', { name: 'Page 1 Markdown preview' }).textContent).toContain(
+      'Clear notes on photosynthesis.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Markdown' }))
+
+    // Edit page 1, jump directly to page 3 via page-pill strip, then step to page 2 and back to page 1
     fireEvent.change(screen.getByLabelText('Page 1 extracted Markdown'), {
       target: { value: '# Heading 1\n\nEdited page 1 notes.' },
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    expect(screen.getByText('Page 2 of 3')).toBeTruthy()
-    expect(screen.getByText('Needs review')).toBeTruthy()
-    expect(screen.getByText('Contains [illegible] text')).toBeTruthy()
-    expect(screen.getByText('Smudged corner near bottom right')).toBeTruthy()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Page 3: Failed' }))
     expect(screen.getByText('Page 3 of 3')).toBeTruthy()
     expect(screen.getByText('Failed')).toBeTruthy()
     expect(screen.getByText('Provider timed out for page 3.')).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
+    expect(screen.getByText('Page 2 of 3')).toBeTruthy()
+    expect(screen.getByText('Needs review')).toBeTruthy()
+    expect(screen.getByText('Contains [illegible] text')).toBeTruthy()
+    expect(screen.getByText('Smudged corner near bottom right')).toBeTruthy()
+
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
     expect((screen.getByLabelText('Page 1 extracted Markdown') as HTMLTextAreaElement).value).toBe(
       '# Heading 1\n\nEdited page 1 notes.',
     )
   })
 
-  it('opens zoomable photo dialog without losing inline edit state', async () => {
+  it('shows inline zoom % with typographic minus and opens zoomable photo dialog without losing inline edit state', async () => {
     render(
       <ImageVerificationView
         pages={makePages()}
@@ -120,14 +137,18 @@ describe('ImageVerificationView', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Expand photo' }))
-    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Zoom out' }).textContent).toBe('−')
     expect(screen.getByText('100%')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
-    expect(screen.getByText('150%')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand photo' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toBeTruthy()
+    expect(within(dialog).getByText('100%')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+    expect(within(dialog).getByText('150%')).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull()
     })
@@ -213,7 +234,7 @@ describe('ImageVerificationView', () => {
     )
   })
 
-  it('renders Insert into notes when empty and Append / Replace when existing notes exist', () => {
+  it('renders Insert into notes when empty, Append directly, and confirms before Replace when existing notes exist', () => {
     const onMerge = vi.fn()
     const { rerender } = render(
       <ImageVerificationView
@@ -249,7 +270,10 @@ describe('ImageVerificationView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Append' }))
     expect(onMerge).toHaveBeenCalledWith('append')
 
+    // Replace requires confirmation before overwriting existing notes
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    expect(onMerge).not.toHaveBeenCalledWith('replace')
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm replace' }))
     expect(onMerge).toHaveBeenCalledWith('replace')
   })
 })

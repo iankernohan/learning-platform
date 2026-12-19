@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CaptureCard } from './CaptureCard'
+import { clearCaptureDrafts } from './captureDraft'
 
 import * as preprocessor from './imagePreprocessor'
 import * as extractionApi from './imageTextExtraction'
@@ -20,6 +21,8 @@ const revokeObjectUrlSpy = vi.fn()
 
 beforeEach(() => {
   vi.resetAllMocks()
+  window.sessionStorage.clear()
+  clearCaptureDrafts()
   urlCounter = 1
   createObjectUrlSpy.mockClear()
   revokeObjectUrlSpy.mockClear()
@@ -32,11 +35,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  window.sessionStorage.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
-describe('CaptureCard image extraction entry point', () => {
+describe('CaptureCard image extraction and workspace improvements', () => {
   it('hides Extract from photos when status returns enabled: false', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({
       enabled: false,
@@ -65,7 +69,7 @@ describe('CaptureCard image extraction entry point', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('shows Extract from photos when enabled and opens staging flow', async () => {
+  it('opens photo extraction in a dedicated dialog and closes cleanly when empty', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({
       enabled: true,
       maxImageBytes: 4194304,
@@ -76,17 +80,20 @@ describe('CaptureCard image extraction entry point', () => {
     render(<CaptureCard token="access-token" />)
 
     const trigger = await screen.findByRole('button', { name: 'Extract from photos' })
-    expect(trigger).toBeTruthy()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
 
     fireEvent.click(trigger)
+    expect(await screen.findByRole('dialog')).toBeTruthy()
     expect(await screen.findByRole('region', { name: 'Extract notes from photos' })).toBeTruthy()
     expect(screen.getByText(/Add up to 5 photos/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    expect(screen.queryByRole('region', { name: 'Extract notes from photos' })).toBeNull()
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Extract notes from photos' })).toBeNull()
+    })
   })
 
-  it('inserts verified pages in order into empty Original text, revokes object URLs, and submits via Save & process', async () => {
+  it('inserts verified pages in order into empty Study notes, revokes object URLs, and submits via Save & process', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({
         enabled: true,
@@ -150,17 +157,23 @@ describe('CaptureCard image extraction entry point', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Insert into notes' }))
 
-    expect(screen.queryByRole('region', { name: 'Verify extracted notes' })).toBeNull()
-    const originalTextBox = screen.getByLabelText('Original text') as HTMLTextAreaElement
-    expect(originalTextBox.value).toBe('# Page 1\n\n# Page 2')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    const studyNotesBox = screen.getByLabelText('Study notes') as HTMLTextAreaElement
+    expect(studyNotesBox.value).toBe('# Page 1\n\n# Page 2')
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:capture-preview-1')
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:capture-preview-2')
 
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByText(/Source saved and knowledge extracted\./)).toBeTruthy()
+
+    // Dismissing confirmation card clears it cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss confirmation' }))
+    expect(screen.queryByText(/Source saved and knowledge extracted\./)).toBeNull()
   })
 
-  it('appends verified pages to existing Original text and discards drafts cleanly on Cancel', async () => {
+  it('appends verified pages, supports Undo replace, and confirms before discarding on Cancel', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({
       enabled: true,
       maxImageBytes: 4194304,
@@ -185,6 +198,11 @@ describe('CaptureCard image extraction entry point', () => {
         hasIllegibleText: false,
       })
       .mockResolvedValueOnce({
+        extractedMarkdown: 'Replaced page notes',
+        warnings: [],
+        hasIllegibleText: false,
+      })
+      .mockResolvedValueOnce({
         extractedMarkdown: 'Should be discarded',
         warnings: [],
         hasIllegibleText: false,
@@ -192,8 +210,8 @@ describe('CaptureCard image extraction entry point', () => {
 
     render(<CaptureCard token="access-token" />)
 
-    const originalTextBox = screen.getByLabelText('Original text') as HTMLTextAreaElement
-    fireEvent.change(originalTextBox, { target: { value: 'Existing typed notes.' } })
+    const studyNotesBox = screen.getByLabelText('Study notes') as HTMLTextAreaElement
+    fireEvent.change(studyNotesBox, { target: { value: 'Existing typed notes.' } })
 
     fireEvent.click(await screen.findByRole('button', { name: 'Extract from photos' }))
     fireEvent.change(screen.getByTestId('image-extraction-file-input'), {
@@ -205,9 +223,12 @@ describe('CaptureCard image extraction entry point', () => {
     expect(await screen.findByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Append' }))
-    expect(originalTextBox.value).toBe('Existing typed notes.\n\nAppended page notes')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(studyNotesBox.value).toBe('Existing typed notes.\n\nAppended page notes')
 
-    // Re-open, extract, then Cancel -> existing Original text remains untouched and URL is revoked
+    // Replace requires confirmation and supports Undo replace
     fireEvent.click(screen.getByRole('button', { name: 'Extract from photos' }))
     fireEvent.change(screen.getByTestId('image-extraction-file-input'), {
       target: {
@@ -216,11 +237,122 @@ describe('CaptureCard image extraction entry point', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
     expect(await screen.findByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm replace' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(studyNotesBox.value).toBe('Replaced page notes')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo replace' }))
+    expect(studyNotesBox.value).toBe('Existing typed notes.\n\nAppended page notes')
+
+    // Re-open, extract, then Cancel -> confirms Discard, leaves Study notes untouched, revokes URL
+    fireEvent.click(screen.getByRole('button', { name: 'Extract from photos' }))
+    fireEvent.change(screen.getByTestId('image-extraction-file-input'), {
+      target: {
+        files: [new File([new Uint8Array([3])], 'p3.jpg', { type: 'image/jpeg' })],
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
+    expect(await screen.findByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('region', { name: 'Verify extracted notes' })).toBeNull()
-    expect(originalTextBox.value).toBe('Existing typed notes.\n\nAppended page notes')
-    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:capture-preview-2')
+    expect(screen.getByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(studyNotesBox.value).toBe('Existing typed notes.\n\nAppended page notes')
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:capture-preview-3')
+  })
+
+  it('persists user-scoped drafts across reload, supports Ctrl/Cmd+Enter submit, Markdown preview, tag chips, and cancellable processing', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      enabled: true,
+      maxImageBytes: 4194304,
+      maxPagesPerBatch: 5,
+      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    }))
+
+    const first = render(<CaptureCard token="access-token" userId="user-a" />)
+    const notes = screen.getByLabelText('Study notes') as HTMLTextAreaElement
+    fireEvent.change(notes, { target: { value: '# Consensus\n\nRaft uses leader election.' } })
+    expect(screen.getByText(/5 words/)).toBeTruthy()
+
+    // Markdown preview renders formatted content
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    expect(screen.getByRole('region', { name: 'Study notes Markdown preview' }).textContent).toContain(
+      'Raft uses leader election.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Write' }))
+
+    // Optional details badge when collapsed + parsed tag chips
+    fireEvent.click(screen.getByRole('button', { name: 'Add optional details' }))
+    fireEvent.change(screen.getByLabelText('Tags (comma-separated)'), { target: { value: 'raft, consensus' } })
+    expect(screen.getByLabelText('Parsed tags').textContent).toContain('raft')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide optional details' }))
+    expect(screen.getByRole('button', { name: 'Optional details (1 set)' })).toBeTruthy()
+
+    // Unmount flushes draft; remount restores draft with Clear draft option
+    first.unmount()
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      enabled: true,
+      maxImageBytes: 4194304,
+      maxPagesPerBatch: 5,
+      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    }))
+
+    render(<CaptureCard token="access-token" userId="user-a" />)
+    expect(screen.getByText(/Restored your unsaved draft/)).toBeTruthy()
+    expect((screen.getByLabelText('Study notes') as HTMLTextAreaElement).value).toBe(
+      '# Consensus\n\nRaft uses leader election.',
+    )
+
+    // Ctrl+Enter submits and exposes Cancel button that aborts in-flight request while preserving text
+    fetchMock.mockImplementationOnce(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        }),
+    )
+
+    fireEvent.keyDown(screen.getByLabelText('Study notes'), { key: 'Enter', ctrlKey: true })
+    expect(await screen.findByText(/Saving your notes and extracting concepts/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByText(/Request cancelled\. Your notes are still here/)).toBeTruthy()
+    expect((screen.getByLabelText('Study notes') as HTMLTextAreaElement).value).toBe(
+      '# Consensus\n\nRaft uses leader election.',
+    )
+  })
+
+  it('surfaces consent-paused state with Save notes CTA, opens consent on demand, and auto-stages pasted screenshots', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      enabled: true,
+      maxImageBytes: 4194304,
+      maxPagesPerBatch: 5,
+      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    }))
+
+    const onOpenConsent = vi.fn()
+    render(<CaptureCard token="access-token" consentGranted={false} onOpenConsent={onOpenConsent} />)
+
+    expect(screen.getByText(/External AI processing is paused/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save notes' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Review & grant consent' }))
+    expect(onOpenConsent).toHaveBeenCalledTimes(1)
+
+    // Pasting a screenshot directly into CaptureCard opens the photo dialog with it staged
+    await screen.findByRole('button', { name: 'Extract from photos' })
+    const notesInput = screen.getByLabelText('Study notes')
+    fireEvent.paste(notesInput, {
+      clipboardData: {
+        files: [new File([new Uint8Array([1, 2, 3])], 'screenshot.png', { type: 'image/png' })],
+      },
+    })
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(await screen.findByText('screenshot.png')).toBeTruthy()
   })
 })
-

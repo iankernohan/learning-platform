@@ -4,11 +4,15 @@ import {
   Alert,
   Box,
   Button,
+  CircularProgress,
   Divider,
+  IconButton,
   LinearProgress,
   Stack,
+  Tooltip,
   Typography,
 } from '@mui/material'
+import { alpha } from '@mui/material/styles'
 import {
   ImagePreprocessingError,
   isSupportedImageFile,
@@ -46,6 +50,7 @@ export interface StagedImagePage {
   error?: string
   result?: ImageTextExtractionResult
   editedMarkdown?: string
+  reviewed?: boolean
   retrying?: boolean
 }
 
@@ -81,13 +86,48 @@ function formatError(error: unknown): string {
   return 'Could not extract text from this page. Please try again.'
 }
 
+function ActionIcon({ kind }: { kind: 'up' | 'down' | 'rotate' | 'remove' }) {
+  switch (kind) {
+    case 'up':
+      return (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m18 15-6-6-6 6" />
+        </svg>
+      )
+    case 'down':
+      return (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      )
+    case 'rotate':
+      return (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+          <path d="M21 3v5h-5" />
+        </svg>
+      )
+    case 'remove':
+      return (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 6h18" />
+          <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+          <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+        </svg>
+      )
+  }
+}
+
 export function ImageExtractionFlow({
   token,
   status,
   subject,
   topic,
   hasExistingNotes = false,
+  initialFiles,
+  inDialog = false,
   onClose,
+  onGrantConsent,
   onExtracted,
   onMergeNotes,
 }: {
@@ -96,7 +136,10 @@ export function ImageExtractionFlow({
   subject?: string
   topic?: string
   hasExistingNotes?: boolean
+  initialFiles?: File[]
+  inDialog?: boolean
   onClose: () => void
+  onGrantConsent?: () => void
   onExtracted?: (pages: ExtractedPageHandoff[]) => void
   onMergeNotes?: (markdown: string, mode: MergeNotesMode) => void
 }) {
@@ -108,12 +151,17 @@ export function ImageExtractionFlow({
   const [extractedHandoff, setExtractedHandoff] = useState<ExtractedPageHandoff[] | null>(null)
   const [viewStep, setViewStep] = useState<'staging' | 'verification'>('staging')
   const [activeVerificationIndex, setActiveVerificationIndex] = useState(0)
+  const [isDragging, setIsDragging] = useState(false)
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false)
+  const [confirmingRotateIndex, setConfirmingRotateIndex] = useState<number | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const pagesRef = useRef<StagedImagePage[]>([])
   const abortControllerRef = useRef<AbortController | null>(null)
   const retryControllersRef = useRef<Map<string, AbortController>>(new Map())
   const nextIdRef = useRef(1)
+  const dragDepthRef = useRef(0)
+  const initialFilesLoadedRef = useRef(false)
 
   useEffect(() => {
     pagesRef.current = pages
@@ -141,6 +189,8 @@ export function ImageExtractionFlow({
     setBatchError('')
     setConsentRequiredError(false)
     setExtractedHandoff(null)
+    setConfirmingDiscard(false)
+    setConfirmingRotateIndex(null)
 
     const validFiles: File[] = []
     let unsupportedCount = 0
@@ -197,6 +247,12 @@ export function ImageExtractionFlow({
     setPages((current) => [...current, ...newPages])
   }, [status.maxPagesPerBatch])
 
+  useEffect(() => {
+    if (initialFilesLoadedRef.current || !initialFiles?.length) return
+    initialFilesLoadedRef.current = true
+    addFiles(initialFiles)
+  }, [addFiles, initialFiles])
+
   function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
     if (event.target.files) {
       addFiles(event.target.files)
@@ -204,8 +260,25 @@ export function ImageExtractionFlow({
     event.target.value = ''
   }
 
+  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    if (extracting || viewStep !== 'staging') return
+    dragDepthRef.current += 1
+    setIsDragging(true)
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) {
+      setIsDragging(false)
+    }
+  }
+
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
+    dragDepthRef.current = 0
+    setIsDragging(false)
     if (extracting || viewStep !== 'staging') return
     if (event.dataTransfer?.files?.length) {
       addFiles(event.dataTransfer.files)
@@ -237,10 +310,49 @@ export function ImageExtractionFlow({
     return () => window.removeEventListener('paste', handleWindowPaste)
   }, [addFiles, extracting, viewStep])
 
+  const performCancel = useCallback(() => {
+    abortControllerRef.current?.abort()
+    for (const controller of retryControllersRef.current.values()) {
+      controller.abort()
+    }
+    retryControllersRef.current.clear()
+    for (const page of pagesRef.current) {
+      revokeObjectUrl(page.previewUrl)
+    }
+    setPages([])
+    setConfirmingDiscard(false)
+    setConfirmingRotateIndex(null)
+    onClose()
+  }, [onClose])
+
+  const requestClose = useCallback(() => {
+    if (pagesRef.current.length === 0) {
+      performCancel()
+      return
+    }
+    setConfirmingDiscard(true)
+  }, [performCancel])
+
+  useEffect(() => {
+    function handleWindowKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      // Do not intercept Escape when a nested dialog (like expanded photo) is open
+      const openDialogs = document.querySelectorAll('[role="dialog"]')
+      if (inDialog && openDialogs.length > 1) return
+      if (!inDialog && openDialogs.length > 0) return
+      event.preventDefault()
+      requestClose()
+    }
+
+    window.addEventListener('keydown', handleWindowKeyDown)
+    return () => window.removeEventListener('keydown', handleWindowKeyDown)
+  }, [inDialog, requestClose])
+
   function movePage(index: number, delta: -1 | 1) {
     const targetIndex = index + delta
     if (targetIndex < 0 || targetIndex >= pages.length) return
     setExtractedHandoff(null)
+    setConfirmingRotateIndex(null)
     setPages((current) => {
       const next = [...current]
       const [moved] = next.splice(index, 1)
@@ -249,8 +361,9 @@ export function ImageExtractionFlow({
     })
   }
 
-  function rotatePage(index: number) {
+  function applyRotatePage(index: number) {
     setExtractedHandoff(null)
+    setConfirmingRotateIndex(null)
     setPages((current) =>
       current.map((page, i) =>
         i === index
@@ -261,11 +374,25 @@ export function ImageExtractionFlow({
               error: undefined,
               result: undefined,
               editedMarkdown: undefined,
+              reviewed: false,
               retrying: false,
             }
           : page,
       ),
     )
+  }
+
+  function rotatePage(index: number) {
+    const target = pages[index]
+    if (!target) return
+    const hasEditedExtractedText =
+      target.editedMarkdown !== undefined &&
+      target.editedMarkdown !== (target.result?.extractedMarkdown ?? '')
+    if (hasEditedExtractedText) {
+      setConfirmingRotateIndex(index)
+      return
+    }
+    applyRotatePage(index)
   }
 
   function removePage(index: number) {
@@ -274,28 +401,25 @@ export function ImageExtractionFlow({
       revokeObjectUrl(target.previewUrl)
     }
     setExtractedHandoff(null)
+    setConfirmingRotateIndex(null)
     setPages((current) => current.filter((_, i) => i !== index))
-  }
-
-  function handleCancel() {
-    abortControllerRef.current?.abort()
-    for (const controller of retryControllersRef.current.values()) {
-      controller.abort()
-    }
-    retryControllersRef.current.clear()
-    for (const page of pagesRef.current) {
-      revokeObjectUrl(page.previewUrl)
-    }
-    setPages([])
-    onClose()
   }
 
   async function runExtraction() {
     if (pages.length === 0 || extracting) return
 
+    const pagesToProcess = pages.filter((page) => page.status !== 'done')
+    if (pagesToProcess.length === 0) {
+      setActiveVerificationIndex(0)
+      setViewStep('verification')
+      return
+    }
+
     setBatchError('')
     setBatchNotice('')
     setConsentRequiredError(false)
+    setConfirmingDiscard(false)
+    setConfirmingRotateIndex(null)
     setExtractedHandoff(null)
     setExtracting(true)
 
@@ -314,6 +438,8 @@ export function ImageExtractionFlow({
     for (let index = 0; index < snapshot.length; index += 1) {
       if (controller.signal.aborted) break
       const page = snapshot[index]
+      if (page.status === 'done') continue
+
       setPages((current) =>
         current.map((item) =>
           item.id === page.id ? { ...item, status: 'preprocessing', error: undefined } : item,
@@ -343,6 +469,12 @@ export function ImageExtractionFlow({
     }
 
     const completedByPageId = new Map<string, ImageTextExtractionResult>()
+    for (const page of snapshot) {
+      if (page.status === 'done' && page.result) {
+        completedByPageId.set(page.id, page.result)
+      }
+    }
+
     let queueCursor = 0
     let fatalErrorMessage = ''
     let hitConsentRequired = false
@@ -378,6 +510,7 @@ export function ImageExtractionFlow({
                     status: 'done',
                     result,
                     editedMarkdown: result.extractedMarkdown,
+                    reviewed: false,
                     error: undefined,
                   }
                 : p,
@@ -441,7 +574,7 @@ export function ImageExtractionFlow({
 
     if (hitConsentRequired) {
       setConsentRequiredError(true)
-      const guidance = 'Grant consent in Settings, then try again — your staged pages are still here.'
+      const guidance = 'Grant consent in Settings or below, then try again — your staged pages are still here.'
       const detail = fatalErrorMessage.trim()
       setBatchError(
         detail
@@ -489,9 +622,18 @@ export function ImageExtractionFlow({
           ...page,
           editedMarkdown: markdown,
           status: page.status === 'error' && hasText ? 'done' : page.status,
+          reviewed: hasText ? true : page.reviewed,
           error: hasText ? undefined : page.error,
         }
       }),
+    )
+  }
+
+  function handleToggleReviewed(pageId: string) {
+    setPages((current) =>
+      current.map((page) =>
+        page.id === pageId ? { ...page, reviewed: !page.reviewed } : page,
+      ),
     )
   }
 
@@ -529,6 +671,11 @@ export function ImageExtractionFlow({
         signal: controller.signal,
       })
 
+      const cleanRetry =
+        result.warnings.length === 0 &&
+        !result.hasIllegibleText &&
+        !/\[illegible\]/i.test(result.extractedMarkdown)
+
       setPages((current) =>
         current.map((page) =>
           page.id === pageId
@@ -537,6 +684,7 @@ export function ImageExtractionFlow({
                 status: 'done',
                 result,
                 editedMarkdown: result.extractedMarkdown,
+                reviewed: cleanRetry,
                 error: undefined,
                 retrying: false,
               }
@@ -555,7 +703,7 @@ export function ImageExtractionFlow({
         }
         if (error.code === 'consent_required') {
           setConsentRequiredError(true)
-          const guidance = 'Grant consent in Settings, then try again — your staged pages are still here.'
+          const guidance = 'Grant consent in Settings or below, then try again — your staged pages are still here.'
           const detail = error.message.trim()
           setBatchError(
             detail
@@ -641,6 +789,8 @@ export function ImageExtractionFlow({
     }
     setPages([])
     setExtractedHandoff(null)
+    setConfirmingDiscard(false)
+    setConfirmingRotateIndex(null)
     setViewStep('staging')
     setActiveVerificationIndex(0)
 
@@ -671,11 +821,13 @@ export function ImageExtractionFlow({
       hasIllegibleText,
       failed: page.status === 'error' && currentMarkdown.trim().length === 0,
       retrying: Boolean(page.retrying),
+      reviewed: Boolean(page.reviewed),
       error: page.error,
     }
   })
 
   const doneCount = pages.filter((p) => p.status === 'done').length
+  const pendingExtractionCount = pages.filter((p) => p.status !== 'done').length
   const verificationSummary =
     extractedHandoff && doneCount > 0
       ? `Extracted text from ${doneCount} of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}.`
@@ -688,37 +840,67 @@ export function ImageExtractionFlow({
         currentIndex={activeVerificationIndex}
         onSelectPage={setActiveVerificationIndex}
         onChangeMarkdown={handleChangeMarkdown}
+        onToggleReviewed={handleToggleReviewed}
         onRetryHigherAccuracy={(pageId) => void handleRetryHigherAccuracy(pageId)}
         onRemovePage={handleRemoveVerificationPage}
         onMerge={handleMerge}
-        onBackToStaging={() => setViewStep('staging')}
-        onCancel={handleCancel}
+        onBackToStaging={() => {
+          setConfirmingDiscard(false)
+          setViewStep('staging')
+        }}
+        onCancel={requestClose}
+        onGrantConsent={onGrantConsent}
         hasExistingNotes={hasExistingNotes}
         busy={extracting}
+        inDialog={inDialog}
         summaryMessage={verificationSummary}
         batchError={batchError}
         consentRequiredError={consentRequiredError}
+        discardConfirmation={
+          confirmingDiscard
+            ? {
+                message: `Discard extracted notes from ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}?`,
+                onConfirm: performCancel,
+                onCancel: () => setConfirmingDiscard(false),
+              }
+            : undefined
+        }
       />
     )
   }
 
   const processedCount = pages.filter((p) => p.status === 'done' || p.status === 'error').length
+  const preprocessingIndex = pages.findIndex((p) => p.status === 'preprocessing')
+  const extractingIndex = pages.findIndex((p) => p.status === 'extracting')
   const progressValue = pages.length > 0 ? Math.round((processedCount / pages.length) * 100) : 0
+  const extractionLiveMessage = extracting
+    ? preprocessingIndex >= 0
+      ? `Preparing photo ${preprocessingIndex + 1} of ${pages.length}…`
+      : extractingIndex >= 0
+        ? `Extracting page ${extractingIndex + 1} of ${pages.length}…`
+        : `Processed ${processedCount} of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}…`
+    : ''
 
   return (
     <Box
       role="region"
       aria-label="Extract notes from photos"
       tabIndex={-1}
+      onDragEnter={handleDragEnter}
       onDragOver={(event) => event.preventDefault()}
+      onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      sx={{
-        p: { xs: 2, sm: 2.5 },
-        border: 1,
-        borderColor: 'divider',
-        borderRadius: 2,
-        bgcolor: 'background.default',
-      }}
+      sx={
+        inDialog
+          ? { p: 0 }
+          : {
+              p: { xs: 2, sm: 2.5 },
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: 2,
+              bgcolor: 'background.default',
+            }
+      }
     >
       <Stack spacing={2}>
         <Stack
@@ -727,11 +909,11 @@ export function ImageExtractionFlow({
           sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}
         >
           <Box>
-            <Typography component="h3" variant="h6">
+            <Typography id="image-extraction-dialog-title" component="h3" variant="h6">
               Stage note photos
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Add up to {status.maxPagesPerBatch} photos via file picker, drag-and-drop, or paste. EXIF/GPS metadata is stripped before upload.
+              Add up to {status.maxPagesPerBatch} photos via file picker, drag-and-drop, or paste. Location and camera metadata are removed before upload.
             </Typography>
           </Box>
           <Button
@@ -739,11 +921,53 @@ export function ImageExtractionFlow({
             variant="outlined"
             color="secondary"
             sx={{ minHeight: 44 }}
-            onClick={handleCancel}
+            onClick={requestClose}
           >
             Close
           </Button>
         </Stack>
+
+        {confirmingDiscard && (
+          <Alert
+            severity="warning"
+            action={(
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={() => setConfirmingDiscard(false)}>
+                  Keep photos
+                </Button>
+                <Button size="small" variant="contained" color="warning" sx={{ minHeight: 44 }} onClick={performCancel}>
+                  Discard
+                </Button>
+              </Stack>
+            )}
+          >
+            Discard {pages.length} staged {pages.length === 1 ? 'photo' : 'photos'}?
+          </Alert>
+        )}
+
+        {confirmingRotateIndex !== null && pages[confirmingRotateIndex] && (
+          <Alert
+            severity="warning"
+            action={(
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={() => setConfirmingRotateIndex(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="warning"
+                  sx={{ minHeight: 44 }}
+                  onClick={() => applyRotatePage(confirmingRotateIndex)}
+                >
+                  Rotate &amp; clear edits
+                </Button>
+              </Stack>
+            )}
+          >
+            Rotating Page {confirmingRotateIndex + 1} clears your edited text for that page so it can be re-extracted.
+          </Alert>
+        )}
 
         <input
           ref={fileInputRef}
@@ -757,7 +981,16 @@ export function ImageExtractionFlow({
 
         {batchNotice && <Alert severity="warning">{batchNotice}</Alert>}
         {batchError && (
-          <Alert severity={consentRequiredError ? 'warning' : 'error'}>
+          <Alert
+            severity={consentRequiredError ? 'warning' : 'error'}
+            action={
+              consentRequiredError && onGrantConsent ? (
+                <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={onGrantConsent}>
+                  Review &amp; grant consent
+                </Button>
+              ) : undefined
+            }
+          >
             {batchError}
           </Alert>
         )}
@@ -769,19 +1002,26 @@ export function ImageExtractionFlow({
 
         {pages.length === 0 ? (
           <Box
+            data-dragging={isDragging ? 'true' : 'false'}
             sx={{
               p: 3,
-              border: 1,
+              border: 1.5,
               borderStyle: 'dashed',
-              borderColor: 'divider',
+              borderColor: isDragging ? 'primary.main' : 'divider',
               borderRadius: 2,
-              bgcolor: 'background.paper',
+              bgcolor: (theme) =>
+                isDragging
+                  ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.12 : 0.06)
+                  : theme.palette.background.paper,
               textAlign: 'center',
+              transition: 'border-color 150ms ease, background-color 150ms ease',
             }}
           >
             <Stack spacing={1.5} sx={{ alignItems: 'center' }}>
-              <Typography variant="body2" color="text.secondary">
-                Drop photos here, paste from clipboard, or choose from your camera or library.
+              <Typography variant="body2" color={isDragging ? 'primary.main' : 'text.secondary'}>
+                {isDragging
+                  ? 'Drop photos to stage them for text extraction'
+                  : 'Drop photos here, paste from clipboard, or choose from your camera or library.'}
               </Typography>
               <Button
                 type="button"
@@ -794,7 +1034,21 @@ export function ImageExtractionFlow({
             </Stack>
           </Box>
         ) : (
-          <Stack spacing={1.5}>
+          <Stack
+            spacing={1.5}
+            sx={
+              isDragging
+                ? {
+                    p: 1,
+                    border: 1.5,
+                    borderStyle: 'dashed',
+                    borderColor: 'primary.main',
+                    borderRadius: 2,
+                    bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.08 : 0.04),
+                  }
+                : undefined
+            }
+          >
             {pages.map((page, index) => (
               <Box
                 key={page.id}
@@ -855,14 +1109,20 @@ export function ImageExtractionFlow({
                         {page.rotationDegrees !== 0 ? ` · Rotated ${page.rotationDegrees}°` : ''}
                       </Typography>
                       {page.status === 'preprocessing' && (
-                        <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
-                          Preparing image…
-                        </Typography>
+                        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mt: 0.25 }}>
+                          <CircularProgress size={12} thickness={5} />
+                          <Typography variant="caption" color="text.secondary" component="span">
+                            Preparing image…
+                          </Typography>
+                        </Stack>
                       )}
                       {page.status === 'extracting' && (
-                        <Typography variant="caption" color="primary.main" component="p" sx={{ m: 0 }}>
-                          Extracting text…
-                        </Typography>
+                        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mt: 0.25 }}>
+                          <CircularProgress size={12} thickness={5} />
+                          <Typography variant="caption" color="primary.main" component="span">
+                            Extracting text…
+                          </Typography>
+                        </Stack>
                       )}
                       {page.status === 'done' && (
                         <Typography variant="caption" color="success.main" component="p" sx={{ m: 0 }}>
@@ -877,55 +1137,71 @@ export function ImageExtractionFlow({
                     </Box>
                   </Stack>
 
-                  <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', gap: 0.75 }}>
-                    <Button
-                      type="button"
-                      size="small"
-                      variant="outlined"
-                      color="secondary"
-                      disabled={extracting || index === 0}
-                      aria-label={`Move Page ${index + 1} up`}
-                      sx={{ minHeight: 44, minWidth: 44 }}
-                      onClick={() => movePage(index, -1)}
-                    >
-                      Move up
-                    </Button>
-                    <Button
-                      type="button"
-                      size="small"
-                      variant="outlined"
-                      color="secondary"
-                      disabled={extracting || index === pages.length - 1}
-                      aria-label={`Move Page ${index + 1} down`}
-                      sx={{ minHeight: 44, minWidth: 44 }}
-                      onClick={() => movePage(index, 1)}
-                    >
-                      Move down
-                    </Button>
-                    <Button
-                      type="button"
-                      size="small"
-                      variant="outlined"
-                      color="secondary"
-                      disabled={extracting}
-                      aria-label={`Rotate Page ${index + 1} 90 degrees`}
-                      sx={{ minHeight: 44, minWidth: 44 }}
-                      onClick={() => rotatePage(index)}
-                    >
-                      Rotate 90°
-                    </Button>
-                    <Button
-                      type="button"
-                      size="small"
-                      variant="outlined"
-                      color="error"
-                      disabled={extracting}
-                      aria-label={`Remove Page ${index + 1}`}
-                      sx={{ minHeight: 44, minWidth: 44 }}
-                      onClick={() => removePage(index)}
-                    >
-                      Remove
-                    </Button>
+                  <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'flex-end', flexShrink: 0 }}>
+                    {pages.length > 1 && (
+                      <>
+                        <Tooltip title="Move up">
+                          <span>
+                            <IconButton
+                              type="button"
+                              size="small"
+                              color="default"
+                              disabled={extracting || index === 0}
+                              aria-label={`Move Page ${index + 1} up`}
+                              sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'divider' }}
+                              onClick={() => movePage(index, -1)}
+                            >
+                              <ActionIcon kind="up" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                        <Tooltip title="Move down">
+                          <span>
+                            <IconButton
+                              type="button"
+                              size="small"
+                              color="default"
+                              disabled={extracting || index === pages.length - 1}
+                              aria-label={`Move Page ${index + 1} down`}
+                              sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'divider' }}
+                              onClick={() => movePage(index, 1)}
+                            >
+                              <ActionIcon kind="down" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      </>
+                    )}
+                    <Tooltip title="Rotate 90°">
+                      <span>
+                        <IconButton
+                          type="button"
+                          size="small"
+                          color="default"
+                          disabled={extracting}
+                          aria-label={`Rotate Page ${index + 1} 90 degrees`}
+                          sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'divider' }}
+                          onClick={() => rotatePage(index)}
+                        >
+                          <ActionIcon kind="rotate" />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                    <Tooltip title="Remove page">
+                      <span>
+                        <IconButton
+                          type="button"
+                          size="small"
+                          color="error"
+                          disabled={extracting}
+                          aria-label={`Remove Page ${index + 1}`}
+                          sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'divider' }}
+                          onClick={() => removePage(index)}
+                        >
+                          <ActionIcon kind="remove" />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
                   </Stack>
                 </Stack>
               </Box>
@@ -934,9 +1210,16 @@ export function ImageExtractionFlow({
         )}
 
         {extracting && (
-          <Box>
-            <LinearProgress variant="determinate" value={progressValue} aria-label="Extraction progress" />
-          </Box>
+          <Stack spacing={0.75} role="status" aria-live="polite">
+            <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+              {extractionLiveMessage}
+            </Typography>
+            <LinearProgress
+              variant={processedCount > 0 ? 'determinate' : 'indeterminate'}
+              value={processedCount > 0 ? progressValue : undefined}
+              aria-label="Extraction progress"
+            />
+          </Stack>
         )}
 
         <Divider />
@@ -948,25 +1231,49 @@ export function ImageExtractionFlow({
           spacing={1.5}
           sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
         >
-          <Button
-            type="button"
-            variant="outlined"
-            color="secondary"
-            disabled={extracting || pages.length >= status.maxPagesPerBatch}
-            sx={{ minHeight: 44 }}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            Add more pages ({pages.length}/{status.maxPagesPerBatch})
-          </Button>
-          <Button
-            type="button"
-            variant="contained"
-            disabled={extracting || pages.length === 0}
-            sx={{ minHeight: 44 }}
-            onClick={() => void runExtraction()}
-          >
-            {extracting ? 'Extracting text…' : 'Extract text'}
-          </Button>
+          <Box>
+            {pages.length > 0 && (
+              <Button
+                type="button"
+                variant="outlined"
+                color="secondary"
+                disabled={extracting || pages.length >= status.maxPagesPerBatch}
+                sx={{ minHeight: 44 }}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Add more pages ({pages.length}/{status.maxPagesPerBatch})
+              </Button>
+            )}
+          </Box>
+          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+            {doneCount > 0 && (
+              <Button
+                type="button"
+                variant={pendingExtractionCount === 0 ? 'contained' : 'outlined'}
+                color={pendingExtractionCount === 0 ? 'primary' : 'secondary'}
+                disabled={extracting}
+                sx={{ minHeight: 44 }}
+                onClick={() => setViewStep('verification')}
+              >
+                Return to verification
+              </Button>
+            )}
+            {(doneCount === 0 || pendingExtractionCount > 0) && (
+              <Button
+                type="button"
+                variant="contained"
+                disabled={extracting || pages.length === 0}
+                sx={{ minHeight: 44 }}
+                onClick={() => void runExtraction()}
+              >
+                {extracting
+                  ? 'Extracting text…'
+                  : doneCount > 0
+                    ? `Extract ${pendingExtractionCount} new ${pendingExtractionCount === 1 ? 'page' : 'pages'}`
+                    : 'Extract text'}
+              </Button>
+            )}
+          </Stack>
         </Stack>
       </Stack>
     </Box>

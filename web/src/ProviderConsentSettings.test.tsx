@@ -122,6 +122,12 @@ describe('external AI consent', () => {
     expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
     expect(screen.queryByText('Unable to save consent.')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    expect(screen.getByText(/What is sent:/)).toBeTruthy()
+    expect(screen.getByText(/What is never stored:/)).toBeTruthy()
+    expect(screen.getByText(/Your control:/)).toBeTruthy()
+    const detailsToggle = screen.getByRole('button', { name: 'Read full technical details' })
+    expect(detailsToggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(detailsToggle)
     expect(screen.getByText(/OpenAI API with GPT-6 Luna/)).toBeTruthy()
   })
 

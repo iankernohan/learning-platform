@@ -77,6 +77,7 @@ export function SourceMarkdownPreview({
   color,
   fontWeight,
   maxWidth,
+  clampLines = 3,
 }: {
   markdown: string
   component: 'h3' | 'div'
@@ -84,8 +85,13 @@ export function SourceMarkdownPreview({
   color?: 'text.primary' | 'text.secondary'
   fontWeight?: number
   maxWidth?: string | number
+  clampLines?: number | false
 }) {
-  const excerpt = useMemo(() => getMarkdownPreviewExcerpt(markdown), [markdown])
+  const isClamped = clampLines !== false
+  const content = useMemo(
+    () => (isClamped ? getMarkdownPreviewExcerpt(markdown) : markdown),
+    [isClamped, markdown],
+  )
   const isPrimaryVariant = variant === 'body1'
 
   return (
@@ -97,10 +103,20 @@ export function SourceMarkdownPreview({
         fontWeight,
         maxWidth,
         overflowWrap: 'anywhere',
-        display: '-webkit-box',
-        WebkitLineClamp: 3,
-        WebkitBoxOrient: 'vertical',
-        overflow: 'hidden',
+        ...(isClamped
+          ? {
+              display: '-webkit-box',
+              WebkitLineClamp: clampLines,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+            }
+          : {
+              '& [data-md-p] + [data-md-p]': { mt: 1 },
+              '& [data-md-heading]': { mt: 1.25, mb: 0.5 },
+              '& [data-md-heading]:first-of-type': { mt: 0 },
+              '& [data-md-list]': { my: 0.75 },
+              '& [data-md-pre]': { my: 0.75, p: 1 },
+            }),
         '& [data-md-heading]': {
           fontWeight: isPrimaryVariant ? 650 : 600,
         },
@@ -168,7 +184,7 @@ export function SourceMarkdownPreview({
       }}
     >
       <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
-        {excerpt}
+        {content}
       </ReactMarkdown>
     </Typography>
   )

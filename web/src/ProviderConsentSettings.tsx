@@ -95,8 +95,10 @@ export function ProviderConsentModal({
   onDismiss: () => void
 }) {
   const [accepted, setAccepted] = useState(false)
+  const [showFullDisclosure, setShowFullDisclosure] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const fullDisclosureId = useId()
 
   async function grant() {
     setBusy(true)
@@ -104,6 +106,7 @@ export function ProviderConsentModal({
     try {
       const updated = await grantProviderConsent(token, consent.disclosureVersion)
       setAccepted(false)
+      setShowFullDisclosure(false)
       onGranted(updated)
     } catch (reason) {
       setError(message(reason))
@@ -114,6 +117,7 @@ export function ProviderConsentModal({
 
   function handleDismiss() {
     setAccepted(false)
+    setShowFullDisclosure(false)
     setError('')
     onDismiss()
   }
@@ -131,7 +135,67 @@ export function ProviderConsentModal({
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
-          <DisclosureContent />
+          <Typography variant="body2" color="text.secondary">
+            Optional AI features turn your study notes into concepts, retrieval questions, and answer feedback.
+          </Typography>
+          <Box
+            component="ul"
+            sx={{
+              m: 0,
+              pl: 2.25,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 1,
+              color: 'text.secondary',
+              typography: 'body2',
+            }}
+          >
+            <Box component="li">
+              <Typography component="span" variant="body2" color="text.primary" sx={{ fontWeight: 600 }}>
+                What is sent:{' '}
+              </Typography>
+              Only the note text, active answer, or photo (with camera and location metadata removed) needed for that step — never your account or database IDs.
+            </Box>
+            <Box component="li">
+              <Typography component="span" variant="body2" color="text.primary" sx={{ fontWeight: 600 }}>
+                What is never stored:{' '}
+              </Typography>
+              Uploaded note photos are never stored in this app. OpenAI API content is not used for model training by default, though abuse-monitoring logs may be retained up to 30 days.
+            </Box>
+            <Box component="li">
+              <Typography component="span" variant="body2" color="text.primary" sx={{ fontWeight: 600 }}>
+                Your control:{' '}
+              </Typography>
+              Avoid confidential or third-party data. You can still save notes without AI, and withdraw consent anytime in Settings.
+            </Box>
+          </Box>
+          <Box>
+            <Button
+              type="button"
+              size="small"
+              variant="text"
+              aria-expanded={showFullDisclosure}
+              aria-controls={fullDisclosureId}
+              onClick={() => setShowFullDisclosure((current) => !current)}
+              sx={{ minHeight: 44, px: 1, ml: -1 }}
+            >
+              {showFullDisclosure ? 'Hide full technical details' : 'Read full technical details'}
+            </Button>
+            {showFullDisclosure && (
+              <Box
+                sx={{
+                  mt: 1,
+                  p: 1.75,
+                  border: 1,
+                  borderColor: 'divider',
+                  borderRadius: 2,
+                  bgcolor: 'background.default',
+                }}
+              >
+                <DisclosureContent id={fullDisclosureId} />
+              </Box>
+            )}
+          </Box>
           {error && <Alert severity="error">{error}</Alert>}
           <FormControlLabel
             sx={{ alignItems: 'flex-start', minHeight: 44, '& .MuiCheckbox-root': { pt: 0.25 } }}
