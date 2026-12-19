@@ -31,6 +31,24 @@ export function createAppTheme(mode: ThemeMode) {
           light: '#FCA5A5',
           contrastText: '#0B1120',
         },
+        warning: {
+          main: '#FBBF24',
+          dark: '#F59E0B',
+          light: '#FCD34D',
+          contrastText: '#0B1120',
+        },
+        info: {
+          main: '#60A5FA',
+          dark: '#3B82F6',
+          light: '#93C5FD',
+          contrastText: '#0B1120',
+        },
+        success: {
+          main: '#4ADE80',
+          dark: '#22C55E',
+          light: '#86EFAC',
+          contrastText: '#0B1120',
+        },
         background: {
           default: '#0B1120',
           paper: '#111827',
@@ -57,6 +75,24 @@ export function createAppTheme(mode: ThemeMode) {
           main: '#DC2626',
           dark: '#B91C1C',
           light: '#EF4444',
+          contrastText: '#FFFFFF',
+        },
+        warning: {
+          main: '#B45309',
+          dark: '#92400E',
+          light: '#D97706',
+          contrastText: '#FFFFFF',
+        },
+        info: {
+          main: '#1D4ED8',
+          dark: '#1E40AF',
+          light: '#3B82F6',
+          contrastText: '#FFFFFF',
+        },
+        success: {
+          main: '#15803D',
+          dark: '#166534',
+          light: '#16A34A',
           contrastText: '#FFFFFF',
         },
         background: {
