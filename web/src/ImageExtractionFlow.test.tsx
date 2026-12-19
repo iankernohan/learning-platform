@@ -48,7 +48,7 @@ describe('ImageExtractionFlow', () => {
       />,
     )
 
-    expect(screen.getByText(/Selected note photos \(with location and camera metadata removed\)/)).toBeTruthy()
+    expect(screen.getByText(/Selected note photos \(with location and camera metadata removed\).*provider storage disabled/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Add more pages/ })).toBeNull()
 
     const fileInput = screen.getByTestId('image-extraction-file-input') as HTMLInputElement

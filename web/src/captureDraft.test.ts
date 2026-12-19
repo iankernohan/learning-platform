@@ -63,7 +63,15 @@ describe('captureDraft storage', () => {
     expect(readCaptureDraft('user-2')).toBeNull()
   })
 
-  it('handles malformed storage payloads gracefully and clears all entries via clearCaptureDrafts', () => {
+  it('handles malformed storage payloads gracefully, guards against stale owner writes, and clears all entries via clearCaptureDrafts', () => {
+    syncCaptureDraftOwner('user-2')
+    writeCaptureDraft(
+      { originalText: 'Stale user 1 draft', subject: '', topic: '', source: '', tags: '' },
+      'user-1',
+    )
+    expect(readCaptureDraft('user-1')).toBeNull()
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft-owner')).toBe('user-2')
+
     window.sessionStorage.setItem('learning-platform.capture-draft:user-1', '{bad-json')
     expect(readCaptureDraft('user-1')).toBeNull()
 

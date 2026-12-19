@@ -513,13 +513,22 @@ describe('authenticated source capture and navigation shell', () => {
     expect(window.location.search).toBe('')
     expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe('Unsaved multi-page draft')
 
-    // Direct user-to-user switch immediately clears previous user's due count, title, and capture draft
+    // Direct user-to-user switch immediately clears previous user's due count, title, and capture draft without resurrecting it on unmount
     authChange(session('user-2', 'user2-token'))
     expect(screen.queryByText('2 items ready for recall')).toBeNull()
     expect(document.title).toBe('Personal Learning & Retention Platform')
     expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe('')
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-1')).toBeNull()
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft-owner')).toBe('user-2')
     await act(async () => resolveUser2Progress(response(emptyProgress)))
     expect(screen.queryByText('2 items ready for recall')).toBeNull()
+
+    // Typing a draft for user-2 then signing out must leave sessionStorage completely clean
+    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'User 2 private draft' } })
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-2')).toContain('User 2 private draft')
+    authChange(null)
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-2')).toBeNull()
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft-owner')).toBeNull()
   })
 
   it('opens the Review tab directly when ?tab=review is present in the URL', async () => {

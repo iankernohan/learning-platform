@@ -850,6 +850,7 @@ function AppContent() {
                   key={`${session.user.id}-capture`}
                   token={session.access_token}
                   userId={session.user.id}
+                  isVisible={view === 'workspace'}
                   consentGranted={consent ? consent.isGranted : null}
                   subjectSuggestions={subjectSuggestions}
                   topicSuggestions={topicSuggestions}

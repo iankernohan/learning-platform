@@ -126,6 +126,7 @@ export function ImageExtractionFlow({
   hasExistingNotes = false,
   initialFiles,
   inDialog = false,
+  requestCloseRef,
   onClose,
   onGrantConsent,
   onExtracted,
@@ -138,6 +139,7 @@ export function ImageExtractionFlow({
   hasExistingNotes?: boolean
   initialFiles?: File[]
   inDialog?: boolean
+  requestCloseRef?: { current: (() => void) | null }
   onClose: () => void
   onGrantConsent?: () => void
   onExtracted?: (pages: ExtractedPageHandoff[]) => void
@@ -334,12 +336,20 @@ export function ImageExtractionFlow({
   }, [performCancel])
 
   useEffect(() => {
+    if (!requestCloseRef) return
+    requestCloseRef.current = requestClose
+    return () => {
+      if (requestCloseRef.current === requestClose) {
+        requestCloseRef.current = null
+      }
+    }
+  }, [requestClose, requestCloseRef])
+
+  useEffect(() => {
+    if (inDialog) return
     function handleWindowKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
-      // Do not intercept Escape when a nested dialog (like expanded photo) is open
-      const openDialogs = document.querySelectorAll('[role="dialog"]')
-      if (inDialog && openDialogs.length > 1) return
-      if (!inDialog && openDialogs.length > 0) return
+      if (document.querySelectorAll('[role="dialog"]').length > 0) return
       event.preventDefault()
       requestClose()
     }
@@ -600,7 +610,7 @@ export function ImageExtractionFlow({
       })
       .filter((item): item is ExtractedPageHandoff => item !== null)
 
-    if (!hitConsentRequired && !fatalErrorMessage && snapshot.length > 0) {
+    if (!controller.signal.aborted && !hitConsentRequired && !fatalErrorMessage && snapshot.length > 0) {
       if (handoff.length > 0) {
         setExtractedHandoff(handoff)
         onExtracted?.(handoff)
@@ -909,7 +919,7 @@ export function ImageExtractionFlow({
           sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}
         >
           <Box>
-            <Typography id="image-extraction-dialog-title" component="h3" variant="h6">
+            <Typography id={inDialog ? 'image-extraction-dialog-title' : undefined} component="h3" variant="h6">
               Stage note photos
             </Typography>
             <Typography variant="body2" color="text.secondary">

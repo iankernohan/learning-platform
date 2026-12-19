@@ -23,7 +23,6 @@ import {
 } from '@mui/material'
 import { alpha, useTheme } from '@mui/material/styles'
 import {
-  isCaptureDraftEmpty,
   readCaptureDraft,
   removeCaptureDraft,
   writeCaptureDraft,
@@ -92,6 +91,7 @@ function CameraIcon() {
 export function CaptureCard({
   token,
   userId,
+  isVisible = true,
   consentGranted = null,
   subjectSuggestions = [],
   topicSuggestions = [],
@@ -104,6 +104,7 @@ export function CaptureCard({
 }: {
   token: string
   userId?: string | null
+  isVisible?: boolean
   consentGranted?: boolean | null
   subjectSuggestions?: string[]
   topicSuggestions?: string[]
@@ -128,6 +129,7 @@ export function CaptureCard({
   const [success, setSuccess] = useState('')
   const [fallbackNotice, setFallbackNotice] = useState('')
   const [fallbackConsentRequired, setFallbackConsentRequired] = useState(false)
+  const [fallbackMayBeSaved, setFallbackMayBeSaved] = useState(false)
   const [lastSavedSource, setLastSavedSource] = useState<LearningSource | null>(null)
   const [generatedItemsCount, setGeneratedItemsCount] = useState(0)
   const [savedNeedsReviewCount, setSavedNeedsReviewCount] = useState(0)
@@ -150,31 +152,22 @@ export function CaptureCard({
 
   const originalTextInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   const submitAbortRef = useRef<AbortController | null>(null)
+  const latestOriginalTextRef = useRef(originalText)
+  const photoFlowRequestCloseRef = useRef<(() => void) | null>(null)
 
-  // Debounced user-scoped draft persistence
+  // Keep latest text ref up to date and persist user-scoped draft synchronously while mounted.
+  // Never write back on unmount so sign-out or account switches cannot resurrect cleared drafts.
   useEffect(() => {
+    latestOriginalTextRef.current = originalText
     if (!userId) return
-    const draft = { originalText, subject, topic, source, tags }
-    const timer = window.setTimeout(() => {
-      writeCaptureDraft(draft, userId)
-    }, 180)
-    return () => window.clearTimeout(timer)
+    writeCaptureDraft({ originalText, subject, topic, source, tags }, userId)
   }, [originalText, subject, topic, source, tags, userId])
-
-  // Flush draft immediately on unmount if non-empty (e.g., navigation or reload)
-  const latestDraftRef = useRef({ originalText, subject, topic, source, tags })
-  useEffect(() => {
-    latestDraftRef.current = { originalText, subject, topic, source, tags }
-  }, [originalText, subject, topic, source, tags])
 
   useEffect(() => {
     return () => {
       submitAbortRef.current?.abort()
-      if (userId && !isCaptureDraftEmpty(latestDraftRef.current)) {
-        writeCaptureDraft(latestDraftRef.current, userId)
-      }
     }
-  }, [userId])
+  }, [])
 
   // Warn before unloading when unsaved study notes exist
   useEffect(() => {
@@ -220,6 +213,7 @@ export function CaptureCard({
       if (fallbackNotice) {
         setFallbackNotice('')
         setFallbackConsentRequired(false)
+        setFallbackMayBeSaved(false)
       }
       if (replacedPreviousText !== null) setReplacedPreviousText(null)
     }
@@ -247,17 +241,14 @@ export function CaptureCard({
   }
 
   function handleMergeExtractedNotes(markdown: string, mode: MergeNotesMode) {
-    setOriginalText((current) => {
-      if (mode === 'replace' && current.trim()) {
-        setReplacedPreviousText(current)
-      } else {
-        setReplacedPreviousText(null)
-      }
-      if (mode === 'append' && current.trim()) {
-        return `${current.trimEnd()}\n\n${markdown}`
-      }
-      return markdown
-    })
+    const previousText = latestOriginalTextRef.current
+    const hasPrevious = previousText.trim().length > 0
+    const nextText = mode === 'append' && hasPrevious
+      ? `${previousText.trimEnd()}\n\n${markdown}`
+      : markdown
+
+    setReplacedPreviousText(mode === 'replace' && hasPrevious ? previousText : null)
+    setOriginalText(nextText)
     setTextError('')
     setEditorMode('write')
     setPendingPhotoFiles(undefined)
@@ -276,7 +267,7 @@ export function CaptureCard({
   }
 
   function handleCardPaste(event: ClipboardEvent<HTMLFormElement>) {
-    if (!extractionStatus?.enabled || saving || showImageExtraction) return
+    if (!isVisible || !extractionStatus?.enabled || saving || showImageExtraction) return
     const files: File[] = []
     if (event.clipboardData?.files?.length) {
       files.push(...Array.from(event.clipboardData.files))
@@ -296,7 +287,7 @@ export function CaptureCard({
     }
   }
 
-  function handleCancelSubmit() {
+  function handleStopWaiting() {
     submitAbortRef.current?.abort()
   }
 
@@ -306,6 +297,7 @@ export function CaptureCard({
     setSuccess('')
     setFallbackNotice('')
     setFallbackConsentRequired(false)
+    setFallbackMayBeSaved(false)
     setGeneratedItemsCount(0)
     setSavedNeedsReviewCount(0)
     setReplacedPreviousText(null)
@@ -382,7 +374,11 @@ export function CaptureCard({
       }
     } catch (error) {
       if (isAbortError(error)) {
-        setFallbackNotice('Request cancelled. Your notes are still here — save again whenever you are ready.')
+        setFallbackMayBeSaved(true)
+        setFallbackNotice(
+          'Stopped waiting for processing. Your note may already have been saved in Sources — check Sources before saving again to avoid duplicates.',
+        )
+        onSourceProcessed?.()
       } else {
         setFormError(message(error))
       }
@@ -402,7 +398,7 @@ export function CaptureCard({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !saving && !showImageExtraction) {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && isVisible && !saving && !showImageExtraction) {
       event.preventDefault()
       void runSubmit()
     }
@@ -473,7 +469,7 @@ export function CaptureCard({
 
           <Popover
             id={howItWorksId}
-            open={howItWorksOpen}
+            open={isVisible && howItWorksOpen}
             anchorEl={howItWorksAnchor}
             onClose={() => setHowItWorksAnchor(null)}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
@@ -612,16 +608,16 @@ export function CaptureCard({
 
           {fallbackNotice && (
             <Alert
-              severity={fallbackConsentRequired ? 'warning' : 'info'}
+              severity={fallbackConsentRequired || fallbackMayBeSaved ? 'warning' : 'info'}
               action={
-                (fallbackConsentRequired && onOpenConsent) || (lastSavedSource && onOpenSources) ? (
+                (fallbackConsentRequired && onOpenConsent) || ((lastSavedSource || fallbackMayBeSaved) && onOpenSources) ? (
                   <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                     {fallbackConsentRequired && onOpenConsent && (
                       <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={onOpenConsent}>
                         Review &amp; grant consent
                       </Button>
                     )}
-                    {lastSavedSource && onOpenSources && (
+                    {(lastSavedSource || fallbackMayBeSaved) && onOpenSources && (
                       <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={onOpenSources}>
                         View in Sources
                       </Button>
@@ -883,9 +879,9 @@ export function CaptureCard({
                     variant="outlined"
                     color="secondary"
                     sx={{ minHeight: 44 }}
-                    onClick={handleCancelSubmit}
+                    onClick={handleStopWaiting}
                   >
-                    Cancel
+                    Stop waiting
                   </Button>
                 </Stack>
                 <LinearProgress aria-label="Saving and processing progress" />
@@ -948,13 +944,17 @@ export function CaptureCard({
       {extractionStatus?.enabled && (
         <Dialog
           id={photoDialogId}
-          open={showImageExtraction}
+          open={isVisible && showImageExtraction}
           fullScreen={isMobile}
           maxWidth="md"
           fullWidth
           aria-labelledby="image-extraction-dialog-title"
           onClose={(_event, reason) => {
             if (reason === 'backdropClick') return
+            if (reason === 'escapeKeyDown') {
+              photoFlowRequestCloseRef.current?.()
+              return
+            }
             handleClosePhotoDialog()
           }}
         >
@@ -967,6 +967,7 @@ export function CaptureCard({
               hasExistingNotes={Boolean(originalText.trim())}
               initialFiles={pendingPhotoFiles}
               inDialog
+              requestCloseRef={photoFlowRequestCloseRef}
               onGrantConsent={onOpenConsent}
               onClose={handleClosePhotoDialog}
               onMergeNotes={handleMergeExtractedNotes}

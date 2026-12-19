@@ -243,7 +243,7 @@ export function ImageVerificationView({
           sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
         >
           <Box>
-            <Typography component="h3" variant="h6">
+            <Typography id={inDialog ? 'image-extraction-dialog-title' : undefined} component="h3" variant="h6">
               Verify extracted notes
             </Typography>
             <Typography variant="body2" color="text.secondary">

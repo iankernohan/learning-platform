@@ -48,6 +48,12 @@ export function writeCaptureDraft(draft: CaptureDraft, userId?: string | null): 
   if (typeof window === 'undefined') return
   try {
     const key = captureDraftKey(userId)
+    if (userId) {
+      const storedOwner = window.sessionStorage.getItem(CAPTURE_DRAFT_OWNER_KEY)
+      if (storedOwner && storedOwner !== userId) {
+        return
+      }
+    }
     if (isCaptureDraftEmpty(draft)) {
       window.sessionStorage.removeItem(key)
       return

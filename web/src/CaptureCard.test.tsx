@@ -303,13 +303,14 @@ describe('CaptureCard image extraction and workspace improvements', () => {
       allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
     }))
 
-    render(<CaptureCard token="access-token" userId="user-a" />)
+    const onOpenSources = vi.fn()
+    render(<CaptureCard token="access-token" userId="user-a" onOpenSources={onOpenSources} />)
     expect(screen.getByText(/Restored your unsaved draft/)).toBeTruthy()
     expect((screen.getByLabelText('Study notes') as HTMLTextAreaElement).value).toBe(
       '# Consensus\n\nRaft uses leader election.',
     )
 
-    // Ctrl+Enter submits and exposes Cancel button that aborts in-flight request while preserving text
+    // Ctrl+Enter submits and exposes Stop waiting button that warns about possible server save + links to Sources
     fetchMock.mockImplementationOnce(
       (_url: string, init?: RequestInit) =>
         new Promise((_resolve, reject) => {
@@ -321,11 +322,65 @@ describe('CaptureCard image extraction and workspace improvements', () => {
 
     fireEvent.keyDown(screen.getByLabelText('Study notes'), { key: 'Enter', ctrlKey: true })
     expect(await screen.findByText(/Saving your notes and extracting concepts/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(await screen.findByText(/Request cancelled\. Your notes are still here/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop waiting' }))
+    expect(await screen.findByText(/check Sources before saving again to avoid duplicates/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'View in Sources' }))
+    expect(onOpenSources).toHaveBeenCalledTimes(1)
     expect((screen.getByLabelText('Study notes') as HTMLTextAreaElement).value).toBe(
       '# Consensus\n\nRaft uses leader election.',
     )
+  })
+
+  it('requires discard confirmation on Escape inside photo dialog, labels dialog in verification, and hides portal when isVisible becomes false', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      enabled: true,
+      maxImageBytes: 4194304,
+      maxPagesPerBatch: 5,
+      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    }))
+
+    vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
+      blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
+      fileName: file.name,
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      originalWidth: 800,
+      originalHeight: 600,
+    }))
+
+    vi.spyOn(extractionApi, 'extractTextFromImage').mockResolvedValueOnce({
+      extractedMarkdown: '# Verified heading',
+      warnings: [],
+      hasIllegibleText: false,
+    })
+
+    const { rerender } = render(<CaptureCard token="access-token" isVisible />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Extract from photos' }))
+    expect(screen.getByRole('dialog', { name: 'Stage note photos' })).toBeTruthy()
+
+    fireEvent.change(screen.getByTestId('image-extraction-file-input'), {
+      target: {
+        files: [new File([new Uint8Array([1])], 'p1.jpg', { type: 'image/jpeg' })],
+      },
+    })
+
+    // Pressing Escape inside the dialog with staged photos must show discard confirmation rather than closing immediately
+    const photoDialog = screen.getByRole('dialog', { name: 'Stage note photos' })
+    fireEvent.keyDown(photoDialog, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Stage note photos' })).toBeTruthy()
+    expect(screen.getByText(/Discard 1 staged photo\?/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep photos' }))
+
+    // Transition to verification: dialog accessible name updates cleanly to Verify extracted notes
+    fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
+    expect(await screen.findByRole('dialog', { name: 'Verify extracted notes' })).toBeTruthy()
+
+    // Switching parent view (isVisible={false}) immediately hides the portaled photo dialog
+    rerender(<CaptureCard token="access-token" isVisible={false} />)
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
   })
 
   it('surfaces consent-paused state with Save notes CTA, opens consent on demand, and auto-stages pasted screenshots', async () => {
