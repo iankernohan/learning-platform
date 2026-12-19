@@ -161,11 +161,14 @@ public static class LearningSourcesEndpoints
     private static async Task<IResult> ListAsync(
         int? offset,
         int? limit,
+        string? q,
+        string? status,
         LearningSourceService service,
         CancellationToken cancellationToken)
     {
         var pageOffset = offset ?? 0;
         var pageLimit = limit ?? 20;
+        var trimmedQuery = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
         var errors = new Dictionary<string, string[]>();
 
         if (pageOffset < 0)
@@ -178,17 +181,61 @@ public static class LearningSourcesEndpoints
             errors[nameof(limit)] = ["Limit must be between 1 and 100."];
         }
 
+        if (trimmedQuery is not null && trimmedQuery.Length > 200)
+        {
+            errors[nameof(q)] = ["Search query must be 200 characters or fewer."];
+        }
+
+        if (!TryParseStatusFilter(status, out var statusFilter))
+        {
+            errors[nameof(status)] = ["Status must be one of: all, needs-review, unprocessed, ready."];
+        }
+
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
 
-        var page = await service.ListAsync(pageOffset, pageLimit, cancellationToken);
+        var filter = trimmedQuery is not null || statusFilter != LearningSourceStatusFilter.All
+            ? new LearningSourceListFilter(trimmedQuery, statusFilter)
+            : null;
+
+        var page = await service.ListSummariesAsync(pageOffset, pageLimit, filter, cancellationToken);
         return TypedResults.Ok(new LearningSourceCollectionResponse(
             page.Items.Select(ToResponse).ToArray(),
             page.Offset,
             page.Limit,
             page.TotalCount));
+    }
+
+    private static bool TryParseStatusFilter(string? raw, out LearningSourceStatusFilter statusFilter)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || raw.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            statusFilter = LearningSourceStatusFilter.All;
+            return true;
+        }
+
+        if (raw.Equals("needs-review", StringComparison.OrdinalIgnoreCase))
+        {
+            statusFilter = LearningSourceStatusFilter.NeedsReview;
+            return true;
+        }
+
+        if (raw.Equals("unprocessed", StringComparison.OrdinalIgnoreCase))
+        {
+            statusFilter = LearningSourceStatusFilter.Unprocessed;
+            return true;
+        }
+
+        if (raw.Equals("ready", StringComparison.OrdinalIgnoreCase))
+        {
+            statusFilter = LearningSourceStatusFilter.Ready;
+            return true;
+        }
+
+        statusFilter = LearningSourceStatusFilter.All;
+        return false;
     }
 
     private static async Task<IResult> DeleteAsync(
@@ -214,5 +261,27 @@ public static class LearningSourcesEndpoints
             source.ProcessingAttemptCount,
             source.LastProcessingAttemptAt,
             source.ProcessingErrorCode);
+    }
+
+    private static LearningSourceResponse ToResponse(LearningSourceSummary summary)
+    {
+        var source = summary.Source;
+        return new LearningSourceResponse(
+            source.Id,
+            source.OriginalContent,
+            source.Subject,
+            source.Topic,
+            source.Source,
+            source.Tags,
+            source.CreatedAt,
+            source.ProcessingStatus.ToString(),
+            source.ProcessingAttemptCount,
+            source.LastProcessingAttemptAt,
+            source.ProcessingErrorCode,
+            summary.ConceptCount,
+            summary.NeedsReviewCount,
+            summary.ActiveRetrievalItemCount,
+            summary.ReviewCount,
+            summary.NextDueAt);
     }
 }

@@ -35,6 +35,15 @@ public sealed class LearningSourceService(
         return repository.ListByUserAsync(currentUser.Subject, offset, limit, cancellationToken);
     }
 
+    public Task<LearningSourceSummaryPage> ListSummariesAsync(
+        int offset,
+        int limit,
+        LearningSourceListFilter? filter,
+        CancellationToken cancellationToken)
+    {
+        return repository.ListSummariesByUserAsync(currentUser.Subject, offset, limit, filter, cancellationToken);
+    }
+
     public Task<bool> DeleteAsync(
         Guid sourceId,
         CancellationToken cancellationToken)

@@ -25,6 +25,12 @@ export function createAppTheme(mode: ThemeMode) {
           main: '#94A3B8',
           contrastText: '#0B1120',
         },
+        error: {
+          main: '#F87171',
+          dark: '#EF4444',
+          light: '#FCA5A5',
+          contrastText: '#0B1120',
+        },
         background: {
           default: '#0B1120',
           paper: '#111827',
@@ -45,6 +51,12 @@ export function createAppTheme(mode: ThemeMode) {
         },
         secondary: {
           main: '#475569',
+          contrastText: '#FFFFFF',
+        },
+        error: {
+          main: '#DC2626',
+          dark: '#B91C1C',
+          light: '#EF4444',
           contrastText: '#FFFFFF',
         },
         background: {
@@ -111,6 +123,17 @@ export function createAppTheme(mode: ThemeMode) {
           }),
         },
       },
+      MuiIconButton: {
+        styleOverrides: {
+          root: ({ theme }) => ({
+            borderRadius: 8,
+            '&:focus-visible': {
+              outline: `2px solid ${theme.palette.primary.main}`,
+              outlineOffset: 2,
+            },
+          }),
+        },
+      },
       MuiToggleButton: {
         styleOverrides: {
           root: ({ theme }) => ({
@@ -165,9 +188,13 @@ export function createAppTheme(mode: ThemeMode) {
       },
       MuiChip: {
         styleOverrides: {
-          root: {
+          root: ({ theme }) => ({
             borderRadius: 8,
-          },
+            '&:focus-visible': {
+              outline: `2px solid ${theme.palette.primary.main}`,
+              outlineOffset: 2,
+            },
+          }),
         },
       },
       MuiAlert: {

@@ -33,6 +33,21 @@ public interface ILearningSourceRepository
         int limit,
         CancellationToken cancellationToken);
 
+    async Task<LearningSourceSummaryPage> ListSummariesByUserAsync(
+        string userId,
+        int offset,
+        int limit,
+        LearningSourceListFilter? filter,
+        CancellationToken cancellationToken)
+    {
+        var page = await ListByUserAsync(userId, offset, limit, cancellationToken);
+        return new LearningSourceSummaryPage(
+            page.Items.Select(source => new LearningSourceSummary(source)).ToArray(),
+            page.Offset,
+            page.Limit,
+            page.TotalCount);
+    }
+
     Task<bool> DeleteByIdAndUserAsync(
         Guid sourceId,
         string userId,

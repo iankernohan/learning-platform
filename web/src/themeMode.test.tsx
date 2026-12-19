@@ -41,13 +41,31 @@ describe('themeMode', () => {
     vi.unstubAllGlobals()
   })
 
-  it('creates distinct light and dark MUI themes with expected palette modes', () => {
+  it('creates distinct light and dark MUI themes with expected palette modes and WCAG AA error contrast', () => {
     const light = createAppTheme('light')
     const dark = createAppTheme('dark')
     expect(light.palette.mode).toBe('light')
     expect(dark.palette.mode).toBe('dark')
     expect(light.palette.background.default).not.toBe(dark.palette.background.default)
     expect(light.palette.background.paper).not.toBe(dark.palette.background.paper)
+
+    const luminance = (hex: string) => {
+      const normalized = hex.replace('#', '')
+      const [r, g, b] = [0, 2, 4].map((offset) => {
+        const channel = parseInt(normalized.slice(offset, offset + 2), 16) / 255
+        return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const contrast = (a: string, b: string) => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+      return (hi + 0.05) / (lo + 0.05)
+    }
+
+    expect(contrast(light.palette.error.main, light.palette.error.contrastText)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(light.palette.error.main, light.palette.background.paper)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(dark.palette.error.main, dark.palette.error.contrastText)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(dark.palette.error.main, dark.palette.background.paper)).toBeGreaterThanOrEqual(4.5)
   })
 
   it('defaults to light when localStorage is empty and matchMedia is absent', () => {

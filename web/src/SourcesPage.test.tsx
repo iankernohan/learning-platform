@@ -21,7 +21,7 @@ const response = (data: unknown, status = 200) =>
 const fetchMock = vi.fn()
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
   vi.stubGlobal('fetch', fetchMock)
 })
 
@@ -31,24 +31,35 @@ afterEach(() => {
 })
 
 describe('SourcesPage', () => {
-  it('renders empty state with Capture notes action when no sources exist', async () => {
-    fetchMock.mockResolvedValueOnce(response({ items: [], totalCount: 0, offset: 0, limit: 20 }))
+  it('renders skeleton loading state with status role and actionable empty state with Capture notes CTA', async () => {
+    let resolvePage!: (value: ReturnType<typeof response>) => void
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolvePage = resolve }))
     const onNavigateToCapture = vi.fn()
     render(<SourcesPage token="tok-1" onNavigateToCapture={onNavigateToCapture} />)
 
+    expect(screen.getByRole('status', { name: 'Loading sources' })).toBeTruthy()
+    resolvePage(response({ items: [], totalCount: 0, offset: 0, limit: 20 }))
+
     expect(await screen.findByText('No sources yet.')).toBeTruthy()
+    expect(screen.getByText(/re-read original text, review extracted concepts/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Capture notes' }))
     expect(onNavigateToCapture).toHaveBeenCalledTimes(1)
   })
 
-  it('renders metadata chips, deduplicates recentlyCaptured sources, and supports Load more', async () => {
+  it('renders semantic list without hr children, pipeline status, metadata, deduplication, and paginated Load more with counts', async () => {
     const s1 = makeSource('s1', 'Recently captured note', {
       subject: 'Physics',
       topic: 'Optics',
       source: 'Textbook',
-      tags: ['waves', 'light'],
+      tags: ['waves', 'light', 'refraction', 'lenses'],
+      conceptCount: 4,
+      needsReviewCount: 2,
+      activeRetrievalItemCount: 6,
     })
-    const s2 = makeSource('s2', 'Older server note')
+    const s2 = makeSource('s2', 'Older server note', {
+      processingStatus: 'Pending',
+      conceptCount: 0,
+    })
 
     fetchMock
       .mockResolvedValueOnce(response({ items: [s1], totalCount: 2, offset: 0, limit: 20 }))
@@ -58,19 +69,29 @@ describe('SourcesPage', () => {
 
     expect(await screen.findByText('Recently captured note')).toBeTruthy()
     expect(screen.getAllByText('Recently captured note')).toHaveLength(1)
-    expect(screen.getByText('Physics')).toBeTruthy()
-    expect(screen.getByText('Optics')).toBeTruthy()
-    expect(screen.getByText('Textbook')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 3, name: 'Optics' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Physics' })).toBeTruthy()
+    expect(screen.getByText('From: Textbook')).toBeTruthy()
     expect(screen.getByText('#waves')).toBeTruthy()
     expect(screen.getByText('#light')).toBeTruthy()
+    expect(screen.getByText('#refraction')).toBeTruthy()
+    expect(screen.getByText('+1 more')).toBeTruthy()
+    expect(screen.getByText('2 need review')).toBeTruthy()
+    expect(screen.getByText('4 concepts · 6 recall items')).toBeTruthy()
+    expect(screen.getByText('Showing 1 of 2')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    const list = screen.getByRole('list')
+    expect(list.querySelectorAll(':scope > hr')).toHaveLength(0)
+    expect(document.querySelector('time[datetime="2026-12-01T12:00:00Z"]')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more (1 remaining)' }))
     expect(await screen.findByText('Older server note')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+    expect(screen.getByText('Not processed yet')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Load more/ })).toBeNull()
   })
 
-  it('opens KnowledgeReview on Review knowledge click and returns on close', async () => {
-    const s1 = makeSource('s1', 'Cell biology summary')
+  it('opens KnowledgeReview via contextual button or row click and returns cleanly via Escape or Back to Sources', async () => {
+    const s1 = makeSource('s1', 'Cell biology summary\nSecond line of detail')
     fetchMock.mockImplementation((url: string) => {
       if (url.startsWith('/api/v1/sources?')) {
         return Promise.resolve(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
@@ -78,39 +99,118 @@ describe('SourcesPage', () => {
       if (url === '/api/v1/sources/s1/knowledge') {
         return Promise.resolve(response({ concepts: [], relationships: [], reviewHistory: [] }))
       }
+      if (url === '/api/v1/sources/s1/retrieval-items') {
+        return Promise.resolve(response([]))
+      }
       throw new Error(`Unexpected request: ${url}`)
     })
 
     render(<SourcesPage token="tok-1" />)
-    expect(await screen.findByText('Cell biology summary')).toBeTruthy()
+    expect(await screen.findByText(/Cell biology summary/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge: Cell biology summary' }))
     expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Original note' })).toBeTruthy()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Knowledge review' })).toBeNull())
+    expect(screen.getByRole('heading', { name: 'Your sources' })).toBeTruthy()
   })
 
-  it('retries after a list error', async () => {
-    const s1 = makeSource('s1', 'Recovered note')
+  it('retries initial list errors and retries loadMore errors without wiping page 1', async () => {
+    const s1 = makeSource('s1', 'First page note')
+    const s2 = makeSource('s2', 'Second page note')
     fetchMock
       .mockRejectedValueOnce(new Error('Network down'))
-      .mockResolvedValueOnce(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
+      .mockResolvedValueOnce(response({ items: [s1], totalCount: 2, offset: 0, limit: 20 }))
+      .mockRejectedValueOnce(new Error('Page 2 failed'))
+      .mockResolvedValueOnce(response({ items: [s2], totalCount: 2, offset: 1, limit: 20 }))
 
     render(<SourcesPage token="tok-1" />)
     expect(await screen.findByText('Network down')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading' }))
-    expect(await screen.findByText('Recovered note')).toBeTruthy()
+    expect(await screen.findByText('First page note')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more (1 remaining)' }))
+    expect(await screen.findByText('Page 2 failed')).toBeTruthy()
+    expect(screen.getByText('First page note')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading more' }))
+    expect(await screen.findByText('Second page note')).toBeTruthy()
+    expect(screen.getByText('First page note')).toBeTruthy()
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sources?offset=1&limit=20', expect.any(Object))
   })
 
-  it('opens confirmation dialog on Delete click and cancels without calling DELETE', async () => {
-    const s1 = makeSource('s1', 'Keep this note', { subject: 'Math' })
-    fetchMock.mockResolvedValueOnce(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
+  it('supports search, status filtering, clickable tag filters, keyboard / shortcut, and clearing filters', async () => {
+    const s1 = makeSource('s1', 'Wave interference notes', {
+      subject: 'Physics',
+      topic: 'Optics',
+      tags: ['waves'],
+      needsReviewCount: 1,
+      conceptCount: 2,
+    })
+    const s2 = makeSource('s2', 'Unprocessed history draft', {
+      processingStatus: 'Pending',
+      conceptCount: 0,
+    })
+
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('status=needs-review')) {
+        return Promise.resolve(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
+      }
+      if (url.includes('q=waves')) {
+        return Promise.resolve(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
+      }
+      return Promise.resolve(response({ items: [s1, s2], totalCount: 2, offset: 0, limit: 20 }))
+    })
 
     render(<SourcesPage token="tok-1" />)
+    expect(await screen.findByText('Wave interference notes')).toBeTruthy()
+
+    fireEvent.keyDown(window, { key: '/' })
+    expect(document.activeElement).toBe(screen.getByLabelText('Search sources'))
+
+    fireEvent.click(screen.getByRole('button', { name: '#waves' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/sources?offset=0&limit=20&q=waves',
+      expect.any(Object),
+    ))
+    expect(screen.queryByText('Unprocessed history draft')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(await screen.findByText('Unprocessed history draft')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Needs review' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/sources?offset=0&limit=20&status=needs-review',
+      expect.any(Object),
+    ))
+    expect(screen.queryByText('Unprocessed history draft')).toBeNull()
+  })
+
+  it('opens delete confirmation from overflow menu with cascade counts, cancels cleanly, and preserves pagination on token refresh', async () => {
+    const s1 = makeSource('s1', 'Keep this note', {
+      subject: 'Math',
+      conceptCount: 3,
+      activeRetrievalItemCount: 5,
+      reviewCount: 7,
+    })
+    fetchMock.mockResolvedValueOnce(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
+
+    const { rerender } = render(<SourcesPage token="tok-1" />)
     expect(await screen.findByText('Keep this note')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    // Silent JWT refresh must not trigger a cold reload
+    rerender(<SourcesPage token="tok-2" />)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Keep this note')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Math' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete source' }))
     expect(await screen.findByRole('dialog')).toBeTruthy()
     expect(screen.getByText(/This action is permanent and cannot be undone/)).toBeTruthy()
+    expect(screen.getByText('This will permanently remove 3 concepts, 5 recall items, 7 completed reviews.')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -118,8 +218,8 @@ describe('SourcesPage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('deletes source on confirmation, updates count, and shows empty state when last source is removed', async () => {
-    const s1 = makeSource('s1', 'Note to delete')
+  it('deletes source via overflow menu, announces confirmation, updates count, and shows empty state', async () => {
+    const s1 = makeSource('s1', 'Note to delete', { conceptCount: 0, activeRetrievalItemCount: 0, reviewCount: 0 })
     const onSourceDeleted = vi.fn()
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
       if (url.startsWith('/api/v1/sources?') && !init?.method) {
@@ -135,12 +235,46 @@ describe('SourcesPage', () => {
     expect(await screen.findByText('Note to delete')).toBeTruthy()
     expect(screen.getByText('1 source')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete source' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Note to delete' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete source' }))
+    expect(await screen.findByText('This source has no extracted concepts, recall items, or reviews yet.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete source' }))
 
-    expect(await screen.findByText('No sources yet.')).toBeTruthy()
+    expect(await screen.findByText('Source deleted.')).toBeTruthy()
+    expect(screen.getByText('No sources yet.')).toBeTruthy()
     expect(screen.queryByText('1 source')).toBeNull()
     expect(onSourceDeleted).toHaveBeenCalledWith('s1')
+  })
+
+  it('supports batch selection and deleting multiple sources with one summary confirmation', async () => {
+    const s1 = makeSource('s1', 'Scratch note one')
+    const s2 = makeSource('s2', 'Scratch note two')
+    const onSourceDeleted = vi.fn()
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/v1/sources?') && !init?.method) {
+        return Promise.resolve(response({ items: [s1, s2], totalCount: 2, offset: 0, limit: 20 }))
+      }
+      if ((url === '/api/v1/sources/s1' || url === '/api/v1/sources/s2') && init?.method === 'DELETE') {
+        return Promise.resolve({ ok: true, status: 204, json: async () => null })
+      }
+      throw new Error(`Unexpected request: ${init?.method ?? 'GET'} ${url}`)
+    })
+
+    render(<SourcesPage token="tok-1" onSourceDeleted={onSourceDeleted} />)
+    expect(await screen.findByText('Scratch note one')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
+    expect(screen.getByText('2 selected')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }))
+    expect(await screen.findByText('Delete 2 learning sources?')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 2 sources' }))
+
+    expect(await screen.findByText('2 sources deleted.')).toBeTruthy()
+    expect(screen.getByText('No sources yet.')).toBeTruthy()
+    expect(onSourceDeleted).toHaveBeenCalledWith('s1')
+    expect(onSourceDeleted).toHaveBeenCalledWith('s2')
   })
 
   it('surfaces API error without removing the source on failed deletion', async () => {
@@ -158,7 +292,8 @@ describe('SourcesPage', () => {
     render(<SourcesPage token="tok-1" />)
     expect(await screen.findByText('Protected note')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Protected note' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete source' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete source' }))
 
     expect(await screen.findByText('The learning API could not complete the request. Please try again.')).toBeTruthy()
@@ -177,6 +312,9 @@ describe('SourcesPage', () => {
       if (url === '/api/v1/sources/s1/knowledge') {
         return Promise.resolve(response({ concepts: [], relationships: [], reviewHistory: [] }))
       }
+      if (url === '/api/v1/sources/s1/retrieval-items') {
+        return Promise.resolve(response([]))
+      }
       if (url === '/api/v1/sources/s1' && init?.method === 'DELETE') {
         return Promise.resolve({ ok: true, status: 204, json: async () => null })
       }
@@ -186,7 +324,7 @@ describe('SourcesPage', () => {
     render(<SourcesPage token="tok-1" />)
     expect(await screen.findByText('Detail view note')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge: Detail view note' }))
     expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))

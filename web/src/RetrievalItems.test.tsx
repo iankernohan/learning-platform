@@ -35,14 +35,13 @@ afterEach(() => {
 })
 
 describe('source-linked retrieval items', () => {
-  it('loads persisted items and generates an authenticated source snapshot', async () => {
+  it('auto-loads persisted items on mount and generates an authenticated source snapshot', async () => {
     let resolveList!: (value: ReturnType<typeof response>) => void
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveList = resolve }))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
 
     expect(screen.getByText(/accepted concept and connection text/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
-    expect(screen.getByRole('status').textContent).toBe('Loading retrieval items…')
+    expect(screen.getByRole('status', { name: 'Loading retrieval items' }).textContent).toContain('Loading retrieval items…')
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/sources/source-1/retrieval-items', {
       method: 'GET',
@@ -71,7 +70,6 @@ describe('source-linked retrieval items', () => {
     fetchMock.mockResolvedValueOnce(response([item]))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
     expect(await screen.findByText('What is a neural network?')).toBeTruthy()
 
     fetchMock.mockResolvedValueOnce(response({}, 503))
@@ -90,7 +88,6 @@ describe('source-linked retrieval items', () => {
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={0} />)
 
     expect((screen.getByRole('button', { name: 'Generate retrieval items' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
     expect(await screen.findByText(/session was not accepted/)).toBeTruthy()
 
     fetchMock.mockResolvedValueOnce(response([]))
@@ -110,7 +107,6 @@ describe('source-linked retrieval items', () => {
     fetchMock.mockResolvedValueOnce(response([item]))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
     await screen.findByText('What is a neural network?')
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: updatedItem.prompt } })
@@ -150,7 +146,6 @@ describe('source-linked retrieval items', () => {
     fetchMock.mockResolvedValueOnce(response([item]))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
     await screen.findByText('What is a neural network?')
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Unsaved change.' } })
@@ -170,7 +165,6 @@ describe('source-linked retrieval items', () => {
     fetchMock.mockResolvedValueOnce(response([connectedItem]))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
     await screen.findByText('What is a neural network?')
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.mouseDown(screen.getByRole('combobox'))
@@ -185,7 +179,6 @@ describe('source-linked retrieval items', () => {
     fetchMock.mockResolvedValueOnce(response([item]))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
     await screen.findByText('What is a neural network?')
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'A draft to keep.' } })
@@ -202,7 +195,6 @@ describe('source-linked retrieval items', () => {
     fetchMock.mockResolvedValueOnce(response([item]))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
     await screen.findByText('What is a neural network?')
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Draft while reviewing.' } })
@@ -221,7 +213,6 @@ describe('source-linked retrieval items', () => {
     fetchMock.mockResolvedValueOnce(response([item]))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
     await screen.findByText('What is a neural network?')
     fetchMock.mockResolvedValueOnce(response(undefined, 204))
     fetchMock.mockResolvedValueOnce(response([inactiveItem]))
@@ -272,8 +263,6 @@ describe('source-linked retrieval items', () => {
     }
     fetchMock.mockResolvedValueOnce(response([futureItem, dueItem]))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Load existing retrieval items' }))
 
     expect(await screen.findByText('New')).toBeTruthy()
     expect(screen.getByText('Review')).toBeTruthy()

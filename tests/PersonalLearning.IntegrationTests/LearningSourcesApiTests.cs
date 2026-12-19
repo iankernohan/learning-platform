@@ -358,6 +358,91 @@ public sealed class LearningSourcesApiTests
         }
     }
 
+    [PostgresFact]
+    public async Task ListReturnsPipelineSummariesAndSupportsQueryAndStatusFiltering()
+    {
+        const string ownerId = "summary-owner";
+        var now = DateTimeOffset.UtcNow;
+        var nextDue = now.AddHours(12);
+
+        await using var factory = new SourceApiFactory();
+        using var client = await factory.CreateDatabaseClientAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            factory.CreateToken(ownerId));
+
+        Guid flaggedSourceId;
+        Guid unprocessedSourceId;
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LearningDbContext>();
+
+            var flaggedSource = new LearningSource(ownerId, "Wave interference optics notes", "Physics", "Optics", "Textbook", ["waves"]);
+            var attemptId = Guid.NewGuid();
+            flaggedSource.StartProcessing(attemptId, now.AddMinutes(-2), now.AddMinutes(5));
+            flaggedSource.CompleteProcessing(attemptId, now.AddMinutes(-1));
+
+            var unprocessedSource = new LearningSource(ownerId, "Unprocessed history outline", "History", "Rome", null, ["ancient"]);
+            flaggedSourceId = flaggedSource.Id;
+            unprocessedSourceId = unprocessedSource.Id;
+            db.LearningSources.AddRange(flaggedSource, unprocessedSource);
+
+            var flaggedConcept = new KnowledgeConcept(ownerId, flaggedSource.Id, "Interference", "Wave superposition", null, "Wave interference", 0.7, [KnowledgeReviewFlag.Ambiguous], now);
+            db.KnowledgeConcepts.Add(flaggedConcept);
+
+            var retrievalItem = new RetrievalItem(
+                ownerId,
+                flaggedSource.Id,
+                "What is wave interference?",
+                RetrievalExerciseType.Recall,
+                "Superposition of overlapping waves.",
+                "Mention superposition.",
+                new string('b', 64),
+                0,
+                [new RetrievalItemConcept(flaggedConcept.Id, "Wave interference")],
+                now);
+            db.RetrievalItems.Add(retrievalItem);
+            db.RetrievalItemSchedulingStates.Add(RetrievalItemSchedulingStateRecord.From(
+                retrievalItem.Id,
+                new SchedulingState(retrievalItem.Id, SchedulingCardState.New, null, null, null, nextDue, null)));
+
+            await db.SaveChangesAsync();
+        }
+
+        using var allResponse = await client.GetAsync("/api/v1/sources");
+        Assert.Equal(HttpStatusCode.OK, allResponse.StatusCode);
+        using var allDoc = JsonDocument.Parse(await allResponse.Content.ReadAsStringAsync());
+        var flaggedEntry = allDoc.RootElement.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("id").GetGuid() == flaggedSourceId);
+        Assert.Equal(1, flaggedEntry.GetProperty("conceptCount").GetInt32());
+        Assert.Equal(1, flaggedEntry.GetProperty("needsReviewCount").GetInt32());
+        Assert.Equal(1, flaggedEntry.GetProperty("activeRetrievalItemCount").GetInt32());
+        Assert.Equal(0, flaggedEntry.GetProperty("reviewCount").GetInt32());
+        Assert.Equal(JsonValueKind.String, flaggedEntry.GetProperty("nextDueAt").ValueKind);
+
+        using var needsReviewResponse = await client.GetAsync("/api/v1/sources?status=needs-review");
+        Assert.Equal(HttpStatusCode.OK, needsReviewResponse.StatusCode);
+        using var needsReviewDoc = JsonDocument.Parse(await needsReviewResponse.Content.ReadAsStringAsync());
+        Assert.Equal(1, needsReviewDoc.RootElement.GetProperty("totalCount").GetInt64());
+        Assert.Equal(flaggedSourceId, needsReviewDoc.RootElement.GetProperty("items")[0].GetProperty("id").GetGuid());
+
+        using var unprocessedResponse = await client.GetAsync("/api/v1/sources?status=unprocessed");
+        Assert.Equal(HttpStatusCode.OK, unprocessedResponse.StatusCode);
+        using var unprocessedDoc = JsonDocument.Parse(await unprocessedResponse.Content.ReadAsStringAsync());
+        Assert.Equal(1, unprocessedDoc.RootElement.GetProperty("totalCount").GetInt64());
+        Assert.Equal(unprocessedSourceId, unprocessedDoc.RootElement.GetProperty("items")[0].GetProperty("id").GetGuid());
+
+        using var queryResponse = await client.GetAsync("/api/v1/sources?q=waves");
+        Assert.Equal(HttpStatusCode.OK, queryResponse.StatusCode);
+        using var queryDoc = JsonDocument.Parse(await queryResponse.Content.ReadAsStringAsync());
+        Assert.Equal(1, queryDoc.RootElement.GetProperty("totalCount").GetInt64());
+        Assert.Equal(flaggedSourceId, queryDoc.RootElement.GetProperty("items")[0].GetProperty("id").GetGuid());
+
+        using var invalidStatusResponse = await client.GetAsync("/api/v1/sources?status=unknown");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidStatusResponse.StatusCode);
+    }
+
     private static StringContent JsonContent(string propertyName, string value)
     {
         return new StringContent(

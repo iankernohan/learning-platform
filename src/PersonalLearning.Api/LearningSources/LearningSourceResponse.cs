@@ -11,4 +11,9 @@ public sealed record LearningSourceResponse(
     string ProcessingStatus,
     int ProcessingAttemptCount,
     DateTimeOffset? LastProcessingAttemptAt,
-    string? ProcessingErrorCode);
+    string? ProcessingErrorCode,
+    int ConceptCount = 0,
+    int NeedsReviewCount = 0,
+    int ActiveRetrievalItemCount = 0,
+    int ReviewCount = 0,
+    DateTimeOffset? NextDueAt = null);
