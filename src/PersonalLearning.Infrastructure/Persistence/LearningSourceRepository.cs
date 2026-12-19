@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PersonalLearning.Application.LearningSources;
+using PersonalLearning.Domain.Knowledge;
 using PersonalLearning.Domain.LearningSources;
 
 namespace PersonalLearning.Infrastructure.Persistence;
@@ -105,6 +106,158 @@ public sealed class LearningSourceRepository(LearningDbContext dbContext) : ILea
             .ToArrayAsync(cancellationToken);
 
         return new LearningSourcePage(items, offset, limit, totalCount);
+    }
+
+    public async Task<LearningSourceSummaryPage> ListSummariesByUserAsync(
+        string userId,
+        int offset,
+        int limit,
+        LearningSourceListFilter? filter,
+        CancellationToken cancellationToken)
+    {
+        var userSources = dbContext.LearningSources
+            .AsNoTracking()
+            .Where(source => source.UserId == userId);
+
+        if (!string.IsNullOrWhiteSpace(filter?.Query))
+        {
+            var term = filter.Query.Trim().ToLowerInvariant();
+            userSources = userSources.Where(source =>
+                source.OriginalContent.ToLower().Contains(term) ||
+                (source.Subject != null && source.Subject.ToLower().Contains(term)) ||
+                (source.Topic != null && source.Topic.ToLower().Contains(term)) ||
+                (source.Source != null && source.Source.ToLower().Contains(term)) ||
+                (source.Tags != null && source.Tags.Any(tag => tag.ToLower().Contains(term))));
+        }
+
+        if (filter is not null)
+        {
+            userSources = filter.Status switch
+            {
+                LearningSourceStatusFilter.NeedsReview => userSources.Where(source =>
+                    dbContext.KnowledgeConcepts.Any(c =>
+                        c.UserId == userId &&
+                        c.SourceId == source.Id &&
+                        (c.ReviewStatus == KnowledgeReviewStatus.NeedsReview ||
+                         c.ReviewStatus == KnowledgeReviewStatus.ClarificationRequested)) ||
+                    dbContext.KnowledgeRelationships.Any(r =>
+                        r.UserId == userId &&
+                        r.SourceId == source.Id &&
+                        (r.ReviewStatus == KnowledgeReviewStatus.NeedsReview ||
+                         r.ReviewStatus == KnowledgeReviewStatus.ClarificationRequested))),
+                LearningSourceStatusFilter.Unprocessed => userSources.Where(source =>
+                    source.ProcessingStatus != KnowledgeProcessingStatus.Completed ||
+                    !dbContext.KnowledgeConcepts.Any(c => c.UserId == userId && c.SourceId == source.Id)),
+                LearningSourceStatusFilter.Ready => userSources.Where(source =>
+                    dbContext.KnowledgeConcepts.Any(c => c.UserId == userId && c.SourceId == source.Id) &&
+                    !dbContext.KnowledgeConcepts.Any(c =>
+                        c.UserId == userId &&
+                        c.SourceId == source.Id &&
+                        (c.ReviewStatus == KnowledgeReviewStatus.NeedsReview ||
+                         c.ReviewStatus == KnowledgeReviewStatus.ClarificationRequested)) &&
+                    !dbContext.KnowledgeRelationships.Any(r =>
+                        r.UserId == userId &&
+                        r.SourceId == source.Id &&
+                        (r.ReviewStatus == KnowledgeReviewStatus.NeedsReview ||
+                         r.ReviewStatus == KnowledgeReviewStatus.ClarificationRequested))),
+                _ => userSources,
+            };
+        }
+
+        var totalCount = await userSources.LongCountAsync(cancellationToken);
+        var sources = await userSources
+            .OrderByDescending(source => source.CreatedAt)
+            .ThenByDescending(source => source.Id)
+            .Skip(offset)
+            .Take(limit)
+            .ToArrayAsync(cancellationToken);
+
+        if (sources.Length == 0)
+        {
+            return new LearningSourceSummaryPage([], offset, limit, totalCount);
+        }
+
+        var sourceIds = sources.Select(source => source.Id).ToArray();
+
+        var conceptCounts = await dbContext.KnowledgeConcepts
+            .AsNoTracking()
+            .Where(c => c.UserId == userId && sourceIds.Contains(c.SourceId))
+            .GroupBy(c => c.SourceId)
+            .Select(group => new
+            {
+                SourceId = group.Key,
+                Total = group.Count(),
+                NeedsReview = group.Count(c =>
+                    c.ReviewStatus == KnowledgeReviewStatus.NeedsReview ||
+                    c.ReviewStatus == KnowledgeReviewStatus.ClarificationRequested),
+            })
+            .ToDictionaryAsync(row => row.SourceId, cancellationToken);
+
+        var relationshipNeedsReviewCounts = await dbContext.KnowledgeRelationships
+            .AsNoTracking()
+            .Where(r =>
+                r.UserId == userId &&
+                sourceIds.Contains(r.SourceId) &&
+                (r.ReviewStatus == KnowledgeReviewStatus.NeedsReview ||
+                 r.ReviewStatus == KnowledgeReviewStatus.ClarificationRequested))
+            .GroupBy(r => r.SourceId)
+            .Select(group => new
+            {
+                SourceId = group.Key,
+                NeedsReview = group.Count(),
+            })
+            .ToDictionaryAsync(row => row.SourceId, row => row.NeedsReview, cancellationToken);
+
+        var retrievalSummaries = await (
+            from item in dbContext.RetrievalItems.AsNoTracking()
+            where item.UserId == userId && sourceIds.Contains(item.SourceId) && item.IsActive
+            join schedule in dbContext.RetrievalItemSchedulingStates.AsNoTracking()
+                on item.Id equals schedule.RetrievalItemId into scheduleJoin
+            from schedule in scheduleJoin.DefaultIfEmpty()
+            group schedule == null ? (DateTimeOffset?)null : schedule.Due by item.SourceId into grouped
+            select new
+            {
+                SourceId = grouped.Key,
+                ActiveCount = grouped.Count(),
+                NextDueAt = grouped.Min(),
+            })
+            .ToDictionaryAsync(row => row.SourceId, cancellationToken);
+
+        var reviewCounts = await (
+            from log in dbContext.ReviewLogs.AsNoTracking()
+            join sessionItem in dbContext.ReviewSessionItems.AsNoTracking()
+                on new { log.UserId, Id = log.ReviewSessionItemId }
+                equals new { sessionItem.UserId, sessionItem.Id }
+            join retrievalItem in dbContext.RetrievalItems.AsNoTracking()
+                on sessionItem.RetrievalItemId equals retrievalItem.Id
+            where log.UserId == userId &&
+                  retrievalItem.UserId == userId &&
+                  sourceIds.Contains(retrievalItem.SourceId)
+            group log by retrievalItem.SourceId into grouped
+            select new
+            {
+                SourceId = grouped.Key,
+                ReviewCount = grouped.Count(),
+            })
+            .ToDictionaryAsync(row => row.SourceId, row => row.ReviewCount, cancellationToken);
+
+        var summaries = sources.Select(source =>
+        {
+            conceptCounts.TryGetValue(source.Id, out var conceptSummary);
+            relationshipNeedsReviewCounts.TryGetValue(source.Id, out var relationshipNeedsReview);
+            retrievalSummaries.TryGetValue(source.Id, out var retrievalSummary);
+            reviewCounts.TryGetValue(source.Id, out var reviewCount);
+
+            return new LearningSourceSummary(
+                source,
+                ConceptCount: conceptSummary?.Total ?? 0,
+                NeedsReviewCount: (conceptSummary?.NeedsReview ?? 0) + relationshipNeedsReview,
+                ActiveRetrievalItemCount: retrievalSummary?.ActiveCount ?? 0,
+                ReviewCount: reviewCount,
+                NextDueAt: retrievalSummary?.NextDueAt);
+        }).ToArray();
+
+        return new LearningSourceSummaryPage(summaries, offset, limit, totalCount);
     }
 
     public async Task<bool> DeleteByIdAndUserAsync(

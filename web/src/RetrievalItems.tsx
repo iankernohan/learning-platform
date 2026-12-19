@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Alert, Box, Button, Chip, MenuItem, Skeleton, Stack, TextField, Typography } from '@mui/material'
+import { alpha } from '@mui/material/styles'
 import {
   deactivateRetrievalItem,
   generateRetrievalItems,
@@ -27,8 +28,8 @@ export function RetrievalItems({
   approvedConceptCount: number
 }) {
   const [items, setItems] = useState<RetrievalItem[]>([])
-  const [hasLoaded, setHasLoaded] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [loadedSourceId, setLoadedSourceId] = useState<string | null>(null)
+  const [reloading, setReloading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [busyItemId, setBusyItemId] = useState<string | null>(null)
   const [editingItemId, setEditingItemId] = useState<string | null>(null)
@@ -36,19 +37,48 @@ export function RetrievalItems({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  async function loadItems() {
-    setLoading(true)
+  const latestTokenRef = useRef(token)
+  useEffect(() => {
+    latestTokenRef.current = token
+  }, [token])
+
+  const hasLoaded = loadedSourceId === sourceId
+  const loading = !hasLoaded || reloading
+
+  const loadItems = useCallback(async () => {
+    setReloading(true)
     setError('')
     try {
-      setItems(await listRetrievalItems(token, sourceId))
-      setHasLoaded(true)
+      setItems(await listRetrievalItems(latestTokenRef.current, sourceId))
+      setLoadedSourceId(sourceId)
     } catch (reason) {
       setError(message(reason))
-      setHasLoaded(true)
+      setLoadedSourceId(sourceId)
     } finally {
-      setLoading(false)
+      setReloading(false)
     }
-  }
+  }, [sourceId])
+
+  useEffect(() => {
+    let active = true
+    listRetrievalItems(latestTokenRef.current, sourceId)
+      .then((loaded) => {
+        if (active) {
+          setItems(loaded)
+          setError('')
+          setLoadedSourceId(sourceId)
+        }
+      })
+      .catch((reason: unknown) => {
+        if (active) {
+          setError(message(reason))
+          setLoadedSourceId(sourceId)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [sourceId])
 
   async function generate() {
     setBusy(true)
@@ -56,7 +86,7 @@ export function RetrievalItems({
     setNotice('')
     try {
       setItems(await generateRetrievalItems(token, sourceId))
-      setHasLoaded(true)
+      setLoadedSourceId(sourceId)
       setNotice('Retrieval items generated.')
     } catch (reason) {
       setError(message(reason))
@@ -129,25 +159,37 @@ export function RetrievalItems({
   return (
     <Stack spacing={2}>
       <Typography component="h3" variant="h6">Source-linked retrieval items</Typography>
-      {error && <Alert severity="error">{error}</Alert>}
-      {notice && <Alert severity="success">{notice}</Alert>}
+      {error && (
+        <Alert
+          severity="error"
+          action={
+            hasLoaded && items.length === 0 ? (
+              <Button
+                color="inherit"
+                size="small"
+                disabled={loading}
+                onClick={() => void loadItems()}
+                sx={{ minHeight: 44, whiteSpace: 'nowrap' }}
+              >
+                Retry loading retrieval items
+              </Button>
+            ) : undefined
+          }
+          sx={{ alignItems: 'center' }}
+        >
+          {error}
+        </Alert>
+      )}
+      {notice && <Alert severity="success" role="status">{notice}</Alert>}
       <Stack spacing={1}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} useFlexGap>
           <Button
-            variant="contained"
+            variant={items.length === 0 ? 'contained' : 'outlined'}
             disabled={busy || loading || busyItemId !== null || editingItemId !== null || approvedConceptCount === 0}
             onClick={() => void generate()}
             sx={{ minHeight: 44 }}
           >
             {busy ? 'Generating retrieval items…' : 'Generate retrieval items'}
-          </Button>
-          <Button
-            variant="outlined"
-            disabled={loading || busy || busyItemId !== null || editingItemId !== null}
-            onClick={() => void loadItems()}
-            sx={{ minHeight: 44 }}
-          >
-            {loading ? 'Loading retrieval items…' : 'Load existing retrieval items'}
           </Button>
         </Stack>
         {approvedConceptCount === 0 && (
@@ -156,27 +198,28 @@ export function RetrievalItems({
           </Typography>
         )}
       </Stack>
-      {loading && <Typography role="status" variant="body2" color="text.secondary">Loading retrieval items…</Typography>}
+      {loading && (
+        <Stack spacing={1.25} role="status" aria-label="Loading retrieval items">
+          <Typography variant="body2" color="text.secondary">Loading retrieval items…</Typography>
+          <Skeleton variant="rounded" height={88} sx={{ borderRadius: 2 }} />
+        </Stack>
+      )}
       {!loading && hasLoaded && !error && items.length === 0 && (
         <Typography variant="body2" color="text.secondary">
           No retrieval items have been generated for this source yet.
         </Typography>
       )}
-      {!loading && hasLoaded && error && (
-        <Box>
-          <Button variant="outlined" onClick={() => void loadItems()} sx={{ minHeight: 44 }}>
-            Retry loading retrieval items
-          </Button>
-        </Box>
-      )}
       {items.length > 0 && (
-        <Stack component="ul" spacing={1.5} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        <Stack component="ul" spacing={0} sx={{ listStyle: 'none', m: 0, p: 0 }}>
           {items.map((item) => (
-            <Paper
+            <Box
               component="li"
-              variant="outlined"
               key={item.id}
-              sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2, bgcolor: 'background.paper' }}
+              sx={{
+                py: 2,
+                borderTop: 1,
+                borderColor: 'divider',
+              }}
             >
               <Stack component="article" spacing={1.5}>
                 <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -198,7 +241,7 @@ export function RetrievalItems({
                     )}
                   </Stack>
                   {item.schedule && (
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography variant="body2" color="text.secondary">
                       {formatNextRecallStatus(item.schedule.due)}
                     </Typography>
                   )}
@@ -243,7 +286,7 @@ export function RetrievalItems({
                       disabled={busyItemId === item.id}
                       onChange={(event) => setDraft({ ...draft, evaluationRubric: event.target.value })}
                     />
-                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap>
                       <Button
                         variant="contained"
                         disabled={busyItemId === item.id}
@@ -264,16 +307,16 @@ export function RetrievalItems({
                   </Stack>
                 ) : (
                   <Stack spacing={1}>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 600, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}>
                       {item.prompt}
                     </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}>
                       Reference answer: {item.referenceAnswer}
                     </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}>
                       Evaluation rubric: {item.evaluationRubric}
                     </Typography>
-                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ pt: 0.5 }}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ pt: 0.5 }}>
                       <Button
                         size="small"
                         variant="outlined"
@@ -298,7 +341,7 @@ export function RetrievalItems({
                         <Button
                           size="small"
                           variant="outlined"
-                          color="primary"
+                          color="success"
                           disabled={busy || loading || busyItemId !== null || editingItemId !== null}
                           onClick={() => void setActive(item, true)}
                           sx={{ minHeight: 44 }}
@@ -310,30 +353,38 @@ export function RetrievalItems({
                   </Stack>
                 )}
                 {(item.concepts.length > 0 || item.relationship) && (
-                  <Stack
-                    spacing={0.5}
+                  <Box
                     sx={{
-                      p: 1.25,
-                      borderRadius: 1.5,
-                      bgcolor: 'background.default',
-                      border: 1,
-                      borderColor: 'divider',
+                      p: 1.5,
+                      borderRadius: 2,
+                      bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.05 : 0.04),
                     }}
                   >
-                    {item.concepts.map((concept) => (
-                      <Typography key={concept.conceptId} variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                        Approved source evidence: {concept.evidence}
-                      </Typography>
-                    ))}
-                    {item.relationship && (
-                      <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                        Approved relationship evidence: {item.relationship.evidence}
-                      </Typography>
-                    )}
-                  </Stack>
+                    <Stack spacing={0.5}>
+                      {item.concepts.map((concept) => (
+                        <Typography
+                          key={`${item.id}-${concept.conceptId}`}
+                          variant="body2"
+                          color="text.secondary"
+                          sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}
+                        >
+                          Approved source evidence: {concept.evidence}
+                        </Typography>
+                      ))}
+                      {item.relationship && (
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                          sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}
+                        >
+                          Approved relationship evidence: {item.relationship.evidence}
+                        </Typography>
+                      )}
+                    </Stack>
+                  </Box>
                 )}
               </Stack>
-            </Paper>
+            </Box>
           ))}
         </Stack>
       )}

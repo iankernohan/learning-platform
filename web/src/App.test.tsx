@@ -226,7 +226,7 @@ describe('authenticated source capture and navigation shell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     expect(await screen.findByText('First')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Load more (1 remaining)' }))
     expect(await screen.findByText('Second')).toBeTruthy()
     expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sources?offset=1&limit=20', { cache: 'no-store', headers: { Authorization: 'Bearer ' + 'access-1' } })
 
@@ -240,7 +240,7 @@ describe('authenticated source capture and navigation shell', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
   })
 
-  it('opens knowledge review for a listed source on the Sources page', async () => {
+  it('opens knowledge review for a listed source and returns to list via Sources nav or browser Back', async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
       if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
@@ -250,6 +250,9 @@ describe('authenticated source capture and navigation shell', () => {
       if (url === '/api/v1/sources/source-1/knowledge') {
         return Promise.resolve(response({ concepts: [], relationships: [], reviewHistory: [] }))
       }
+      if (url === '/api/v1/sources/source-1/retrieval-items') {
+        return Promise.resolve(response([]))
+      }
       throw new Error(`Unexpected request: ${url}`)
     })
     render(<App />)
@@ -258,13 +261,27 @@ describe('authenticated source capture and navigation shell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     expect(await screen.findByText('Original source text')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge: Original source text' }))
     expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
+    expect(window.location.search).toContain('sourceId=source-1')
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/sources/source-1/knowledge', {
       method: 'GET',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'access-1' },
     })
+
+    // Clicking Sources in primary navigation exits KnowledgeReview back to the list
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Knowledge review' })).toBeNull())
+    expect(screen.getByRole('heading', { name: 'Your sources' })).toBeTruthy()
+
+    // Re-open and simulate browser Back via popstate
+    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge: Original source text' }))
+    expect(await screen.findByRole('heading', { name: 'Knowledge review' })).toBeTruthy()
+    window.history.replaceState({}, '', '/?view=sources')
+    fireEvent.popState(window)
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Knowledge review' })).toBeNull())
+    expect(screen.getByRole('heading', { name: 'Your sources' })).toBeTruthy()
   })
 
   it('keeps form data on validation, 401, API validation and network errors', async () => {
@@ -712,7 +729,8 @@ describe('authenticated source capture and navigation shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     expect(await screen.findByText('Temporary captured note')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Temporary captured note' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete source' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete source' }))
 
     expect(await screen.findByText('No sources yet.')).toBeTruthy()

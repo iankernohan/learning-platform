@@ -78,6 +78,20 @@ public sealed class LearningSourceServiceTests
         Assert.NotNull(session.CompletedAt);
     }
 
+    [Fact]
+    public async Task ListSummariesAsyncScopesToCurrentUserAndForwardsFilter()
+    {
+        var repository = new RecordingLearningSourceRepository(deleteResult: true);
+        var service = new LearningSourceService(new StubCurrentUser("owner-user"), repository);
+        var filter = new LearningSourceListFilter("optics", LearningSourceStatusFilter.NeedsReview);
+
+        var page = await service.ListSummariesAsync(20, 10, filter, CancellationToken.None);
+
+        Assert.Equal(("owner-user", 20, 10, filter), repository.LastListSummaries);
+        Assert.Equal(20, page.Offset);
+        Assert.Equal(10, page.Limit);
+    }
+
     private sealed class StubCurrentUser(string subject) : ICurrentUser
     {
         public string Subject => subject;
@@ -86,6 +100,8 @@ public sealed class LearningSourceServiceTests
     private sealed class RecordingLearningSourceRepository(bool deleteResult) : ILearningSourceRepository
     {
         public (Guid SourceId, string UserId)? LastDeleted { get; private set; }
+
+        public (string UserId, int Offset, int Limit, LearningSourceListFilter? Filter)? LastListSummaries { get; private set; }
 
         public Task AddAsync(LearningSource learningSource, CancellationToken cancellationToken) =>
             throw new NotImplementedException();
@@ -101,6 +117,17 @@ public sealed class LearningSourceServiceTests
 
         public Task<LearningSourcePage> ListByUserAsync(string userId, int offset, int limit, CancellationToken cancellationToken) =>
             throw new NotImplementedException();
+
+        public Task<LearningSourceSummaryPage> ListSummariesByUserAsync(
+            string userId,
+            int offset,
+            int limit,
+            LearningSourceListFilter? filter,
+            CancellationToken cancellationToken)
+        {
+            LastListSummaries = (userId, offset, limit, filter);
+            return Task.FromResult(new LearningSourceSummaryPage([], offset, limit, 0));
+        }
 
         public Task<bool> DeleteByIdAndUserAsync(Guid sourceId, string userId, CancellationToken cancellationToken)
         {

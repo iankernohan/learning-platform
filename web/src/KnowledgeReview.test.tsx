@@ -7,7 +7,7 @@ import type { LearningSource } from './sources'
 
 const source: LearningSource = {
   id: 'source-1',
-  originalText: 'Original source text remains unchanged.',
+  originalText: 'Original source text remains unchanged.\nLine two of the study note.\nLine three.\nLine four beyond preview.',
   subject: 'Learning',
   topic: 'Knowledge',
   source: null,
@@ -69,6 +69,19 @@ const response = (data: unknown, status = 200) => ({
 })
 const fetchMock = vi.fn()
 
+function queueKnowledgeResponses(...entries: Array<ReturnType<typeof response> | Error>) {
+  const queue = [...entries]
+  fetchMock.mockImplementation((url: string) => {
+    if (url.endsWith('/retrieval-items')) {
+      return Promise.resolve(response([]))
+    }
+    const next = queue.shift()
+    if (!next) throw new Error(`Unexpected request: ${url}`)
+    if (next instanceof Error) return Promise.reject(next)
+    return Promise.resolve(next)
+  })
+}
+
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('fetch', fetchMock)
@@ -80,29 +93,45 @@ afterEach(() => {
 })
 
 describe('source-linked knowledge review', () => {
-  it('loads a source graph and processes a source with authenticated uncached requests', async () => {
-    fetchMock.mockResolvedValueOnce(response(emptyGraph)).mockResolvedValueOnce(response(graph))
-    render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
+  it('renders original note provenance, human-readable header without raw ISO timestamp, and processes a source', async () => {
+    const metadataFreeSource: LearningSource = {
+      ...source,
+      subject: null,
+      topic: null,
+      source: null,
+    }
+    queueKnowledgeResponses(response(emptyGraph), response(graph))
+    render(<KnowledgeReview token="test-token" source={metadataFreeSource} onClose={() => undefined} />)
 
     expect(screen.getByText(/only the original source text/)).toBeTruthy()
+    expect(screen.getByText(/Captured /)).toBeTruthy()
+    expect(screen.queryByText(/2026-01-01T00:00:00Z/)).toBeNull()
+    expect(screen.getByText(/Line four beyond preview\./)).toBeTruthy()
     expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Process source' }))
 
     expect(await screen.findByText('Needs Review (2)')).toBeTruthy()
-    expect(screen.getByText('Topic: Knowledge')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Re-process source' })).toBeTruthy()
+    expect(screen.getByText('Topic: General')).toBeTruthy()
     expect(screen.getByText('Neural network')).toBeTruthy()
+    expect(screen.getByText('72% confidence')).toBeTruthy()
     expect(screen.getByText(/A neural network learns from examples\./)).toBeTruthy()
-    expect(screen.getByText('LowConfidence')).toBeTruthy()
+    expect(screen.getByText('Low confidence')).toBeTruthy()
+
+    const noteToggle = screen.getByRole('button', { name: 'Show full note' })
+    expect(noteToggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(noteToggle)
+    expect(screen.getByRole('button', { name: 'Collapse note' }).getAttribute('aria-expanded')).toBe('true')
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
-    expect(screen.getByText(/^AutoAccept · System/)).toBeTruthy()
+    expect(screen.getByText(/^Auto-accepted · System/)).toBeTruthy()
 
-    expect(fetchMock).toHaveBeenNthCalledWith(1, `/api/v1/sources/${source.id}/knowledge`, {
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/sources/${source.id}/knowledge`, {
       method: 'GET',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token' },
     })
-    expect(fetchMock).toHaveBeenNthCalledWith(2, `/api/v1/sources/${source.id}/process`, {
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/sources/${source.id}/process`, {
       method: 'POST',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token' },
@@ -110,7 +139,7 @@ describe('source-linked knowledge review', () => {
     expect(document.querySelector('script')).toBeNull()
   })
 
-  it('keeps accepted items collapsed into summary rows until expanded to inspect provenance or edit', async () => {
+  it('defaults accepted items collapsed when pending items exist and expands on toggle to inspect provenance or edit', async () => {
     const acceptedConcept = {
       ...concept,
       id: 'concept-accepted',
@@ -148,28 +177,27 @@ describe('source-linked knowledge review', () => {
       }],
     }
 
-    fetchMock.mockResolvedValueOnce(response(mixedGraph))
+    queueKnowledgeResponses(response(mixedGraph))
     const onClose = vi.fn()
     render(<KnowledgeReview token="test-token" source={source} onClose={onClose} />)
 
     expect(await screen.findByText('Needs Review (1)')).toBeTruthy()
     expect(screen.getByText('Accepted (2)')).toBeTruthy()
-    expect(screen.getByText('Gradient descent')).toBeTruthy()
     expect(screen.queryByText('Gradient descent minimizes loss.')).toBeNull()
     expect(screen.queryByLabelText('Concept name')).toBeNull()
 
-    const acceptedToggle = screen.getByRole('button', { name: 'Hide' })
-    expect(acceptedToggle.getAttribute('aria-expanded')).toBe('true')
+    const acceptedToggle = screen.getByRole('button', { name: 'Show accepted knowledge' })
+    expect(acceptedToggle.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(acceptedToggle)
-    expect(screen.getByRole('button', { name: 'Show' }).getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(screen.getByRole('button', { name: 'Show' }))
+    expect(screen.getByRole('button', { name: 'Hide accepted knowledge' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('Gradient descent')).toBeTruthy()
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Inspect / edit' })[0])
     expect(screen.getByText('Gradient descent minimizes loss.')).toBeTruthy()
     expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Gradient descent')
-    expect(screen.getByText(/^AutoAccept · System/)).toBeTruthy()
+    expect(screen.getByText(/^Auto-accepted · System/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back to Sources' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Sources' }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
@@ -179,11 +207,12 @@ describe('source-linked knowledge review', () => {
       concepts: [{ ...concept, reviewStatus: 'Accepted' }],
       relationships: [{ ...relationship, reviewStatus: 'Accepted' }],
     }
-    fetchMock
-      .mockResolvedValueOnce(response(graph))
-      .mockResolvedValueOnce(response(null, 204))
-      .mockResolvedValueOnce(response(null, 204))
-      .mockResolvedValueOnce(response(allAcceptedGraph))
+    queueKnowledgeResponses(
+      response(graph),
+      response(null, 204),
+      response(null, 204),
+      response(allAcceptedGraph),
+    )
 
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     expect(await screen.findByText('Needs Review (2)')).toBeTruthy()
@@ -193,12 +222,12 @@ describe('source-linked knowledge review', () => {
     expect(await screen.findByText('All pending knowledge items accepted.')).toBeTruthy()
     expect(screen.getByText('Needs Review (0)')).toBeTruthy()
     expect(screen.getByText('Accepted (2)')).toBeTruthy()
-    expect(fetchMock).toHaveBeenNthCalledWith(2, `/api/v1/knowledge/concepts/${concept.id}/accept`, {
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/concepts/${concept.id}/accept`, {
       method: 'POST',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token' },
     })
-    expect(fetchMock).toHaveBeenNthCalledWith(3, `/api/v1/knowledge/relationships/${relationship.id}/accept`, {
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/relationships/${relationship.id}/accept`, {
       method: 'POST',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token' },
@@ -214,27 +243,32 @@ describe('source-linked knowledge review', () => {
       ...correctedGraph,
       concepts: [{ ...correctedGraph.concepts[0], reviewStatus: 'Accepted' }],
     }
-    fetchMock.mockResolvedValueOnce(response(graph))
+    queueKnowledgeResponses(
+      response(graph),
+      response({ errors: { applicationEvidence: ['Evidence must match the source.'] } }, 400),
+      response(null, 204),
+      response(correctedGraph),
+      response(null, 204),
+      response(acceptedGraph),
+    )
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     await screen.findByText('Neural network')
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
 
     fireEvent.change(screen.getByLabelText('Concept name'), { target: { value: 'Corrected name' } })
     fireEvent.change(screen.getByLabelText('Definition'), { target: { value: 'Corrected definition.' } })
-    fireEvent.change(screen.getByLabelText('Application evidence (optional exact source excerpt)'), {
+    fireEvent.change(screen.getByLabelText('Real-world example from your notes (optional)'), {
       target: { value: 'A neural network learns from examples.' },
     })
-    fetchMock.mockResolvedValueOnce(response({ errors: { applicationEvidence: ['Evidence must match the source.'] } }, 400))
     fireEvent.click(screen.getByRole('button', { name: 'Save concept correction' }))
 
     expect(await screen.findByText('Evidence must match the source.')).toBeTruthy()
     expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Corrected name')
     expect((screen.getByLabelText('Definition') as HTMLInputElement).value).toBe('Corrected definition.')
 
-    fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(correctedGraph))
     fireEvent.click(screen.getByRole('button', { name: 'Save concept correction' }))
     expect(await screen.findByText('Knowledge updated.')).toBeTruthy()
-    expect(fetchMock).toHaveBeenNthCalledWith(3, `/api/v1/knowledge/concepts/${concept.id}`, {
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/concepts/${concept.id}`, {
       method: 'PATCH',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token', 'Content-Type': 'application/json' },
@@ -247,27 +281,40 @@ describe('source-linked knowledge review', () => {
     })
 
     fireEvent.change(screen.getByLabelText('Definition'), { target: { value: 'Unsaved text stays here.' } })
-    fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(acceptedGraph))
     fireEvent.click(screen.getAllByRole('button', { name: 'Accept' })[0])
-    expect(await screen.findByText('Accepted')).toBeTruthy()
+    expect(await screen.findByText('Accepted (1)')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Show accepted knowledge' }))
     expect((screen.getByLabelText('Definition') as HTMLInputElement).value).toBe('Unsaved text stays here.')
   })
 
-  it('corrects relationships and supports clarification and rejection', async () => {
+  it('corrects relationships and supports clarification and rejection with human-readable labels', async () => {
     const corrected = { ...relationship, type: 'DependsOn' }
     const revisedGraph: KnowledgeGraph = { ...graph, relationships: [corrected] }
-    fetchMock.mockResolvedValueOnce(response(graph))
+    queueKnowledgeResponses(
+      response(graph),
+      response(null, 204),
+      response(revisedGraph),
+      response(null, 204),
+      response(revisedGraph),
+      response(null, 204),
+      response(revisedGraph),
+      response(null, 204),
+      response(revisedGraph),
+      response(null, 204),
+      response(revisedGraph),
+      response(null, 204),
+      response(revisedGraph),
+    )
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     await screen.findByText(/Neural network — Uses/)
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
 
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
-    fireEvent.click(screen.getByRole('option', { name: 'DependsOn' }))
-    fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(revisedGraph))
+    fireEvent.click(screen.getByRole('option', { name: 'Depends on' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save relationship correction' }))
-    expect(await screen.findByText(/Neural network — DependsOn/)).toBeTruthy()
-    expect(fetchMock).toHaveBeenNthCalledWith(2, `/api/v1/knowledge/relationships/${relationship.id}`, {
+    expect(await screen.findByText(/Neural network — Depends on/)).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/relationships/${relationship.id}`, {
       method: 'PATCH',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token', 'Content-Type': 'application/json' },
@@ -277,72 +324,65 @@ describe('source-linked knowledge review', () => {
     fireEvent.change(screen.getAllByLabelText('Clarification note')[1], {
       target: { value: 'Explain this connection.' },
     })
-    fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(revisedGraph))
     fireEvent.click(screen.getByRole('button', { name: 'Request relationship clarification' }))
     await screen.findByText('Knowledge updated.')
-    expect(fetchMock).toHaveBeenNthCalledWith(4, `/api/v1/knowledge/relationships/${relationship.id}/clarify`, {
+    expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/relationships/${relationship.id}/clarify`, {
       method: 'POST',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token', 'Content-Type': 'application/json' },
       body: JSON.stringify({ note: 'Explain this connection.' }),
     })
 
-    fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(revisedGraph))
     fireEvent.click(screen.getAllByRole('button', { name: 'Reject' })[1])
-    await screen.findByText('Knowledge updated.')
-    expect(fetchMock).toHaveBeenNthCalledWith(6, `/api/v1/knowledge/relationships/${relationship.id}/reject`, {
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/relationships/${relationship.id}/reject`, {
       method: 'POST',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token' },
-    })
+    }))
 
-    fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(revisedGraph))
     fireEvent.click(screen.getAllByRole('button', { name: 'Accept' })[1])
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(9))
-    expect(fetchMock).toHaveBeenNthCalledWith(8, `/api/v1/knowledge/relationships/${relationship.id}/accept`, {
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/relationships/${relationship.id}/accept`, {
       method: 'POST',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token' },
-    })
+    }))
 
     fireEvent.change(screen.getAllByLabelText('Clarification note')[0], {
       target: { value: 'Clarify the concept.' },
     })
-    fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(revisedGraph))
     fireEvent.click(screen.getByRole('button', { name: 'Request concept clarification' }))
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(11))
-    expect(fetchMock).toHaveBeenNthCalledWith(10, `/api/v1/knowledge/concepts/${concept.id}/clarify`, {
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/concepts/${concept.id}/clarify`, {
       method: 'POST',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token', 'Content-Type': 'application/json' },
       body: JSON.stringify({ note: 'Clarify the concept.' }),
-    })
+    }))
 
-    fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(revisedGraph))
     fireEvent.click(screen.getAllByRole('button', { name: 'Reject' })[0])
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(13))
-    expect(fetchMock).toHaveBeenNthCalledWith(12, `/api/v1/knowledge/concepts/${concept.id}/reject`, {
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/concepts/${concept.id}/reject`, {
       method: 'POST',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token' },
-    })
+    }))
   })
 
   it('shows a relationship draft selection and retains it after a failed save', async () => {
-    fetchMock.mockResolvedValueOnce(response(graph))
+    queueKnowledgeResponses(
+      response(graph),
+      response({ errors: { type: ['Relationship type is invalid.'] } }, 400),
+    )
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     await screen.findByText(/Neural network — Uses/)
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1])
     await screen.findByRole('combobox', { name: 'Relationship type' })
 
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
-    fireEvent.click(screen.getByRole('option', { name: 'DependsOn' }))
-    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('DependsOn')
+    fireEvent.click(screen.getByRole('option', { name: 'Depends on' }))
+    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('Depends on')
 
-    fetchMock.mockResolvedValueOnce(response({ errors: { type: ['Relationship type is invalid.'] } }, 400))
     fireEvent.click(screen.getByRole('button', { name: 'Save relationship correction' }))
     expect(await screen.findByText('Relationship type is invalid.')).toBeTruthy()
-    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('DependsOn')
+    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('Depends on')
   })
 
   it('preserves unrelated dirty drafts when another concept correction succeeds', async () => {
@@ -362,7 +402,12 @@ describe('source-linked knowledge review', () => {
       concepts: [concept, { ...secondConcept, name: 'Corrected backpropagation' }],
       relationships: [{ ...relationship, toConceptId: secondConcept.id }],
     }
-    fetchMock.mockResolvedValueOnce(response(multiGraph))
+    queueKnowledgeResponses(
+      response(multiGraph),
+      response({ errors: { name: ['Correction failed.'] } }, 400),
+      response(null, 204),
+      response(refreshedGraph),
+    )
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     await screen.findByText('Backpropagation')
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
@@ -371,7 +416,6 @@ describe('source-linked knowledge review', () => {
 
     const conceptNames = screen.getAllByLabelText('Concept name')
     fireEvent.change(conceptNames[0], { target: { value: 'Unsubmitted neural network' } })
-    fetchMock.mockResolvedValueOnce(response({ errors: { name: ['Correction failed.'] } }, 400))
     fireEvent.click(screen.getAllByRole('button', { name: 'Save concept correction' })[0])
     expect(await screen.findByText('Correction failed.')).toBeTruthy()
 
@@ -379,18 +423,17 @@ describe('source-linked knowledge review', () => {
       target: { value: 'Corrected backpropagation' },
     })
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
-    fireEvent.click(screen.getByRole('option', { name: 'DependsOn' }))
-    fetchMock.mockResolvedValueOnce(response(null, 204)).mockResolvedValueOnce(response(refreshedGraph))
+    fireEvent.click(screen.getByRole('option', { name: 'Depends on' }))
     fireEvent.click(screen.getAllByRole('button', { name: 'Save concept correction' })[1])
 
     expect(await screen.findByText('Knowledge updated.')).toBeTruthy()
     expect((screen.getAllByLabelText('Concept name')[0] as HTMLInputElement).value).toBe('Unsubmitted neural network')
     expect((screen.getAllByLabelText('Concept name')[1] as HTMLInputElement).value).toBe('Corrected backpropagation')
-    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('DependsOn')
+    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('Depends on')
   })
 
   it('preserves dirty concept and relationship drafts when the session token refreshes', async () => {
-    fetchMock.mockResolvedValueOnce(response(graph))
+    queueKnowledgeResponses(response(graph), response(graph))
     const { rerender } = render(<KnowledgeReview token="old-token" source={source} onClose={() => undefined} />)
     await screen.findByText('Neural network')
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
@@ -398,43 +441,43 @@ describe('source-linked knowledge review', () => {
 
     fireEvent.change(screen.getByLabelText('Concept name'), { target: { value: 'Unsaved across refresh' } })
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
-    fireEvent.click(screen.getByRole('option', { name: 'DependsOn' }))
-    fetchMock.mockResolvedValueOnce(response(graph))
+    fireEvent.click(screen.getByRole('option', { name: 'Depends on' }))
     rerender(<KnowledgeReview token="new-token" source={source} onClose={() => undefined} />)
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
-    expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Unsaved across refresh')
-    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('DependsOn')
-    expect(fetchMock).toHaveBeenNthCalledWith(2, `/api/v1/sources/${source.id}/knowledge`, {
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/v1/sources/${source.id}/knowledge`, {
       method: 'GET',
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'new-token' },
-    })
+    }))
+    expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Unsaved across refresh')
+    expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('Depends on')
   })
 
   it('reports unavailable processing, validation, authentication, and network errors without clearing drafts', async () => {
-    fetchMock.mockResolvedValueOnce(response(graph))
+    queueKnowledgeResponses(
+      response(graph),
+      response({ detail: 'Knowledge processing is not configured.' }, 503),
+      response({ errors: { name: ['Name is invalid.'] } }, 400),
+      new Error('Network unavailable'),
+      response({}, 401),
+    )
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     await screen.findByText('Neural network')
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
     fireEvent.change(screen.getByLabelText('Concept name'), { target: { value: 'Keep my correction' } })
 
-    fetchMock.mockResolvedValueOnce(response({ detail: 'Knowledge processing is not configured.' }, 503))
-    fireEvent.click(screen.getByRole('button', { name: 'Process source' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Re-process source' }))
     expect(await screen.findByText(/unavailable until an approved processor is configured/)).toBeTruthy()
     expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Keep my correction')
 
-    fetchMock.mockResolvedValueOnce(response({ errors: { name: ['Name is invalid.'] } }, 400))
     fireEvent.click(screen.getByRole('button', { name: 'Save concept correction' }))
     expect(await screen.findByText('Name is invalid.')).toBeTruthy()
     expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Keep my correction')
 
-    fetchMock.mockRejectedValueOnce(new Error('Network unavailable'))
     fireEvent.click(screen.getByRole('button', { name: 'Save concept correction' }))
     expect(await screen.findByText('Network unavailable')).toBeTruthy()
     expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Keep my correction')
 
-    fetchMock.mockResolvedValueOnce(response({}, 401))
     fireEvent.click(screen.getByRole('button', { name: 'Save concept correction' }))
     expect(await screen.findByText(/session was not accepted/)).toBeTruthy()
     expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Keep my correction')

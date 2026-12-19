@@ -412,7 +412,7 @@ function AppContent() {
   const [consentDismissed, setConsentDismissed] = useState(false)
   const [dueSummary, setDueSummary] = useState<DueSummary | null>(null)
   const [capturedSources, setCapturedSources] = useState<LearningSource[]>([])
-  const [initialSelectedSource, setInitialSelectedSource] = useState<LearningSource | null>(null)
+  const [selectedSource, setSelectedSource] = useState<LearningSource | null>(null)
   const activeUserIdRef = useRef<string | null>(null)
   const dueSummaryRequestRef = useRef(0)
   const consentRequestRef = useRef(0)
@@ -465,7 +465,7 @@ function AppContent() {
         setConsentDismissed(false)
         setDueSummary(null)
         setCapturedSources([])
-        setInitialSelectedSource(null)
+        setSelectedSource(null)
         if (previousUserId !== null) {
           setView('workspace')
         }
@@ -475,6 +475,20 @@ function AppContent() {
       }
     })
     return () => subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    function handlePopState() {
+      const params = new URLSearchParams(window.location.search)
+      const nextView = initialViewFromUrl()
+      setView(nextView)
+      if (nextView !== 'sources' || !params.get('sourceId')) {
+        setSelectedSource(null)
+      }
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
   const sessionUserId = session?.user.id ?? null
@@ -525,19 +539,36 @@ function AppContent() {
     }
   }
 
+  function syncSourceHistory(nextSource: LearningSource | null) {
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    if (nextSource) {
+      url.searchParams.set('view', 'sources')
+      url.searchParams.set('sourceId', nextSource.id)
+      window.history.pushState({ view: 'sources', sourceId: nextSource.id }, '', `${url.pathname}${url.search}`)
+    } else if (url.searchParams.has('sourceId')) {
+      url.searchParams.set('view', 'sources')
+      url.searchParams.delete('sourceId')
+      window.history.pushState({ view: 'sources' }, '', `${url.pathname}${url.search}`)
+    }
+  }
+
   function openCapture() {
     if (view !== 'workspace' && session) {
       refreshDueSummary(session.access_token)
     }
+    setSelectedSource(null)
     setView('workspace')
   }
 
   function openSources(sourceToReview: LearningSource | null = null) {
-    setInitialSelectedSource(sourceToReview)
+    setSelectedSource(sourceToReview)
     setView('sources')
+    syncSourceHistory(sourceToReview)
   }
 
   function openReview(autoStart: boolean, conceptId: string | null = null, earlyNew = false) {
+    setSelectedSource(null)
     setSelectedConceptId(conceptId)
     setIncludeEarlyNew(earlyNew)
     setAutoStartReview(autoStart)
@@ -552,6 +583,7 @@ function AppContent() {
     } else if (nextView === 'review') {
       openReview(false)
     } else {
+      setSelectedSource(null)
       setView(nextView)
     }
   }
@@ -701,12 +733,12 @@ function AppContent() {
                 key={`${session.user.id}-sources-page`}
                 token={session.access_token}
                 recentlyCaptured={capturedSources}
-                initialSelectedSource={initialSelectedSource}
-                onClearInitialSelectedSource={() => setInitialSelectedSource(null)}
+                selectedSource={selectedSource}
+                onSelectSource={(next) => openSources(next)}
                 onNavigateToCapture={openCapture}
                 onSourceDeleted={(sourceId) => {
                   setCapturedSources((current) => current.filter((item) => item.id !== sourceId))
-                  setInitialSelectedSource((current) => (current?.id === sourceId ? null : current))
+                  setSelectedSource((current) => (current?.id === sourceId ? null : current))
                   refreshDueSummary(session.access_token)
                 }}
               />

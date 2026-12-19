@@ -11,6 +11,22 @@ export interface SourceInput {
 export interface LearningSource extends SourceInput {
   id: string
   createdAt: string
+  processingStatus?: string
+  processingAttemptCount?: number
+  lastProcessingAttemptAt?: string | null
+  processingErrorCode?: string | null
+  conceptCount?: number
+  needsReviewCount?: number
+  activeRetrievalItemCount?: number
+  reviewCount?: number
+  nextDueAt?: string | null
+}
+
+export type SourceStatusFilter = 'all' | 'needs-review' | 'unprocessed' | 'ready'
+
+export interface SourceListFilter {
+  q?: string
+  status?: SourceStatusFilter
 }
 
 export interface SourcePage {
@@ -65,8 +81,19 @@ export interface CaptureAndProcessResult {
   processingError: string | null
 }
 
-export function listSources(token: string, offset: number): Promise<SourcePage> {
-  return request(token, `/api/v1/sources?offset=${offset}&limit=20`)
+export function listSources(token: string, offset: number, filter?: SourceListFilter): Promise<SourcePage> {
+  const params = new URLSearchParams({
+    offset: String(offset),
+    limit: '20',
+  })
+  const trimmedQuery = filter?.q?.trim()
+  if (trimmedQuery) {
+    params.set('q', trimmedQuery)
+  }
+  if (filter?.status && filter.status !== 'all') {
+    params.set('status', filter.status)
+  }
+  return request(token, `/api/v1/sources?${params.toString()}`)
 }
 
 export function createSource(token: string, input: SourceInput): Promise<LearningSource> {
