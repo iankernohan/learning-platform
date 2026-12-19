@@ -16,6 +16,16 @@ Help the learner move through a calm, end-to-end retention lifecycle:
 
 Capture original learning material -> organize concepts and relationships -> generate source-linked retrieval exercises -> review one question at a time -> evaluate understanding -> update FSRS scheduling state.
 
+## Positioning
+
+Unlike static flashcard apps or daily streak trackers, the platform accepts free-form study notes (typed or extracted from ephemeral photos/screenshots), turns them into source-grounded concepts and relationships with selective human review, and runs mixed-format active retrieval sessions (recall, explanation, application, and cross-concept connection) driven by day-scale FSRS scheduling that stays silent when nothing is due.
+
+## Operating Context
+
+- **Views and workflows:** Five focused workspace views — `Capture`, `Sources`, `Review`, `Progress`, and `Settings` — supporting both desktop (keyboard shortcuts `Ctrl/Cmd+Enter` and `1`–`4`) and mobile-first installable PWA usage.
+- **Capture to recall cadence:** Learners capture notes immediately after reading, studying, or photographing handwritten/printed material; newly extracted retrieval items are scheduled for their first recall 24 hours later (with explicit opt-in early practice), followed by short (~10-minute default) FSRS-scheduled recall sessions.
+- **Notifications:** Optional Web Push (PWA service worker) and email recall reminders notify only when FSRS recalls are genuinely due and never include raw notes or user answers.
+
 ## Workspace Principles
 
 - **Calm, modern, and mobile-first:** High-contrast Light and Dark modes, crisp typography, generous breathing room, `>= 44px` touch targets on mobile controls, and zero decorative clutter, marketing chrome, or gamification noise.
@@ -28,6 +38,9 @@ Capture original learning material -> organize concepts and relationships -> gen
 ## Capabilities and Constraints
 
 - **Stack:** React 19, Vite, TypeScript, and MUI (`@mui/material`) on the frontend; ASP.NET Core Minimal API, EF Core, Supabase Auth, and PostgreSQL on the backend.
+- **Ephemeral image-to-text capture (Owner Decision D8):** Optional, feature-flagged workflow for handwritten notes, slides, books, and screenshots with page-by-page user verification before merging extracted Markdown into the capture form; uploaded images are strictly ephemeral and never persisted to PostgreSQL or object storage.
+- **Progress, preferences, and reminders:** Includes a learning progress dashboard (source/concept counts, upcoming FSRS recall forecast, and weekly review accuracy), configurable review workload guardrails (target session duration, due/new caps, desired retention), explicit external AI provider consent controls, and opt-in PWA Web Push and email recall reminders.
 - **No A2UI runtime:** The conversational review interface uses ordinary, deterministic React/MUI components driven by typed JSON API contracts (Owner Decision D1).
 - **Zero runtime design dependency:** `PRODUCT.md`, `DESIGN.md`, and Impeccable checks are strictly dev-time guardrails. Do not add runtime UI libraries, replace MUI, or require LLM API keys for design checks.
 - **Privacy and safety:** Never log or leak raw learning notes or user answers in operational telemetry or reminder emails; treat all user-submitted content and AI output as untrusted data validated server-side.
+- **Open decisions:** Formal brand commitments (durable product name, brand assets) and a formal accessibility compliance standard are intentionally left unspecified for now.
