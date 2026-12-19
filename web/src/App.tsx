@@ -27,7 +27,7 @@ import { ThemeModeProvider } from './themeMode'
 import { getProviderConsent } from './providerConsent'
 import { getProgressDashboard } from './progress'
 import type { ProviderConsent } from './providerConsent'
-import { getDueSummary } from './reviewSessions'
+import { clearReviewDrafts, getDueSummary } from './reviewSessions'
 import type { DueTopicSummary } from './reviewSessions'
 import type { LearningSource } from './sources'
 import { formatRelativeRecallTime, formatScheduleDateAutoYear } from './fsrsScheduleFormat'
@@ -220,7 +220,7 @@ function DueReviewStrip({
   onStartReview,
 }: {
   summary: DueSummary | null
-  onStartReview: (conceptId?: string, includeEarlyNew?: boolean) => void
+  onStartReview: (conceptId?: string, includeEarlyNew?: boolean, conceptName?: string | null) => void
 }) {
   if (!summary) return null
 
@@ -259,7 +259,7 @@ function DueReviewStrip({
                   variant="outlined"
                   clickable
                   label={`${topic.conceptName} (${topic.dueCount})`}
-                  onClick={() => onStartReview(topic.conceptId)}
+                  onClick={() => onStartReview(topic.conceptId, false, topic.conceptName)}
                 />
               ))}
             </Stack>
@@ -405,8 +405,11 @@ function AppContent() {
   const [loading, setLoading] = useState(Boolean(auth))
   const [error, setError] = useState('')
   const [view, setView] = useState<WorkspaceView>(() => initialViewFromUrl())
+  const [hasOpenedReview, setHasOpenedReview] = useState(() => initialViewFromUrl() === 'review')
+  const [reviewLaunchId, setReviewLaunchId] = useState(0)
   const [autoStartReview, setAutoStartReview] = useState(false)
   const [selectedConceptId, setSelectedConceptId] = useState<string | null>(null)
+  const [selectedConceptName, setSelectedConceptName] = useState<string | null>(null)
   const [includeEarlyNew, setIncludeEarlyNew] = useState(false)
   const [consent, setConsent] = useState<ProviderConsent | null>(null)
   const [consentDismissed, setConsentDismissed] = useState(false)
@@ -459,6 +462,7 @@ function AppContent() {
       setLoading(false)
       setError('')
       if (userChanged) {
+        clearReviewDrafts()
         dueSummaryRequestRef.current += 1
         consentRequestRef.current += 1
         setConsent(null)
@@ -468,9 +472,11 @@ function AppContent() {
         setSelectedSource(null)
         if (previousUserId !== null) {
           setView('workspace')
+          setHasOpenedReview(false)
         }
         setAutoStartReview(false)
         setSelectedConceptId(null)
+        setSelectedConceptName(null)
         setIncludeEarlyNew(false)
       }
     })
@@ -483,6 +489,9 @@ function AppContent() {
       const params = new URLSearchParams(window.location.search)
       const nextView = initialViewFromUrl()
       setView(nextView)
+      if (nextView === 'review') {
+        setHasOpenedReview(true)
+      }
       if (nextView !== 'sources' || !params.get('sourceId')) {
         setSelectedSource(null)
       }
@@ -567,13 +576,23 @@ function AppContent() {
     syncSourceHistory(sourceToReview)
   }
 
-  function openReview(autoStart: boolean, conceptId: string | null = null, earlyNew = false) {
+  function openReview(
+    autoStart: boolean,
+    conceptId: string | null = null,
+    earlyNew = false,
+    conceptName: string | null = null,
+  ) {
     setSelectedSource(null)
     setSelectedConceptId(conceptId)
+    setSelectedConceptName(conceptName)
     setIncludeEarlyNew(earlyNew)
     setAutoStartReview(autoStart)
+    setHasOpenedReview(true)
+    setReviewLaunchId((current) => current + 1)
     setView('review')
   }
+
+  const dueCount = dueSummary?.due ?? 0
 
   function handleSelectView(nextView: WorkspaceView) {
     if (nextView === 'workspace') {
@@ -581,14 +600,17 @@ function AppContent() {
     } else if (nextView === 'sources') {
       openSources(null)
     } else if (nextView === 'review') {
-      openReview(false)
+      if (hasOpenedReview && !selectedConceptId && !includeEarlyNew) {
+        setSelectedSource(null)
+        setView('review')
+      } else {
+        openReview(dueCount > 0)
+      }
     } else {
       setSelectedSource(null)
       setView(nextView)
     }
   }
-
-  const dueCount = dueSummary?.due ?? 0
 
   const navItems: NavItem[] = [
     { view: 'workspace', label: 'Capture' },
@@ -709,7 +731,8 @@ function AppContent() {
               <Stack spacing={3}>
                 <DueReviewStrip
                   summary={dueSummary}
-                  onStartReview={(conceptId, earlyNew) => openReview(true, conceptId ?? null, earlyNew ?? false)}
+                  onStartReview={(conceptId, earlyNew, conceptName) =>
+                    openReview(true, conceptId ?? null, earlyNew ?? false, conceptName ?? null)}
                 />
                 <CaptureCard
                   key={`${session.user.id}-capture`}
@@ -744,19 +767,30 @@ function AppContent() {
               />
             )}
 
-            {view === 'review' && (
-              <ReviewFlow
-                key={`${session.user.id}-review-${selectedConceptId ?? 'daily'}-${includeEarlyNew ? 'early' : 'due'}`}
-                token={session.access_token}
-                autoStart={autoStartReview}
-                conceptId={selectedConceptId}
-                includeEarlyNew={includeEarlyNew}
-                activeRetrievalItems={dueSummary?.activeRetrievalItems ?? null}
-                nextDueAt={dueSummary?.nextDueAt ?? null}
-                onSessionComplete={() => {
-                  refreshDueSummary(session.access_token)
-                }}
-              />
+            {(hasOpenedReview || view === 'review') && (
+              <Box sx={{ display: view === 'review' ? 'block' : 'none' }}>
+                <ReviewFlow
+                  key={`${session.user.id}-review-${reviewLaunchId}-${selectedConceptId ?? 'daily'}-${includeEarlyNew ? 'early' : 'due'}`}
+                  token={session.access_token}
+                  autoStart={autoStartReview}
+                  isVisible={view === 'review'}
+                  conceptId={selectedConceptId}
+                  conceptName={selectedConceptName}
+                  includeEarlyNew={includeEarlyNew}
+                  dueCount={dueSummary?.due ?? null}
+                  overdueCount={dueSummary?.overdue ?? null}
+                  upcomingNewCount={dueSummary?.upcomingNewCount ?? 0}
+                  activeRetrievalItems={dueSummary?.activeRetrievalItems ?? null}
+                  nextDueAt={dueSummary?.nextDueAt ?? null}
+                  onStartEarlyPractice={() => openReview(true, null, true)}
+                  onOpenCapture={openCapture}
+                  onOpenSources={() => openSources(null)}
+                  onOpenProgress={() => handleSelectView('progress')}
+                  onSessionComplete={() => {
+                    refreshDueSummary(session.access_token)
+                  }}
+                />
+              </Box>
             )}
 
             {view === 'progress' && (

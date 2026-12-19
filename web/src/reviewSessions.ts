@@ -212,3 +212,65 @@ export function confirmReviewRating(
 export function getReviewHistory(token: string): Promise<{ items: ReviewHistoryItem[] }> {
   return request(token, '/api/v1/review-sessions/history?limit=20')
 }
+
+const REVIEW_DRAFT_STORAGE_PREFIX = 'learning-platform.review-draft:'
+
+function reviewDraftKey(sessionItemId: string, isFollowUp: boolean): string {
+  return `${REVIEW_DRAFT_STORAGE_PREFIX}${sessionItemId}:${isFollowUp ? 'followup' : 'initial'}`
+}
+
+export function readReviewDraft(sessionItemId: string, isFollowUp: boolean): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    return window.sessionStorage.getItem(reviewDraftKey(sessionItemId, isFollowUp)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function writeReviewDraft(sessionItemId: string, isFollowUp: boolean, value: string): void {
+  if (typeof window === 'undefined') return
+  try {
+    const key = reviewDraftKey(sessionItemId, isFollowUp)
+    if (value) {
+      window.sessionStorage.setItem(key, value)
+    } else {
+      window.sessionStorage.removeItem(key)
+    }
+  } catch {
+    // Ignore storage unavailability (private browsing / restricted environments)
+  }
+}
+
+export function removeReviewDraft(sessionItemId: string, isFollowUp?: boolean): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (isFollowUp === undefined) {
+      window.sessionStorage.removeItem(reviewDraftKey(sessionItemId, false))
+      window.sessionStorage.removeItem(reviewDraftKey(sessionItemId, true))
+    } else {
+      window.sessionStorage.removeItem(reviewDraftKey(sessionItemId, isFollowUp))
+    }
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+export function clearReviewDrafts(): void {
+  if (typeof window === 'undefined') return
+  try {
+    const keys: string[] = []
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const key = window.sessionStorage.key(i)
+      if (key && key.startsWith(REVIEW_DRAFT_STORAGE_PREFIX)) {
+        keys.push(key)
+      }
+    }
+    for (const key of keys) {
+      window.sessionStorage.removeItem(key)
+    }
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+

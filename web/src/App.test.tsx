@@ -745,16 +745,18 @@ describe('authenticated source capture and navigation shell', () => {
     expect(screen.queryByRole('button', { name: /Review \(2\)/ })).toBeNull()
   })
 
-  it('passes dueSummary context to ReviewFlow for differentiated empty-state feedback', async () => {
+  it('passes dueSummary context to ReviewFlow for immediate differentiated empty-state feedback and clickable exits', async () => {
     await signedIn()
 
     fireEvent.click(screen.getByRole('button', { name: 'Review' }))
-    fetchMock.mockResolvedValueOnce(response(null, 204))
-    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
 
     const noItemsStatus = await screen.findByRole('status')
     expect(noItemsStatus.textContent).toContain('No active retrieval items yet.')
-    expect(noItemsStatus.textContent).toContain('Sources → Review knowledge')
+    expect(screen.getByRole('button', { name: 'Go to Capture' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open Sources' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Sources' }))
+    expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
 
     cleanup()
     const nextDueAt = new Date(Date.now() + 24 * 3_600_000).toISOString()
@@ -778,7 +780,7 @@ describe('authenticated source capture and navigation shell', () => {
           estimatedSessionLimit: 0,
           remainingBacklogCount: 0,
           topics: [],
-          upcomingNewCount: 0,
+          upcomingNewCount: 2,
           cappedNewCount: 0,
           nextDueAt,
         }))
@@ -793,11 +795,79 @@ describe('authenticated source capture and navigation shell', () => {
     authChange(session('user-1', 'access-1'))
     expect(await screen.findByText(/All caught up · next recall in/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Review' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
 
     const caughtUpStatus = await screen.findByRole('status')
     expect(caughtUpStatus.textContent).toContain('No items are due for recall right now.')
     expect(caughtUpStatus.textContent).toMatch(/All caught up · next recall in/)
+    expect(screen.getByRole('button', { name: 'Practice new items (2)' })).toBeTruthy()
+  })
+
+  it('auto-starts review when due items exist and preserves an in-progress review answer across tab switches', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') {
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: {
+            ...emptyProgress.counts,
+            activeRetrievalItems: 2,
+            due: { due: 1, overdue: 0 },
+          },
+        }))
+      }
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: 1,
+          overdueCount: 0,
+          newCount: 0,
+          estimatedSessionLimit: 20,
+          remainingBacklogCount: 0,
+          topics: [],
+          upcomingNewCount: 0,
+          cappedNewCount: 0,
+          nextDueAt: null,
+        }))
+      }
+      if (url === '/api/v1/review-sessions/daily') {
+        return Promise.resolve(response({
+          id: 'session-preserve',
+          startedAt: '2026-12-11T10:00:00Z',
+          completedAt: null,
+          progress: { currentItemNumber: 1, completedItems: 0, totalItems: 1 },
+          currentItem: {
+            sessionItemId: 'item-preserve-1',
+            retrievalItemId: 'retrieval-preserve-1',
+            prompt: 'Explain spaced repetition.',
+            exerciseType: 'Explanation',
+            isNew: false,
+            position: 0,
+            answer: null,
+            followUpAnswer: null,
+            evaluation: null,
+          },
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByRole('button', { name: 'Review (1)' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review (1)' }))
+    expect(await screen.findByText('Explain spaced repetition.')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Your answer'), {
+      target: { value: 'Spaced repetition schedules recall as memory fades.' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+    expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review (1)' }))
+    expect((screen.getByLabelText('Your answer') as HTMLInputElement).value).toBe(
+      'Spaced repetition schedules recall as memory fades.',
+    )
   })
 })
+
 
