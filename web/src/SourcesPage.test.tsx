@@ -332,4 +332,38 @@ describe('SourcesPage', () => {
 
     expect(await screen.findByText('No sources yet.')).toBeTruthy()
   })
+
+  it('renders Markdown formatting in source card previews for both untitled and titled sources', async () => {
+    const untitled = makeSource(
+      's-md-1',
+      '# Photosynthesis\n- **Light reactions** in *thylakoid*\n  - Produces `ATP`',
+    )
+    const titled = makeSource(
+      's-md-2',
+      '> Remember: `n1 sin(θ1) = n2 sin(θ2)`\nSee [reference](https://example.test)',
+      { subject: 'Physics', topic: 'Optics' },
+    )
+    fetchMock.mockResolvedValueOnce(response({ items: [untitled, titled], totalCount: 2, offset: 0, limit: 20 }))
+
+    render(<SourcesPage token="tok-1" />)
+    expect(await screen.findByText('Photosynthesis')).toBeTruthy()
+
+    const listItems = screen.getAllByRole('listitem')
+    expect(listItems).toHaveLength(2)
+
+    const untitledHeading = listItems[0].querySelector('h3')
+    expect(untitledHeading).toBeTruthy()
+    expect(untitledHeading?.querySelector('[data-md-heading]')?.textContent).toBe('Photosynthesis')
+    expect(untitledHeading?.querySelector('strong')?.textContent).toBe('Light reactions')
+    expect(untitledHeading?.querySelector('em')?.textContent).toBe('thylakoid')
+    expect(untitledHeading?.querySelector('code')?.textContent).toBe('ATP')
+    expect(untitledHeading?.querySelector('h1, ul, li')).toBeNull()
+    expect(untitledHeading?.textContent).not.toContain('# ')
+    expect(untitledHeading?.textContent).not.toContain('**')
+
+    expect(screen.getByRole('heading', { level: 3, name: 'Optics' })).toBeTruthy()
+    expect(listItems[1].querySelector('[data-md-blockquote]')?.textContent).toContain('n1 sin(θ1) = n2 sin(θ2)')
+    expect(listItems[1].querySelector('a')).toBeNull()
+    expect(listItems[1].querySelector('[data-md-link]')?.textContent).toBe('reference')
+  })
 })

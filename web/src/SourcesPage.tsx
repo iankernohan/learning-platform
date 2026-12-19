@@ -24,6 +24,7 @@ import {
 } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import { KnowledgeReview } from './KnowledgeReview'
+import { SourceMarkdownPreview } from './SourceMarkdownPreview'
 import { deleteSource, listSources } from './sources'
 import type { LearningSource, SourceStatusFilter } from './sources'
 import {
@@ -974,21 +975,12 @@ export function SourcesPage({
                               {rowTitle}
                             </Typography>
                           ) : (
-                            <Typography
+                            <SourceMarkdownPreview
+                              markdown={item.originalText}
                               component="h3"
                               variant="body1"
-                              sx={{
-                                fontWeight: 500,
-                                whiteSpace: 'pre-wrap',
-                                overflowWrap: 'anywhere',
-                                display: '-webkit-box',
-                                WebkitLineClamp: 3,
-                                WebkitBoxOrient: 'vertical',
-                                overflow: 'hidden',
-                              }}
-                            >
-                              {item.originalText}
-                            </Typography>
+                              fontWeight={500}
+                            />
                           )}
 
                           {(secondarySubject || item.source || formattedDate) && (
@@ -1040,21 +1032,13 @@ export function SourcesPage({
                           )}
 
                           {hasExplicitHeading && (
-                            <Typography
+                            <SourceMarkdownPreview
+                              markdown={item.originalText}
+                              component="div"
                               variant="body2"
                               color="text.secondary"
-                              sx={{
-                                whiteSpace: 'pre-wrap',
-                                overflowWrap: 'anywhere',
-                                display: '-webkit-box',
-                                WebkitLineClamp: 3,
-                                WebkitBoxOrient: 'vertical',
-                                overflow: 'hidden',
-                                maxWidth: '72ch',
-                              }}
-                            >
-                              {item.originalText}
-                            </Typography>
+                              maxWidth="72ch"
+                            />
                           )}
 
                           {visibleTags.length > 0 && (
