@@ -167,7 +167,10 @@ describe('authenticated source capture and navigation shell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'View in Sources' }))
     expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
-    expect(screen.getByText(text, { normalizer: (value) => value })).toBeTruthy()
+    const preview = screen.getByText(/First line/)
+    expect(preview.querySelector('br')).toBeTruthy()
+    expect(preview.textContent).toContain('First line')
+    expect(preview.textContent).toContain('Second line')
   })
 
   it('shows graceful fallback notice when AI is unconsented or unavailable without losing the saved source', async () => {

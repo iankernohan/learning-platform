@@ -25,6 +25,36 @@ export function getSourceTitle(source: LearningSource): string {
   return firstLine.length > 72 ? `${firstLine.slice(0, 71).trimEnd()}…` : firstLine
 }
 
+const PREVIEW_MAX_NON_EMPTY_LINES = 8
+const PREVIEW_MAX_CHARS = 2000
+
+export function getMarkdownPreviewExcerpt(text: string): string {
+  const normalized = text.replace(/\r\n?/g, '\n')
+  if (normalized.length <= PREVIEW_MAX_CHARS && normalized.split('\n').length <= PREVIEW_MAX_NON_EMPTY_LINES) {
+    return normalized
+  }
+
+  let nonEmptyLines = 0
+  let index = 0
+  while (index < normalized.length) {
+    const nextNewline = normalized.indexOf('\n', index)
+    const lineEnd = nextNewline === -1 ? normalized.length : nextNewline
+    if (lineEnd >= PREVIEW_MAX_CHARS) {
+      return normalized.slice(0, PREVIEW_MAX_CHARS)
+    }
+    if (normalized.slice(index, lineEnd).trim().length > 0) {
+      nonEmptyLines += 1
+      if (nonEmptyLines >= PREVIEW_MAX_NON_EMPTY_LINES) {
+        return normalized.slice(0, lineEnd)
+      }
+    }
+    if (nextNewline === -1) break
+    index = nextNewline + 1
+  }
+
+  return normalized.slice(0, PREVIEW_MAX_CHARS)
+}
+
 export function formatSourceMetadataSummary(source: LearningSource): string {
   const parts = [source.subject?.trim(), source.topic?.trim(), source.source?.trim()]
     .filter((value): value is string => Boolean(value))
