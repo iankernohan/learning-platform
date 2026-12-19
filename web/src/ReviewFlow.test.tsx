@@ -766,4 +766,130 @@ describe('review flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Practice new items (3)' }))
     expect(onStartEarlyPractice).toHaveBeenCalledTimes(1)
   })
+
+  it('retries failed review history fetch on a single Retry click without collapsing the panel', async () => {
+    fetchMock
+      .mockResolvedValueOnce(response({ detail: 'History temporarily unavailable.' }, 503))
+      .mockResolvedValueOnce(response({
+        items: [{
+          id: 'review-retry-1',
+          retrievalItemId: 'retrieval-retry-1',
+          reviewedAt: '2026-12-11T12:00:00Z',
+          prompt: 'What is active recall?',
+          exerciseType: 'Recall',
+          answer: 'Retrieving from memory.',
+          followUpAnswer: null,
+          evaluation: evaluation(),
+          confirmedRating: 'Good',
+        }],
+      }))
+
+    render(<ReviewFlow token="access" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show review history' }))
+    expect(await screen.findByText('History temporarily unavailable.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('What is active recall?')).toBeTruthy()
+    expect(screen.queryByText('History temporarily unavailable.')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries failed rating confirmation inline via Retry without losing the selected rating', async () => {
+    const completed = session(null, { completedItems: 1, totalItems: 1 })
+    fetchMock
+      .mockResolvedValueOnce(response(session({ answer: 'Saved answer', evaluation: evaluation() }, { totalItems: 1 })))
+      .mockResolvedValueOnce(response({ detail: 'Could not save review right now.' }, 503))
+      .mockResolvedValueOnce(response(completed))
+
+    render(<ReviewFlow token="access" />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    await screen.findByRole('button', { name: 'Confirm Good' })
+    fireEvent.click(screen.getByLabelText('Easy'))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Easy' }))
+
+    expect(await screen.findByText('Could not save review right now.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeTruthy()
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/v1/review-sessions/session-1/confirm', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer access', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionItemId: 'session-item-1', rating: 'Easy' }),
+    })
+  })
+
+  it('never renders contradictory due and caught-up notices when dueCount later becomes positive', async () => {
+    fetchMock.mockResolvedValueOnce(response(null, 204))
+    const { rerender } = render(<ReviewFlow token="access" dueCount={0} activeRetrievalItems={2} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    expect(await screen.findByText('No items are due for recall right now.')).toBeTruthy()
+
+    rerender(<ReviewFlow token="access" dueCount={2} overdueCount={1} activeRetrievalItems={2} />)
+    expect(screen.getByText('2 items ready for recall')).toBeTruthy()
+    expect(screen.queryByText('No items are due for recall right now.')).toBeNull()
+  })
+
+  it('clears the topic scope chip after falling back via Continue with all due items', async () => {
+    const endedTopicSession: ReviewSession = {
+      ...session(null, { completedItems: 1, totalItems: 1 }),
+      remainingDueCount: 2,
+    }
+    const allDueSession = session({
+      sessionItemId: 'session-item-all-1',
+      retrievalItemId: 'retrieval-all-1',
+      prompt: 'What is HTTP idempotency?',
+    }, { completedItems: 0, currentItemNumber: 1, totalItems: 2 })
+
+    fetchMock
+      .mockResolvedValueOnce(response(endedTopicSession))
+      .mockResolvedValueOnce(response(null, 204))
+      .mockResolvedValueOnce(response(allDueSession))
+
+    render(<ReviewFlow token="access" conceptId="concept-nn" conceptName="Neural Networks" />)
+    expect(screen.getByText('Topic: Neural Networks')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    const continueBtn = await screen.findByRole('button', { name: 'Continue with all due items' })
+    fireEvent.click(continueBtn)
+
+    expect(await screen.findByText('What is HTTP idempotency?')).toBeTruthy()
+    expect(screen.queryByText('Topic: Neural Networks')).toBeNull()
+  })
+
+  it('hides portaled dialogs when ReviewFlow becomes hidden and omits partial rating breakdown on resumed sessions', async () => {
+    const resumedEvaluated = session(
+      { answer: 'Final answer', evaluation: evaluation() },
+      { completedItems: 2, currentItemNumber: 3, totalItems: 3 },
+    )
+    const completedResumed = session(null, { completedItems: 3, totalItems: 3 })
+
+    fetchMock
+      .mockResolvedValueOnce(response(resumedEvaluated))
+      .mockResolvedValueOnce(response(completedResumed))
+
+    const { rerender } = render(<ReviewFlow token="access" isVisible />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    await screen.findByRole('button', { name: 'End session' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'End session' }))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+
+    rerender(<ReviewFlow token="access" isVisible={false} />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    rerender(<ReviewFlow token="access" isVisible />)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep reviewing' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Good' }))
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeTruthy()
+    expect(screen.getByText('Completed 3 items in this session.')).toBeTruthy()
+    expect(screen.queryByText(/1 Good/)).toBeNull()
+  })
 })
+

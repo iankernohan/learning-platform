@@ -232,6 +232,7 @@ const ratingOptions: RatingOption[] = [
 
 export function ReviewFlow({
   token,
+  userId = null,
   autoStart = false,
   isVisible = true,
   conceptId = null,
@@ -242,6 +243,7 @@ export function ReviewFlow({
   upcomingNewCount = 0,
   activeRetrievalItems = null,
   nextDueAt = null,
+  onActiveSessionChange,
   onStartEarlyPractice,
   onOpenCapture,
   onOpenSources,
@@ -249,6 +251,7 @@ export function ReviewFlow({
   onSessionComplete,
 }: {
   token: string
+  userId?: string | null
   autoStart?: boolean
   isVisible?: boolean
   conceptId?: string | null
@@ -259,6 +262,7 @@ export function ReviewFlow({
   upcomingNewCount?: number
   activeRetrievalItems?: number | null
   nextDueAt?: string | null
+  onActiveSessionChange?: (active: boolean) => void
   onStartEarlyPractice?: () => void
   onOpenCapture?: () => void
   onOpenSources?: () => void
@@ -269,6 +273,7 @@ export function ReviewFlow({
   const isMobile = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
   const [initialToken] = useState(token)
   const [session, setSession] = useState<ReviewSession | null>(null)
+  const [fellBackToAllDue, setFellBackToAllDue] = useState(false)
   const [answer, setAnswer] = useState('')
   const [skippedFollowUpDraft, setSkippedFollowUpDraft] = useState('')
   const [rating, setRating] = useState<ReviewRating | ''>('')
@@ -309,6 +314,8 @@ export function ReviewFlow({
   const [itemNotice, setItemNotice] = useState('')
 
   const onSessionCompleteRef = useRef(onSessionComplete)
+  const onActiveSessionChangeRef = useRef(onActiveSessionChange)
+  const currentSessionItemIdRef = useRef<string | null>(null)
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null)
   const ratingGroupRef = useRef<HTMLDivElement | null>(null)
   const summaryHeadingRef = useRef<HTMLHeadingElement | null>(null)
@@ -321,29 +328,43 @@ export function ReviewFlow({
     onSessionCompleteRef.current = onSessionComplete
   }, [onSessionComplete])
 
+  useEffect(() => {
+    onActiveSessionChangeRef.current = onActiveSessionChange
+  }, [onActiveSessionChange])
+
   const current = session?.currentItem ?? null
   const evaluation = current?.evaluation ?? null
   const awaitingFollowUp = Boolean(evaluation?.followUpQuestion && !followUpSkipped)
   const readyToConfirm = Boolean(evaluation && !awaitingFollowUp)
-  const anyDialogOpen = endDialogOpen || itemEditorOpen
+  const anyDialogOpen = isVisible && (endDialogOpen || itemEditorOpen)
+
+  useEffect(() => {
+    onActiveSessionChangeRef.current?.(Boolean(session && current))
+  }, [current, session])
+
+  useEffect(() => () => {
+    onActiveSessionChangeRef.current?.(false)
+  }, [])
 
   const applySession = useCallback((next: ReviewSession | null, resetRatings = false) => {
     const validNext = next && isValidReviewSession(next) ? next : null
-    setSession((prev) => {
-      if (prev?.currentItem?.sessionItemId !== validNext?.currentItem?.sessionItemId) {
-        setEvidenceOpen(false)
-        setRubricDetailsOpen(false)
-        setRatingHelpOpen(false)
-        setSkippedFollowUpDraft('')
-        setItemEditorOpen(false)
-        setEditingItem(null)
-        setDeactivateConfirmOpen(false)
-        setSpoilersRevealed(false)
-        setItemError('')
-        setItemNotice('')
-      }
-      return validNext
-    })
+    const nextSessionItemId = validNext?.currentItem?.sessionItemId ?? null
+    const itemChanged = currentSessionItemIdRef.current !== nextSessionItemId
+    currentSessionItemIdRef.current = nextSessionItemId
+
+    setSession(validNext)
+    if (itemChanged) {
+      setEvidenceOpen(false)
+      setRubricDetailsOpen(false)
+      setRatingHelpOpen(false)
+      setSkippedFollowUpDraft('')
+      setItemEditorOpen(false)
+      setEditingItem(null)
+      setDeactivateConfirmOpen(false)
+      setSpoilersRevealed(false)
+      setItemError('')
+      setItemNotice('')
+    }
     if (resetRatings) {
       setSessionRatings([])
     }
@@ -355,9 +376,9 @@ export function ReviewFlow({
     const needsFollowUp = Boolean(item?.evaluation?.followUpQuestion)
     if (item) {
       const savedDraft = needsFollowUp
-        ? readReviewDraft(item.sessionItemId, true)
+        ? readReviewDraft(item.sessionItemId, true, userId)
         : !item.evaluation && !item.answer
-          ? readReviewDraft(item.sessionItemId, false)
+          ? readReviewDraft(item.sessionItemId, false, userId)
           : ''
       setAnswer(needsFollowUp ? savedDraft : item.answer ?? savedDraft)
       setRating(needsFollowUp ? '' : item.evaluation?.suggestedRating ?? '')
@@ -368,7 +389,7 @@ export function ReviewFlow({
     if (validNext && !validNext.currentItem) {
       onSessionCompleteRef.current?.()
     }
-  }, [])
+  }, [userId])
 
   const loadSession = useCallback(async (fallbackToAllDue = false) => {
     hasInteractedRef.current = true
@@ -379,10 +400,14 @@ export function ReviewFlow({
     setLastConfirmedNotice('')
     setNoDueItems(false)
     try {
-      let next = await startOrResumeReview(token, conceptId, includeEarlyNew)
-      if (!next && fallbackToAllDue && conceptId) {
+      const requestedConceptId = fellBackToAllDue ? null : conceptId
+      let usedAllDueFallback = fellBackToAllDue
+      let next = await startOrResumeReview(token, requestedConceptId, includeEarlyNew)
+      if (!next && fallbackToAllDue && requestedConceptId) {
         next = await startOrResumeReview(token, null, includeEarlyNew)
+        usedAllDueFallback = true
       }
+      setFellBackToAllDue(usedAllDueFallback)
       if (next && !isValidReviewSession(next)) {
         setNoDueItems(false)
         applySession(null, true)
@@ -396,7 +421,7 @@ export function ReviewFlow({
     } finally {
       setLoading(false)
     }
-  }, [applySession, conceptId, includeEarlyNew, token])
+  }, [applySession, conceptId, fellBackToAllDue, includeEarlyNew, token])
 
   useEffect(() => {
     if (!autoStart) return
@@ -475,7 +500,7 @@ export function ReviewFlow({
     setConfirmError('')
     try {
       const next = await confirmReviewRating(token, session.id, current.sessionItemId, selectedRating)
-      removeReviewDraft(current.sessionItemId)
+      removeReviewDraft(current.sessionItemId, undefined, userId)
       setSessionRatings((prev) => [...prev, selectedRating])
       setLastConfirmedNotice(
         next.lastConfirmedSchedule
@@ -496,7 +521,7 @@ export function ReviewFlow({
       setBusy(false)
       setBusyAction(null)
     }
-  }, [applySession, current, historyLoaded, rating, session, token])
+  }, [applySession, current, historyLoaded, rating, session, token, userId])
 
   // Keyboard shortcuts for rating selection (1-4) and confirmation (Enter / Ctrl+Enter) (F3)
   useEffect(() => {
@@ -555,7 +580,7 @@ export function ReviewFlow({
     setAnswer(nextValue)
     if (composerError) setComposerError('')
     if (current) {
-      writeReviewDraft(current.sessionItemId, awaitingFollowUp, nextValue)
+      writeReviewDraft(current.sessionItemId, awaitingFollowUp, nextValue, userId)
     }
   }
 
@@ -577,7 +602,7 @@ export function ReviewFlow({
         submittedAnswer,
         awaitingFollowUp,
       )
-      removeReviewDraft(current.sessionItemId, awaitingFollowUp)
+      removeReviewDraft(current.sessionItemId, awaitingFollowUp, userId)
       applySession(next)
     } catch (reason) {
       setComposerError(message(reason))
@@ -611,7 +636,7 @@ export function ReviewFlow({
     setLastConfirmedNotice('')
     try {
       if (current) {
-        removeReviewDraft(current.sessionItemId)
+        removeReviewDraft(current.sessionItemId, undefined, userId)
       }
       applySession(await endReviewSession(token, session.id))
     } catch (reason) {
@@ -622,11 +647,7 @@ export function ReviewFlow({
     }
   }
 
-  async function toggleHistory() {
-    if (historyOpen) {
-      setHistoryOpen(false)
-      return
-    }
+  async function loadHistory() {
     setHistoryOpen(true)
     setHistoryError('')
     setHistoryLoading(true)
@@ -638,6 +659,14 @@ export function ReviewFlow({
     } finally {
       setHistoryLoading(false)
     }
+  }
+
+  async function toggleHistory() {
+    if (historyOpen) {
+      setHistoryOpen(false)
+      return
+    }
+    await loadHistory()
   }
 
   async function openItemEditor(retrievalItemId: string, context: 'active' | 'history') {
@@ -743,9 +772,10 @@ export function ReviewFlow({
         : `Confirm ${rating}`
       : 'Confirm rating'
 
+  const activeConceptId = fellBackToAllDue ? null : conceptId
   const scopeLabel = includeEarlyNew
     ? 'Early practice'
-    : conceptId
+    : activeConceptId
       ? conceptName
         ? `Topic: ${conceptName}`
         : 'Topic focus'
@@ -843,11 +873,11 @@ export function ReviewFlow({
 
       {/* Pre-session / Caught-up landing state (F10, F21) */}
       {!session && !loading && (() => {
-        const isKnownCaughtUp = !sessionError && (noDueItems || dueCount === 0)
+        const hasDueItems = dueCount !== null && dueCount > 0
+        const isKnownCaughtUp = !sessionError && !hasDueItems && (noDueItems || dueCount === 0)
         const emptyState = isKnownCaughtUp
           ? getEmptyStateMessage(activeRetrievalItems, nextDueAt)
           : null
-        const hasDueItems = dueCount !== null && dueCount > 0
 
         return (
           <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
@@ -924,7 +954,9 @@ export function ReviewFlow({
       {session && !current && (() => {
         const remainingDue = session.remainingDueCount ?? 0
         const endedEarly = session.progress.completedItems < session.progress.totalItems
-        const ratingSummary = formatSessionRatingSummary(sessionRatings)
+        const ratingSummary = sessionRatings.length === session.progress.completedItems
+          ? formatSessionRatingSummary(sessionRatings)
+          : ''
         const nextRecallLine = formatFutureNextRecall(nextDueAt)
 
         return (
@@ -964,7 +996,7 @@ export function ReviewFlow({
                   >
                     {loading
                       ? 'Loading review…'
-                      : conceptId
+                      : activeConceptId
                         ? 'Continue with all due items'
                         : 'Continue reviewing'}
                   </Button>
@@ -1688,7 +1720,7 @@ export function ReviewFlow({
                   color="inherit"
                   size="small"
                   disabled={historyLoading}
-                  onClick={() => void toggleHistory()}
+                  onClick={() => void loadHistory()}
                   sx={{ minHeight: 44 }}
                 >
                   Retry
@@ -1769,7 +1801,7 @@ export function ReviewFlow({
 
       {/* End session confirmation dialog (F4) */}
       <Dialog
-        open={endDialogOpen}
+        open={isVisible && endDialogOpen}
         onClose={() => setEndDialogOpen(false)}
         aria-labelledby="end-session-dialog-title"
         fullWidth
@@ -1810,7 +1842,7 @@ export function ReviewFlow({
 
       {/* Spoiler-guarded item editor Dialog (F4, F6, F11) */}
       <Dialog
-        open={itemEditorOpen}
+        open={isVisible && itemEditorOpen}
         onClose={closeItemEditor}
         aria-labelledby="item-editor-dialog-title"
         fullWidth

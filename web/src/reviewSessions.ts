@@ -214,25 +214,35 @@ export function getReviewHistory(token: string): Promise<{ items: ReviewHistoryI
 }
 
 const REVIEW_DRAFT_STORAGE_PREFIX = 'learning-platform.review-draft:'
+const REVIEW_DRAFT_OWNER_KEY = 'learning-platform.review-draft-owner'
 
-function reviewDraftKey(sessionItemId: string, isFollowUp: boolean): string {
-  return `${REVIEW_DRAFT_STORAGE_PREFIX}${sessionItemId}:${isFollowUp ? 'followup' : 'initial'}`
+function reviewDraftKey(sessionItemId: string, isFollowUp: boolean, userId?: string | null): string {
+  const scope = userId ? `${userId}:` : ''
+  return `${REVIEW_DRAFT_STORAGE_PREFIX}${scope}${sessionItemId}:${isFollowUp ? 'followup' : 'initial'}`
 }
 
-export function readReviewDraft(sessionItemId: string, isFollowUp: boolean): string {
+export function readReviewDraft(sessionItemId: string, isFollowUp: boolean, userId?: string | null): string {
   if (typeof window === 'undefined') return ''
   try {
-    return window.sessionStorage.getItem(reviewDraftKey(sessionItemId, isFollowUp)) ?? ''
+    return window.sessionStorage.getItem(reviewDraftKey(sessionItemId, isFollowUp, userId)) ?? ''
   } catch {
     return ''
   }
 }
 
-export function writeReviewDraft(sessionItemId: string, isFollowUp: boolean, value: string): void {
+export function writeReviewDraft(
+  sessionItemId: string,
+  isFollowUp: boolean,
+  value: string,
+  userId?: string | null,
+): void {
   if (typeof window === 'undefined') return
   try {
-    const key = reviewDraftKey(sessionItemId, isFollowUp)
+    const key = reviewDraftKey(sessionItemId, isFollowUp, userId)
     if (value) {
+      if (userId) {
+        window.sessionStorage.setItem(REVIEW_DRAFT_OWNER_KEY, userId)
+      }
       window.sessionStorage.setItem(key, value)
     } else {
       window.sessionStorage.removeItem(key)
@@ -242,14 +252,18 @@ export function writeReviewDraft(sessionItemId: string, isFollowUp: boolean, val
   }
 }
 
-export function removeReviewDraft(sessionItemId: string, isFollowUp?: boolean): void {
+export function removeReviewDraft(
+  sessionItemId: string,
+  isFollowUp?: boolean,
+  userId?: string | null,
+): void {
   if (typeof window === 'undefined') return
   try {
     if (isFollowUp === undefined) {
-      window.sessionStorage.removeItem(reviewDraftKey(sessionItemId, false))
-      window.sessionStorage.removeItem(reviewDraftKey(sessionItemId, true))
+      window.sessionStorage.removeItem(reviewDraftKey(sessionItemId, false, userId))
+      window.sessionStorage.removeItem(reviewDraftKey(sessionItemId, true, userId))
     } else {
-      window.sessionStorage.removeItem(reviewDraftKey(sessionItemId, isFollowUp))
+      window.sessionStorage.removeItem(reviewDraftKey(sessionItemId, isFollowUp, userId))
     }
   } catch {
     // Ignore storage unavailability
@@ -262,13 +276,42 @@ export function clearReviewDrafts(): void {
     const keys: string[] = []
     for (let i = 0; i < window.sessionStorage.length; i += 1) {
       const key = window.sessionStorage.key(i)
-      if (key && key.startsWith(REVIEW_DRAFT_STORAGE_PREFIX)) {
+      if (key && (key.startsWith(REVIEW_DRAFT_STORAGE_PREFIX) || key === REVIEW_DRAFT_OWNER_KEY)) {
         keys.push(key)
       }
     }
     for (const key of keys) {
       window.sessionStorage.removeItem(key)
     }
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+export function syncReviewDraftOwner(userId: string | null): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (!userId) {
+      clearReviewDrafts()
+      return
+    }
+    const storedOwner = window.sessionStorage.getItem(REVIEW_DRAFT_OWNER_KEY)
+    if (storedOwner && storedOwner !== userId) {
+      clearReviewDrafts()
+    } else {
+      const expectedPrefix = `${REVIEW_DRAFT_STORAGE_PREFIX}${userId}:`
+      const foreignKeys: string[] = []
+      for (let i = 0; i < window.sessionStorage.length; i += 1) {
+        const key = window.sessionStorage.key(i)
+        if (key && key.startsWith(REVIEW_DRAFT_STORAGE_PREFIX) && !key.startsWith(expectedPrefix)) {
+          foreignKeys.push(key)
+        }
+      }
+      for (const key of foreignKeys) {
+        window.sessionStorage.removeItem(key)
+      }
+    }
+    window.sessionStorage.setItem(REVIEW_DRAFT_OWNER_KEY, userId)
   } catch {
     // Ignore storage unavailability
   }

@@ -27,7 +27,7 @@ import { ThemeModeProvider } from './themeMode'
 import { getProviderConsent } from './providerConsent'
 import { getProgressDashboard } from './progress'
 import type { ProviderConsent } from './providerConsent'
-import { clearReviewDrafts, getDueSummary } from './reviewSessions'
+import { clearReviewDrafts, getDueSummary, syncReviewDraftOwner } from './reviewSessions'
 import type { DueTopicSummary } from './reviewSessions'
 import type { LearningSource } from './sources'
 import { formatRelativeRecallTime, formatScheduleDateAutoYear } from './fsrsScheduleFormat'
@@ -406,6 +406,7 @@ function AppContent() {
   const [error, setError] = useState('')
   const [view, setView] = useState<WorkspaceView>(() => initialViewFromUrl())
   const [hasOpenedReview, setHasOpenedReview] = useState(() => initialViewFromUrl() === 'review')
+  const [hasActiveReviewSession, setHasActiveReviewSession] = useState(false)
   const [reviewLaunchId, setReviewLaunchId] = useState(0)
   const [autoStartReview, setAutoStartReview] = useState(false)
   const [selectedConceptId, setSelectedConceptId] = useState<string | null>(null)
@@ -462,7 +463,10 @@ function AppContent() {
       setLoading(false)
       setError('')
       if (userChanged) {
-        clearReviewDrafts()
+        if (previousUserId !== null && previousUserId !== nextUserId) {
+          clearReviewDrafts()
+        }
+        syncReviewDraftOwner(nextUserId)
         dueSummaryRequestRef.current += 1
         consentRequestRef.current += 1
         setConsent(null)
@@ -470,6 +474,7 @@ function AppContent() {
         setDueSummary(null)
         setCapturedSources([])
         setSelectedSource(null)
+        setHasActiveReviewSession(false)
         if (previousUserId !== null) {
           setView('workspace')
           setHasOpenedReview(false)
@@ -600,7 +605,7 @@ function AppContent() {
     } else if (nextView === 'sources') {
       openSources(null)
     } else if (nextView === 'review') {
-      if (hasOpenedReview && !selectedConceptId && !includeEarlyNew) {
+      if (hasActiveReviewSession) {
         setSelectedSource(null)
         setView('review')
       } else {
@@ -772,6 +777,7 @@ function AppContent() {
                 <ReviewFlow
                   key={`${session.user.id}-review-${reviewLaunchId}-${selectedConceptId ?? 'daily'}-${includeEarlyNew ? 'early' : 'due'}`}
                   token={session.access_token}
+                  userId={session.user.id}
                   autoStart={autoStartReview}
                   isVisible={view === 'review'}
                   conceptId={selectedConceptId}
@@ -782,6 +788,7 @@ function AppContent() {
                   upcomingNewCount={dueSummary?.upcomingNewCount ?? 0}
                   activeRetrievalItems={dueSummary?.activeRetrievalItems ?? null}
                   nextDueAt={dueSummary?.nextDueAt ?? null}
+                  onActiveSessionChange={setHasActiveReviewSession}
                   onStartEarlyPractice={() => openReview(true, null, true)}
                   onOpenCapture={openCapture}
                   onOpenSources={() => openSources(null)}
