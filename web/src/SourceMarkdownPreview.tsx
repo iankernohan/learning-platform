@@ -35,7 +35,7 @@ const MARKDOWN_COMPONENTS: Components = {
     </Box>
   ),
   ol: ({ children, start }) => {
-    const startNumber = typeof start === 'number' && Number.isFinite(start) ? start : 1
+    const startNumber = typeof start === 'number' && Number.isInteger(start) && start >= 0 ? start : 1
     return (
       <Box
         component="span"

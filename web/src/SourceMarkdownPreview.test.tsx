@@ -38,6 +38,13 @@ describe('getMarkdownPreviewExcerpt', () => {
     const longLine = 'a'.repeat(5000)
     expect(getMarkdownPreviewExcerpt(longLine)).toHaveLength(2000)
   })
+
+  it('bounds and normalizes oversized CRLF notes cleanly', () => {
+    const hugeCrlfNote = `${'line\r\n'.repeat(1000)}tail`
+    const excerpt = getMarkdownPreviewExcerpt(hugeCrlfNote)
+    expect(excerpt).not.toContain('\r')
+    expect(excerpt.split('\n')).toHaveLength(8)
+  })
 })
 
 describe('SourceMarkdownPreview', () => {
@@ -65,7 +72,9 @@ describe('SourceMarkdownPreview', () => {
 
     expect(container.querySelector('[data-md-heading]')?.textContent).toBe('Cell Respiration')
     expect(container.querySelectorAll('[data-md-list="ul"]')).toHaveLength(2)
-    expect(container.querySelector('[data-md-list="ol"]')).toBeTruthy()
+    const orderedList = container.querySelector('[data-md-list="ol"]')
+    expect(orderedList).toBeTruthy()
+    expect(window.getComputedStyle(orderedList as Element).counterReset).toBe('md-ol 2')
     expect(container.querySelector('[data-md-blockquote]')?.textContent?.trim()).toBe('Note: [illegible] enzyme')
     expect(container.querySelector('strong')?.textContent).toBe('Glycolysis')
     expect(container.querySelector('em')?.textContent).toBe('cytosol')
@@ -73,6 +82,34 @@ describe('SourceMarkdownPreview', () => {
     expect(container.textContent).not.toContain('# ')
     expect(container.textContent).not.toContain('**')
     expect(container.textContent).not.toContain('`')
+  })
+
+  it('keeps the first paragraph inline and subsequent paragraphs block in loose list items', () => {
+    const markdown = [
+      '- First paragraph',
+      '',
+      '  Second paragraph',
+      '',
+      '- Next item',
+    ].join('\n')
+
+    const { container } = render(
+      <ThemeProvider theme={createAppTheme('light')}>
+        <SourceMarkdownPreview markdown={markdown} component="div" variant="body2" />
+      </ThemeProvider>,
+    )
+
+    const items = container.querySelectorAll('[data-md-li]')
+    expect(items).toHaveLength(2)
+
+    const firstItemParagraphs = items[0].querySelectorAll('[data-md-p]')
+    expect(firstItemParagraphs).toHaveLength(2)
+    expect(window.getComputedStyle(firstItemParagraphs[0]).display).toBe('inline')
+    expect(window.getComputedStyle(firstItemParagraphs[1]).display).toBe('block')
+
+    const secondItemParagraphs = items[1].querySelectorAll('[data-md-p]')
+    expect(secondItemParagraphs).toHaveLength(1)
+    expect(window.getComputedStyle(secondItemParagraphs[0]).display).toBe('inline')
   })
 
   it('preserves single line breaks in plain-text notes', () => {

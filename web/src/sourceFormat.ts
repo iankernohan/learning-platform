@@ -29,7 +29,8 @@ const PREVIEW_MAX_NON_EMPTY_LINES = 8
 const PREVIEW_MAX_CHARS = 2000
 
 export function getMarkdownPreviewExcerpt(text: string): string {
-  const normalized = text.replace(/\r\n?/g, '\n')
+  const boundedPrefix = text.length > PREVIEW_MAX_CHARS * 2 ? text.slice(0, PREVIEW_MAX_CHARS * 2) : text
+  const normalized = boundedPrefix.replace(/\r\n?/g, '\n')
   if (normalized.length <= PREVIEW_MAX_CHARS && normalized.split('\n').length <= PREVIEW_MAX_NON_EMPTY_LINES) {
     return normalized
   }
