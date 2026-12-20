@@ -344,7 +344,7 @@ export function ReviewFlow({
   const onActiveSessionChangeRef = useRef(onActiveSessionChange)
   const currentSessionItemIdRef = useRef<string | null>(null)
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null)
-  const evaluationHeadingRef = useRef<HTMLHeadingElement | null>(null)
+  const evaluationHeadingRef = useRef<HTMLDivElement | null>(null)
   const ratingGroupRef = useRef<HTMLDivElement | null>(null)
   const summaryHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const composerErrorRef = useRef<HTMLDivElement | null>(null)
@@ -441,6 +441,7 @@ export function ReviewFlow({
       setRating('')
     }
     if (validNext && !validNext.currentItem) {
+      setEndDialogOpen(false)
       onSessionCompleteRef.current?.()
     }
   }, [userId])
@@ -533,13 +534,26 @@ export function ReviewFlow({
         void flushPendingCommit({ keepalive: true })
       }
     }
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'hidden' && pendingCommitRef.current) {
+        void flushPendingCommit({ keepalive: true })
+      }
+    }
     window.addEventListener('pagehide', handleUnload)
     window.addEventListener('beforeunload', handleUnload)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {
       window.removeEventListener('pagehide', handleUnload)
       window.removeEventListener('beforeunload', handleUnload)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [flushPendingCommit])
+
+  useEffect(() => {
+    if (!isVisible && pendingCommitRef.current) {
+      void flushPendingCommit()
+    }
+  }, [flushPendingCommit, isVisible])
 
   useEffect(() => () => {
     if (pendingCommitRef.current) {
@@ -916,6 +930,13 @@ export function ReviewFlow({
     setDiscardEditConfirmOpen(false)
   }
 
+  function updateItemDraft(patch: Partial<typeof itemDraft>) {
+    setItemDraft((prev) => ({ ...prev, ...patch }))
+    if (discardEditConfirmOpen) {
+      setDiscardEditConfirmOpen(false)
+    }
+  }
+
   async function saveItemEdit() {
     if (!editingItem || editingContext === 'active') return
     setItemBusy(true)
@@ -924,6 +945,7 @@ export function ReviewFlow({
     try {
       await updateRetrievalItem(token, editingItem.id, itemDraft)
       setEditingItem((prev) => (prev ? { ...prev, ...itemDraft } : prev))
+      setDiscardEditConfirmOpen(false)
       setSession((prev) => {
         if (!prev?.currentItem || prev.currentItem.retrievalItemId !== editingItem.id) return prev
         return {
@@ -984,13 +1006,11 @@ export function ReviewFlow({
   const isPendingCurrent = Boolean(pendingCommit && current && pendingCommit.sessionItemId === current.sessionItemId)
   const confirmButtonLabel = busy && busyAction === 'confirm'
     ? 'Saving review…'
-    : isPendingCurrent
-      ? 'Saving shortly…'
-      : rating
-        ? selectedIntervalLabel
-          ? `Confirm ${rating} · next in ${selectedIntervalLabel}`
-          : `Confirm ${rating}`
-        : 'Confirm rating'
+    : rating
+      ? selectedIntervalLabel
+        ? `Confirm ${rating} · next in ${selectedIntervalLabel}`
+        : `Confirm ${rating}`
+      : 'Confirm rating'
 
   const activeConceptId = fellBackToAllDue ? null : conceptId
   const scopeLabel = includeEarlyNew
@@ -1069,44 +1089,6 @@ export function ReviewFlow({
           }
         >
           {sessionError}
-        </Alert>
-      )}
-      {pendingCommit && (
-        <Alert
-          severity="success"
-          role="status"
-          action={
-            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <Button
-                color="inherit"
-                size="small"
-                disabled={busy}
-                onClick={undoPendingCommit}
-                sx={{ minHeight: 44, fontWeight: 600 }}
-              >
-                Undo
-              </Button>
-              <Button
-                color="inherit"
-                size="small"
-                disabled={busy}
-                onClick={() => void flushPendingCommit()}
-                sx={{ minHeight: 44 }}
-              >
-                Continue now
-              </Button>
-            </Stack>
-          }
-          sx={{ alignItems: { xs: 'flex-start', sm: 'center' } }}
-        >
-          {pendingCommit.intervalLabel
-            ? `Saving ${pendingCommit.rating} rating · next recall in ${pendingCommit.intervalLabel}…`
-            : `Saving ${pendingCommit.rating} rating…`}
-          {!isMobile && (
-            <Typography component="span" variant="caption" sx={{ display: 'block', opacity: 0.85 }}>
-              Press Ctrl+Z or Cmd+Z to undo before it saves.
-            </Typography>
-          )}
         </Alert>
       )}
       {!pendingCommit && lastConfirmedNotice && (
@@ -2034,32 +2016,73 @@ export function ReviewFlow({
                     </Box>
                   )}
 
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} useFlexGap sx={{ alignItems: { xs: 'stretch', sm: 'center' }, flexWrap: 'wrap' }}>
-                    <Button
-                      type="submit"
-                      variant="contained"
-                      disabled={busy || !rating || isPendingCurrent}
-                      sx={{ minHeight: 44 }}
+                  {isPendingCurrent && pendingCommit ? (
+                    <Alert
+                      severity="success"
+                      role="status"
+                      action={
+                        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                          <Button
+                            type="button"
+                            color="inherit"
+                            size="small"
+                            disabled={busy}
+                            onClick={undoPendingCommit}
+                            sx={{ minHeight: 44, fontWeight: 600 }}
+                          >
+                            Undo
+                          </Button>
+                          <Button
+                            type="button"
+                            color="inherit"
+                            size="small"
+                            disabled={busy}
+                            onClick={() => void flushPendingCommit()}
+                            sx={{ minHeight: 44 }}
+                          >
+                            Continue now
+                          </Button>
+                        </Stack>
+                      }
+                      sx={{ alignItems: { xs: 'flex-start', sm: 'center' } }}
                     >
-                      {confirmButtonLabel}
-                    </Button>
-                    {followUpSkipped && evaluation.followUpQuestion && !isPendingCurrent && (
+                      {pendingCommit.intervalLabel
+                        ? `Saving ${pendingCommit.rating} rating · next recall in ${pendingCommit.intervalLabel}…`
+                        : `Saving ${pendingCommit.rating} rating…`}
+                      {!isMobile && (
+                        <Typography component="span" variant="caption" sx={{ display: 'block', opacity: 0.85 }}>
+                          Press Ctrl+Z or Cmd+Z to undo before it saves.
+                        </Typography>
+                      )}
+                    </Alert>
+                  ) : (
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} useFlexGap sx={{ alignItems: { xs: 'stretch', sm: 'center' }, flexWrap: 'wrap' }}>
                       <Button
-                        type="button"
-                        variant="text"
-                        color="secondary"
-                        disabled={busy}
+                        type="submit"
+                        variant="contained"
+                        disabled={busy || !rating}
                         sx={{ minHeight: 44 }}
-                        onClick={() => {
-                          setFollowUpSkipped(false)
-                          setConfirmError('')
-                          setAnswer(skippedFollowUpDraft)
-                        }}
                       >
-                        Answer follow-up instead
+                        {confirmButtonLabel}
                       </Button>
-                    )}
-                  </Stack>
+                      {followUpSkipped && evaluation.followUpQuestion && (
+                        <Button
+                          type="button"
+                          variant="text"
+                          color="secondary"
+                          disabled={busy}
+                          sx={{ minHeight: 44 }}
+                          onClick={() => {
+                            setFollowUpSkipped(false)
+                            setConfirmError('')
+                            setAnswer(skippedFollowUpDraft)
+                          }}
+                        >
+                          Answer follow-up instead
+                        </Button>
+                      )}
+                    </Stack>
+                  )}
                 </Stack>
               </Box>
             )}
@@ -2252,7 +2275,7 @@ export function ReviewFlow({
                     minRows={2}
                     disabled={fieldsDisabled}
                     value={itemDraft.prompt}
-                    onChange={(event) => setItemDraft((prev) => ({ ...prev, prompt: event.target.value }))}
+                    onChange={(event) => updateItemDraft({ prompt: event.target.value })}
                   />
                   <TextField
                     select
@@ -2261,7 +2284,7 @@ export function ReviewFlow({
                     fullWidth
                     disabled={fieldsDisabled}
                     value={itemDraft.exerciseType}
-                    onChange={(event) => setItemDraft((prev) => ({ ...prev, exerciseType: event.target.value }))}
+                    onChange={(event) => updateItemDraft({ exerciseType: event.target.value })}
                   >
                     {allowedExerciseTypes.map((type) => (
                       <MenuItem key={type} value={type}>{type}</MenuItem>
@@ -2299,7 +2322,7 @@ export function ReviewFlow({
                         minRows={2}
                         disabled={fieldsDisabled}
                         value={itemDraft.referenceAnswer}
-                        onChange={(event) => setItemDraft((prev) => ({ ...prev, referenceAnswer: event.target.value }))}
+                        onChange={(event) => updateItemDraft({ referenceAnswer: event.target.value })}
                       />
                       <TextField
                         label="Evaluation rubric"
@@ -2309,7 +2332,7 @@ export function ReviewFlow({
                         minRows={2}
                         disabled={fieldsDisabled}
                         value={itemDraft.evaluationRubric}
-                        onChange={(event) => setItemDraft((prev) => ({ ...prev, evaluationRubric: event.target.value }))}
+                        onChange={(event) => updateItemDraft({ evaluationRubric: event.target.value })}
                       />
                     </>
                   )}

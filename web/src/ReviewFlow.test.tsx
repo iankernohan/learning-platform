@@ -973,41 +973,59 @@ describe('review flow', () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     })))
+    const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
     const scrollMock = vi.fn()
-    Element.prototype.scrollIntoView = scrollMock
-
-    fetchMock
-      .mockResolvedValueOnce(response(session()))
-      .mockResolvedValueOnce(response({ detail: 'Evaluation unavailable.' }, 503))
-
-    render(<ReviewFlow token="access" />)
-    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
-    const input = await screen.findByLabelText('Your answer')
-    fireEvent.change(input, { target: { value: 'Draft answer' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Submit answer' }))
-
-    expect(await screen.findByText('Evaluation unavailable.')).toBeTruthy()
-    await waitFor(() => {
-      expect(scrollMock).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' })
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollMock,
     })
+
+    try {
+      fetchMock
+        .mockResolvedValueOnce(response(session()))
+        .mockResolvedValueOnce(response({ detail: 'Evaluation unavailable.' }, 503))
+
+      render(<ReviewFlow token="access" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+      const input = await screen.findByLabelText('Your answer')
+      fireEvent.change(input, { target: { value: 'Draft answer' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit answer' }))
+
+      expect(await screen.findByText('Evaluation unavailable.')).toBeTruthy()
+      await waitFor(() => {
+        expect(scrollMock).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' })
+      })
+    } finally {
+      if (originalScrollIntoView) {
+        Object.defineProperty(Element.prototype, 'scrollIntoView', originalScrollIntoView)
+      } else {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      }
+    }
   })
 
-  it('supports pre-commit rating Undo via button and Ctrl+Z without sending /confirm', async () => {
+  it('supports pre-commit rating Undo inline in the rating footer via button and Ctrl+Z without sending /confirm', async () => {
     fetchMock.mockResolvedValueOnce(response(session({ answer: 'A model.', evaluation: evaluation() }, { totalItems: 2 })))
 
     render(<ReviewFlow token="access" />)
     fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
-    await screen.findByRole('button', { name: 'Confirm Good' })
+    const confirmBtn = await screen.findByRole('button', { name: 'Confirm Good' })
+    const ratingForm = confirmBtn.closest('form')
+    expect(ratingForm).toBeTruthy()
 
     fireEvent.click(screen.getByLabelText('Again'))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Again' }))
 
-    expect(await screen.findByText(/Saving Again rating/)).toBeTruthy()
+    // Pending status and Undo / Continue now live inside the rating confirmation footer (Finding 2)
+    expect(await within(ratingForm!).findByText(/Saving Again rating/)).toBeTruthy()
+    expect(within(ratingForm!).getByRole('button', { name: 'Undo' })).toBeTruthy()
+    expect(within(ratingForm!).getByRole('button', { name: 'Continue now' })).toBeTruthy()
     expect((screen.getByRole('radio', { name: 'Again' }) as HTMLInputElement).disabled).toBe(true)
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     // Undo button cancels the pending commit and keeps Again selected
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    fireEvent.click(within(ratingForm!).getByRole('button', { name: 'Undo' }))
     expect(screen.queryByText(/Saving Again rating/)).toBeNull()
     expect((screen.getByRole('radio', { name: 'Again' }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole('radio', { name: 'Again' }) as HTMLInputElement).disabled).toBe(false)
@@ -1021,7 +1039,7 @@ describe('review flow', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('flushes a pending rating commit after the grace timer and flushes safely on End session and pagehide', async () => {
+  it('flushes a pending rating commit after the grace timer and flushes safely on End session and closes End dialog if timer completes session', async () => {
     const nextItem = session({
       sessionItemId: 'session-item-2',
       retrievalItemId: 'retrieval-2',
@@ -1051,21 +1069,42 @@ describe('review flow', () => {
     expect(await screen.findByText('Next recall prompt?')).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledTimes(2)
 
-    // Ending the session while the final rating is pending flushes /confirm and skips redundant /end
-    vi.useRealTimers()
+    // If the End session dialog is open when the timer completes the final item, it closes cleanly
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Good' }))
     expect(await screen.findByText(/Saving Good rating/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'End session' }))
-    const dialog = await screen.findByRole('dialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'End session' }))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    vi.advanceTimersByTime(5000)
     expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/v1/review-sessions/session-1/confirm', expect.objectContaining({
       method: 'POST',
     }))
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
-  it('flushes a pending rating with keepalive on pagehide', async () => {
+  it('flushes a pending final rating and skips redundant /end when confirming End session', async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(session({ answer: 'Only answer', evaluation: evaluation() }, { totalItems: 1 })))
+      .mockResolvedValueOnce(response(session(null, { completedItems: 1, totalItems: 1 })))
+
+    render(<ReviewFlow token="access" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    await screen.findByRole('button', { name: 'Confirm Good' })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Good' }))
+    expect(await screen.findByText(/Saving Good rating/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'End session' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End session' }))
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeTruthy()
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/review-sessions/session-1/confirm', expect.objectContaining({
+      method: 'POST',
+    }))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('flushes a pending rating with keepalive on pagehide and visibilitychange (hidden), and flushes on in-app navigation (isVisible false)', async () => {
     fetchMock
       .mockResolvedValueOnce(response(session({ answer: 'First answer', evaluation: evaluation() }, { totalItems: 2 })))
       .mockResolvedValueOnce(response(session({ sessionItemId: 'session-item-2', prompt: 'Next?' }, { completedItems: 1, currentItemNumber: 2 })))
@@ -1081,9 +1120,56 @@ describe('review flow', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/review-sessions/session-1/confirm', expect.objectContaining({
       keepalive: true,
     }))
+
+    // Verify visibilitychange -> hidden flushes with keepalive: true
+    cleanup()
+    fetchMock.mockReset()
+    fetchMock
+      .mockResolvedValueOnce(response(session({ answer: 'First answer', evaluation: evaluation() }, { totalItems: 2 })))
+      .mockResolvedValueOnce(response(session({ sessionItemId: 'session-item-2', prompt: 'Next?' }, { completedItems: 1, currentItemNumber: 2 })))
+    const originalVisibilityState = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    try {
+      render(<ReviewFlow token="access" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+      await screen.findByRole('button', { name: 'Confirm Good' })
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm Good' }))
+      expect(await screen.findByText(/Saving Good rating/)).toBeTruthy()
+
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      fireEvent(document, new Event('visibilitychange'))
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+      expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/review-sessions/session-1/confirm', expect.objectContaining({
+        keepalive: true,
+      }))
+    } finally {
+      if (originalVisibilityState) {
+        Object.defineProperty(document, 'visibilityState', originalVisibilityState)
+      } else {
+        delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState
+      }
+    }
+
+    // Verify switching tabs (isVisible: true -> false) flushes immediately
+    cleanup()
+    fetchMock.mockReset()
+    fetchMock
+      .mockResolvedValueOnce(response(session({ answer: 'First answer', evaluation: evaluation() }, { totalItems: 2 })))
+      .mockResolvedValueOnce(response(session({ sessionItemId: 'session-item-2', prompt: 'Next?' }, { completedItems: 1, currentItemNumber: 2 })))
+    const { rerender } = render(<ReviewFlow token="access" isVisible />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    await screen.findByRole('button', { name: 'Confirm Good' })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Good' }))
+    expect(await screen.findByText(/Saving Good rating/)).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    rerender(<ReviewFlow token="access" isVisible={false} />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/review-sessions/session-1/confirm', expect.objectContaining({
+      method: 'POST',
+    }))
   })
 
-  it('guards unsaved edits when closing the Edit item dialog', async () => {
+  it('guards unsaved edits when closing the Edit item dialog and resets warning after saving', async () => {
     fetchMock
       .mockResolvedValueOnce(response({
         items: [{
@@ -1111,6 +1197,7 @@ describe('review flow', () => {
         createdAt: '2026-01-01T00:00:00Z',
         updatedAt: '2026-01-01T00:00:00Z',
       }))
+      .mockResolvedValueOnce(response(null, 204))
 
     render(<ReviewFlow token="access" />)
     fireEvent.click(screen.getByRole('button', { name: 'Show review history' }))
@@ -1125,12 +1212,24 @@ describe('review flow', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
 
     expect(within(dialog).getByText(/unsaved changes to this retrieval item/i)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save item' }))
+    expect(await within(dialog).findByText('Question updated.')).toBeTruthy()
+
+    // Editing again after saving must NOT prematurely reopen the stale discard warning (Finding 4)
+    fireEvent.change(within(dialog).getByLabelText('Item prompt'), {
+      target: { value: 'Second edit after save?' },
+    })
+    expect(within(dialog).queryByText(/unsaved changes to this retrieval item/i)).toBeNull()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(within(dialog).getByText(/unsaved changes to this retrieval item/i)).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }))
-    expect(within(dialog).getByDisplayValue('Edited unsaved prompt?')).toBeTruthy()
+    expect(within(dialog).getByDisplayValue('Second edit after save?')).toBeTruthy()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Discard changes' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 })
+
 
