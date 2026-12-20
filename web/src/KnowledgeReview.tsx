@@ -552,11 +552,13 @@ export function KnowledgeReview({
   source,
   onClose,
   onDelete,
+  onKnowledgeChanged,
 }: {
   token: string
   source: LearningSource
   onClose: () => void
   onDelete?: () => void
+  onKnowledgeChanged?: () => void
 }) {
   const [graph, setGraph] = useState<KnowledgeGraph | null>(null)
   const graphRef = useRef<KnowledgeGraph | null>(null)
@@ -656,6 +658,7 @@ export function KnowledgeReview({
     try {
       await action()
       if (await loadKnowledge(resetConceptId, resetRelationshipId)) setNotice('Knowledge updated.')
+      onKnowledgeChanged?.()
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -672,17 +675,22 @@ export function KnowledgeReview({
     setBusy(true)
     setError('')
     setNotice('')
+    let mutatedAny = false
     try {
       for (const concept of pendingConcepts) {
         await reviewConcept(token, concept.id, 'accept')
+        mutatedAny = true
       }
       for (const relationship of pendingRelationships) {
         await reviewRelationship(token, relationship.id, 'accept')
+        mutatedAny = true
       }
       if (await loadKnowledge()) setNotice('All pending knowledge items accepted.')
+      onKnowledgeChanged?.()
     } catch (reason) {
       setError(message(reason))
       await loadKnowledge()
+      if (mutatedAny) onKnowledgeChanged?.()
     } finally {
       setBusy(false)
     }
@@ -696,6 +704,7 @@ export function KnowledgeReview({
       const next = await processSource(token, source.id)
       applyGraph(next)
       setNotice('Source processing completed.')
+      onKnowledgeChanged?.()
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -811,7 +820,7 @@ export function KnowledgeReview({
           )}
         </Box>
         <Stack spacing={0.75}>
-          <Typography component="h2" variant="h5">Knowledge review</Typography>
+          <Typography component="h1" variant="h4">Knowledge review</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
             {formatSourceMetadataSummary(source)}
           </Typography>
@@ -1023,6 +1032,7 @@ export function KnowledgeReview({
             token={token}
             sourceId={source.id}
             approvedConceptCount={acceptedConcepts.length}
+            onKnowledgeChanged={onKnowledgeChanged}
           />
         </>
       )}

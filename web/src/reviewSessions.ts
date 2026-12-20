@@ -230,6 +230,24 @@ export function readReviewDraft(sessionItemId: string, isFollowUp: boolean, user
   }
 }
 
+export function hasReviewDraft(userId?: string | null): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const expectedPrefix = userId
+      ? `${REVIEW_DRAFT_STORAGE_PREFIX}${userId}:`
+      : REVIEW_DRAFT_STORAGE_PREFIX
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const key = window.sessionStorage.key(i)
+      if (!key || !key.startsWith(expectedPrefix)) continue
+      const value = window.sessionStorage.getItem(key)
+      if (value && value.trim().length > 0) return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
 export function writeReviewDraft(
   sessionItemId: string,
   isFollowUp: boolean,

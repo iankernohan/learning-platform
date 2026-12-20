@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
   Alert,
@@ -7,10 +7,20 @@ import {
   Box,
   Button,
   Chip,
+  CircularProgress,
   Container,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  IconButton,
   Paper,
+  Skeleton,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
   useMediaQuery,
 } from '@mui/material'
@@ -25,16 +35,18 @@ import { ProviderConsentModal, ProviderConsentSettings } from './ProviderConsent
 import { AppearanceSettings } from './AppearanceSettings'
 import { SectionPaper } from './SectionPaper'
 import { ThemeModeProvider } from './themeMode'
+import { useThemeMode } from './themeModeContext'
 import { getProviderConsent } from './providerConsent'
 import { getProgressDashboard } from './progress'
 import type { ProviderConsent } from './providerConsent'
-import { clearReviewDrafts, getDueSummary, syncReviewDraftOwner } from './reviewSessions'
+import { clearReviewDrafts, getDueSummary, hasReviewDraft, syncReviewDraftOwner } from './reviewSessions'
 import type { DueTopicSummary } from './reviewSessions'
-import { clearCaptureDrafts, syncCaptureDraftOwner } from './captureDraft'
+import { clearCaptureDrafts, hasCaptureDraft, syncCaptureDraftOwner } from './captureDraft'
 import type { LearningSource } from './sources'
 import { formatRelativeRecallTime, formatScheduleDateAutoYear } from './fsrsScheduleFormat'
 
 type WorkspaceView = 'workspace' | 'sources' | 'review' | 'progress' | 'settings'
+type AuthMode = 'signin' | 'signup' | 'reset'
 
 interface DueSummary {
   due: number
@@ -48,8 +60,22 @@ interface DueSummary {
 const baseTitle = 'Personal Learning & Retention Platform'
 const MAX_VISIBLE_DUE_TOPICS = 4
 
+const VIEW_ANNOUNCEMENTS: Record<WorkspaceView, string> = {
+  workspace: 'Capture view',
+  sources: 'Sources view',
+  review: 'Recall review view',
+  progress: 'Learning progress view',
+  settings: 'Settings view',
+}
+
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+}
+
+function isTypingElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
 }
 
 function BrandMark() {
@@ -79,6 +105,39 @@ function BrandMark() {
   )
 }
 
+function ThemeToggleIcon({ mode }: { mode: 'light' | 'dark' }) {
+  if (mode === 'dark') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2" />
+        <path d="M12 20v2" />
+        <path d="m4.93 4.93 1.41 1.41" />
+        <path d="m17.66 17.66 1.41 1.41" />
+        <path d="M2 12h2" />
+        <path d="M20 12h2" />
+        <path d="m6.34 17.66-1.41 1.41" />
+        <path d="m19.07 4.93-1.41 1.41" />
+      </svg>
+    )
+  }
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+    </svg>
+  )
+}
+
+function HelpIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+      <path d="M12 17h.01" />
+    </svg>
+  )
+}
+
 function NavIcon({ view }: { view: WorkspaceView }) {
   switch (view) {
     case 'workspace':
@@ -91,15 +150,17 @@ function NavIcon({ view }: { view: WorkspaceView }) {
     case 'sources':
       return (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
-          <path d="m22 12.5-8.97 4.08a2 2 0 0 1-1.66 0L2 12.5" />
-          <path d="m22 17.5-8.97 4.08a2 2 0 0 1-1.66 0L2 17.5" />
+          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
         </svg>
       )
     case 'review':
       return (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+          <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+          <path d="M21 3v5h-5" />
+          <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+          <path d="M8 16H3v5" />
         </svg>
       )
     case 'progress':
@@ -114,44 +175,78 @@ function NavIcon({ view }: { view: WorkspaceView }) {
     case 'settings':
       return (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <line x1="4" x2="4" y1="21" y2="14" />
-          <line x1="4" x2="4" y1="10" y2="3" />
-          <line x1="12" x2="12" y1="21" y2="12" />
-          <line x1="12" x2="12" y1="8" y2="3" />
-          <line x1="20" x2="20" y1="21" y2="16" />
-          <line x1="20" x2="20" y1="12" y2="3" />
-          <line x1="2" x2="6" y1="14" y2="14" />
-          <line x1="10" x2="14" y1="8" y2="8" />
-          <line x1="18" x2="22" y1="16" y2="16" />
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+          <circle cx="12" cy="12" r="3" />
         </svg>
       )
   }
 }
 
 function AuthForm() {
+  const [mode, setMode] = useState<AuthMode>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
-  async function submit(signUp: boolean) {
+  function switchMode(next: AuthMode) {
+    setMode(next)
+    setError('')
+    setNotice('')
+  }
+
+  function handleModeToggle(_event: MouseEvent<HTMLElement>, next: AuthMode | null) {
+    if (next === 'signin' || next === 'signup') {
+      switchMode(next)
+    }
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
     if (!auth) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const result = signUp
-        ? await auth.signUp({ email, password })
-        : await auth.signInWithPassword({ email, password })
-      if (result.error) throw result.error
-      if (signUp && !result.data.session) setNotice('Check your email to confirm your account, then sign in.')
+      if (mode === 'reset') {
+        const result = await auth.resetPasswordForEmail(email)
+        if (result.error) throw result.error
+        setNotice("If an account exists for that email, we've sent a password reset link. Check your inbox.")
+      } else if (mode === 'signup') {
+        const result = await auth.signUp({ email, password })
+        if (result.error) throw result.error
+        if (!result.data.session) {
+          setNotice('Check your email to confirm your account, then sign in.')
+        }
+      } else {
+        const result = await auth.signInWithPassword({ email, password })
+        if (result.error) throw result.error
+      }
     } catch (reason) {
       setError(message(reason))
     } finally {
       setBusy(false)
     }
   }
+
+  const heading = mode === 'reset'
+    ? 'Reset password'
+    : mode === 'signup'
+      ? 'Create account'
+      : 'Sign in'
+
+  const submitLabel = busy
+    ? mode === 'reset'
+      ? 'Sending reset link…'
+      : mode === 'signup'
+        ? 'Creating account…'
+        : 'Signing in…'
+    : mode === 'reset'
+      ? 'Send reset link'
+      : mode === 'signup'
+        ? 'Create account'
+        : 'Sign in'
 
   return (
     <Paper
@@ -164,55 +259,108 @@ function AuthForm() {
         borderRadius: 4,
       }}
     >
-      <Box component="form" onSubmit={(event: FormEvent) => { event.preventDefault(); void submit(false) }}>
+      <Box component="form" onSubmit={(event: FormEvent) => void handleSubmit(event)}>
         <Stack spacing={2.5}>
           <Stack spacing={1}>
             <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
               <BrandMark />
-              <Typography component="h2" variant="h5">Sign in or sign up</Typography>
+              <Typography component="h1" variant="h4">{heading}</Typography>
             </Stack>
             <Typography variant="body2" color="text.secondary">
-              Capture learning notes and retain them through spaced retrieval practice.
+              {mode === 'reset'
+                ? 'Enter your email address to receive a password reset link.'
+                : 'Capture learning notes and retain them through spaced retrieval practice.'}
             </Typography>
           </Stack>
+
+          {mode !== 'reset' && (
+            <ToggleButtonGroup
+              exclusive
+              fullWidth
+              size="small"
+              color="primary"
+              value={mode}
+              disabled={busy}
+              aria-label="Authentication mode"
+              onChange={handleModeToggle}
+              sx={{
+                '& .MuiToggleButton-root': {
+                  minHeight: 44,
+                },
+              }}
+            >
+              <ToggleButton value="signin">Sign in</ToggleButton>
+              <ToggleButton value="signup">Create account</ToggleButton>
+            </ToggleButtonGroup>
+          )}
+
           {error && <Alert severity="error">{error}</Alert>}
           {notice && <Alert severity="info">{notice}</Alert>}
+
           <TextField
             label="Email"
             type="email"
             required
             fullWidth
             autoComplete="email"
+            disabled={busy}
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
-          <TextField
-            label="Password"
-            type="password"
-            required
-            fullWidth
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-            <Button type="submit" variant="contained" disabled={busy} fullWidth sx={{ minHeight: 44 }}>
-              Sign in
-            </Button>
-            <Button
-              type="button"
-              variant="outlined"
-              disabled={busy}
+
+          {mode !== 'reset' && (
+            <TextField
+              label="Password"
+              type="password"
+              required
               fullWidth
-              sx={{ minHeight: 44 }}
-              onClick={() => {
-                if (!email || !password) { setError('Enter your email and password.'); return }
-                void submit(true)
-              }}
-            >
-              Sign up
-            </Button>
-          </Stack>
+              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+              disabled={busy}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          )}
+
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={busy}
+            fullWidth
+            startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
+            sx={{ minHeight: 44 }}
+          >
+            {submitLabel}
+          </Button>
+
+          {mode === 'signin' && (
+            <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+              <Button
+                type="button"
+                variant="text"
+                size="small"
+                disabled={busy}
+                sx={{ minHeight: 44 }}
+                onClick={() => switchMode('reset')}
+              >
+                Forgot password?
+              </Button>
+            </Box>
+          )}
+
+          {mode === 'reset' && (
+            <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+              <Button
+                type="button"
+                variant="text"
+                size="small"
+                disabled={busy}
+                sx={{ minHeight: 44 }}
+                onClick={() => switchMode('signin')}
+              >
+                Back to sign in
+              </Button>
+            </Box>
+          )}
         </Stack>
       </Box>
     </Paper>
@@ -256,7 +404,24 @@ function DueReviewStrip({
               {summary.due} {summary.due === 1 ? 'item' : 'items'} ready for recall
             </Typography>
             {summary.overdue > 0 && (
-              <Chip size="small" color="warning" variant="outlined" label={`${summary.overdue} overdue`} />
+              <Box
+                component="span"
+                sx={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  px: 1,
+                  py: 0.25,
+                  borderRadius: 1,
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  lineHeight: 1.4,
+                  fontVariantNumeric: 'tabular-nums',
+                  bgcolor: (theme) => alpha(theme.palette.warning.main, 0.12),
+                  color: (theme) => (theme.palette.mode === 'dark' ? theme.palette.warning.main : theme.palette.warning.dark),
+                }}
+              >
+                {summary.overdue} overdue
+              </Box>
             )}
           </Stack>
           {topics.length > 0 && (
@@ -307,7 +472,7 @@ function DueReviewStrip({
         </Typography>
         {summary.upcomingNewCount > 0 && (
           <Button size="small" sx={{ minHeight: 44, flexShrink: 0 }} onClick={() => onStartReview(undefined, true)}>
-            Practice new items
+            {`Practice new items (${summary.upcomingNewCount})`}
           </Button>
         )}
       </Box>
@@ -315,6 +480,88 @@ function DueReviewStrip({
   }
 
   return null
+}
+
+function ShortcutsHelpDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const shortcuts = [
+    { keys: 'Ctrl / Cmd + Enter', description: 'Save & process notes or submit your recall answer' },
+    { keys: '1 – 4', description: 'Select Again (1), Hard (2), Good (3), or Easy (4) in Review' },
+    { keys: '/', description: 'Focus the search bar on Sources' },
+    { keys: 'Esc', description: 'Close dialogs or return to the Sources list' },
+    { keys: '?', description: 'Open this keyboard shortcuts and FSRS guide' },
+  ]
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="shortcuts-help-title">
+      <DialogTitle id="shortcuts-help-title">Keyboard shortcuts &amp; FSRS guide</DialogTitle>
+      <DialogContent dividers>
+        <Stack spacing={2.5}>
+          <Box component="section" aria-labelledby="shortcuts-section-title">
+            <Typography id="shortcuts-section-title" component="h2" variant="h6" sx={{ mb: 1 }}>
+              Keyboard shortcuts
+            </Typography>
+            <Stack spacing={1} sx={{ bgcolor: 'surface.subtle', borderRadius: 2, p: 2 }}>
+              {shortcuts.map((item) => (
+                <Stack
+                  key={item.keys}
+                  direction="row"
+                  spacing={2}
+                  sx={{ alignItems: 'center', justifyContent: 'space-between' }}
+                >
+                  <Typography variant="body2">{item.description}</Typography>
+                  <Box
+                    component="kbd"
+                    sx={{
+                      px: 1,
+                      py: 0.25,
+                      borderRadius: 1,
+                      border: 1,
+                      borderColor: 'interactiveBorder.main',
+                      bgcolor: 'background.paper',
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      fontFamily: 'inherit',
+                    }}
+                  >
+                    {item.keys}
+                  </Box>
+                </Stack>
+              ))}
+            </Stack>
+          </Box>
+
+          <Divider />
+
+          <Box component="section" aria-labelledby="fsrs-basics-title">
+            <Typography id="fsrs-basics-title" component="h2" variant="h6" sx={{ mb: 1 }}>
+              FSRS basics
+            </Typography>
+            <Stack spacing={1}>
+              <Typography variant="body2" color="text.secondary">
+                <strong>24-hour first recall:</strong> Newly generated retrieval items wait 24 hours before becoming due. You can still opt in to early practice anytime without affecting due counts.
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                <strong>Day-scale intervals:</strong> Confirmed ratings schedule multi-day recall intervals tuned to your desired retention target (default 90%).
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                <strong>Rating effort:</strong> <em>Again</em> = failed recall · <em>Hard</em> = recalled with significant difficulty · <em>Good</em> = reasonable effort · <em>Easy</em> = effortless recall.
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                <strong>Calm when caught up:</strong> When nothing is due, the workspace stays quiet and shows when your next recall is scheduled.
+              </Typography>
+            </Stack>
+          </Box>
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, py: 1.5 }}>
+        <Button onClick={onClose} sx={{ minHeight: 44 }}>
+          Close
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
 }
 
 function initialViewFromUrl(): WorkspaceView {
@@ -330,10 +577,19 @@ function initialViewFromUrl(): WorkspaceView {
   return 'workspace'
 }
 
+function initialSourceIdFromUrl(): string | null {
+  if (typeof window === 'undefined') return null
+  if (initialViewFromUrl() !== 'sources') return null
+  const params = new URLSearchParams(window.location.search)
+  const id = params.get('sourceId')?.trim()
+  return id || null
+}
+
 interface NavItem {
   view: WorkspaceView
   label: string
   badgeCount?: number
+  hasActiveIndicator?: boolean
 }
 
 function MobileBottomNav({
@@ -368,14 +624,24 @@ function MobileBottomNav({
         {items.map((item) => {
           const isActive = currentView === item.view
           const hasBadge = Boolean(item.badgeCount && item.badgeCount > 0)
-          const accessibleLabel = hasBadge
-            ? `${item.label}, ${item.badgeCount} due`
-            : item.label
+          const hasDot = Boolean(item.hasActiveIndicator && !hasBadge)
+          const labelParts = [item.label]
+          if (hasBadge) labelParts.push(`${item.badgeCount} due`)
+          if (item.hasActiveIndicator) labelParts.push('active session')
+          const accessibleLabel = labelParts.join(', ')
           const icon: ReactNode = hasBadge ? (
             <Badge
               badgeContent={item.badgeCount}
               color="primary"
               max={99}
+              slotProps={{ badge: { 'aria-hidden': true } }}
+            >
+              <NavIcon view={item.view} />
+            </Badge>
+          ) : hasDot ? (
+            <Badge
+              variant="dot"
+              color="primary"
               slotProps={{ badge: { 'aria-hidden': true } }}
             >
               <NavIcon view={item.view} />
@@ -393,8 +659,9 @@ function MobileBottomNav({
               sx={{
                 flex: 1,
                 minWidth: 0,
+                height: 'auto',
                 minHeight: 'calc(56px + env(safe-area-inset-bottom, 0px))',
-                px: 0.5,
+                px: 0.25,
                 pt: 1,
                 pb: 'calc(8px + env(safe-area-inset-bottom, 0px))',
                 borderRadius: 0,
@@ -412,12 +679,12 @@ function MobileBottomNav({
                 component="span"
                 aria-hidden="true"
                 sx={{
-                  fontSize: '0.72rem',
+                  fontSize: '0.7rem',
                   fontWeight: isActive ? 600 : 500,
-                  lineHeight: 1.2,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
+                  lineHeight: 1.15,
+                  textAlign: 'center',
+                  whiteSpace: 'normal',
+                  overflowWrap: 'anywhere',
                   maxWidth: '100%',
                 }}
               >
@@ -433,6 +700,7 @@ function MobileBottomNav({
 
 function AppContent() {
   const theme = useTheme()
+  const { mode, toggleMode } = useThemeMode()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(Boolean(auth))
@@ -440,19 +708,28 @@ function AppContent() {
   const [view, setView] = useState<WorkspaceView>(() => initialViewFromUrl())
   const [hasOpenedReview, setHasOpenedReview] = useState(() => initialViewFromUrl() === 'review')
   const [hasActiveReviewSession, setHasActiveReviewSession] = useState(false)
+  const [hasCompletedReviewSession, setHasCompletedReviewSession] = useState(false)
   const [reviewLaunchId, setReviewLaunchId] = useState(0)
   const [autoStartReview, setAutoStartReview] = useState(false)
   const [selectedConceptId, setSelectedConceptId] = useState<string | null>(null)
   const [selectedConceptName, setSelectedConceptName] = useState<string | null>(null)
   const [includeEarlyNew, setIncludeEarlyNew] = useState(false)
   const [consent, setConsent] = useState<ProviderConsent | null>(null)
+  const [consentError, setConsentError] = useState('')
   const [consentDismissed, setConsentDismissed] = useState(false)
   const [dueSummary, setDueSummary] = useState<DueSummary | null>(null)
+  const [dueSummaryError, setDueSummaryError] = useState('')
   const [capturedSources, setCapturedSources] = useState<LearningSource[]>([])
   const [selectedSource, setSelectedSource] = useState<LearningSource | null>(null)
+  const [deepLinkSourceId, setDeepLinkSourceId] = useState<string | null>(() => initialSourceIdFromUrl())
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [signOutConfirm, setSignOutConfirm] = useState<{ hasCapture: boolean; hasReview: boolean } | null>(null)
+  const [viewAnnouncement, setViewAnnouncement] = useState('')
   const activeUserIdRef = useRef<string | null>(null)
   const dueSummaryRequestRef = useRef(0)
   const consentRequestRef = useRef(0)
+  const mainRef = useRef<HTMLElement | null>(null)
+  const pendingFocusMainRef = useRef(false)
 
   const refreshDueSummary = useCallback((token: string) => {
     const requestId = ++dueSummaryRequestRef.current
@@ -470,6 +747,7 @@ function AppContent() {
             nextDueAt: duePayload?.nextDueAt ?? dashboard.upcomingSchedule?.nextDueAt ?? null,
             topics: duePayload?.topics,
           })
+          setDueSummaryError('')
         } else if (duePayload) {
           setDueSummary({
             due: duePayload.totalDueCount,
@@ -479,8 +757,25 @@ function AppContent() {
             nextDueAt: duePayload.nextDueAt ?? null,
             topics: duePayload.topics,
           })
+          setDueSummaryError('')
         } else {
-          setDueSummary(null)
+          setDueSummaryError("Couldn't check due recalls.")
+        }
+      })
+  }, [])
+
+  const refreshConsent = useCallback((token: string) => {
+    const consentRequestId = ++consentRequestRef.current
+    getProviderConsent(token)
+      .then((status) => {
+        if (consentRequestRef.current === consentRequestId) {
+          setConsent(status)
+          setConsentError('')
+        }
+      })
+      .catch(() => {
+        if (consentRequestRef.current === consentRequestId) {
+          setConsentError("Couldn't check AI privacy settings.")
         }
       })
   }, [])
@@ -505,12 +800,18 @@ function AppContent() {
         dueSummaryRequestRef.current += 1
         consentRequestRef.current += 1
         setConsent(null)
+        setConsentError('')
         setConsentDismissed(false)
         setDueSummary(null)
+        setDueSummaryError('')
         setCapturedSources([])
         setSelectedSource(null)
+        setSignOutConfirm(null)
+        setShortcutsOpen(false)
         setHasActiveReviewSession(false)
+        setHasCompletedReviewSession(false)
         if (previousUserId !== null) {
+          setDeepLinkSourceId(null)
           setView('workspace')
           setHasOpenedReview(false)
         }
@@ -532,13 +833,42 @@ function AppContent() {
       if (nextView === 'review') {
         setHasOpenedReview(true)
       }
-      if (nextView !== 'sources' || !params.get('sourceId')) {
+      if (nextView === 'sources') {
+        const nextSourceId = params.get('sourceId')?.trim() || null
+        setDeepLinkSourceId(nextSourceId)
+        if (!nextSourceId) {
+          setSelectedSource(null)
+        } else {
+          setSelectedSource((current) => (current?.id === nextSourceId ? current : null))
+        }
+      } else {
+        setDeepLinkSourceId(null)
         setSelectedSource(null)
       }
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    function handleKeyDown(event: KeyboardEvent) {
+      if (!session) return
+      if (event.key !== '?' || event.ctrlKey || event.metaKey || event.altKey) return
+      if (isTypingElement(event.target)) return
+      if (shortcutsOpen || signOutConfirm) return
+      event.preventDefault()
+      setShortcutsOpen(true)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [session, shortcutsOpen, signOutConfirm])
+
+  useEffect(() => {
+    if (!pendingFocusMainRef.current) return
+    pendingFocusMainRef.current = false
+    mainRef.current?.focus({ preventScroll: true })
+  }, [view])
 
   const sessionUserId = session?.user.id ?? null
   const sessionToken = session?.access_token ?? null
@@ -550,24 +880,13 @@ function AppContent() {
   useEffect(() => {
     if (!sessionUserId || !latestTokenRef.current) return
     const token = latestTokenRef.current
-    const consentRequestId = ++consentRequestRef.current
-    getProviderConsent(token)
-      .then((status) => {
-        if (consentRequestRef.current === consentRequestId) {
-          setConsent(status)
-        }
-      })
-      .catch(() => {
-        if (consentRequestRef.current === consentRequestId) {
-          setConsent(null)
-        }
-      })
+    refreshConsent(token)
     refreshDueSummary(token)
     return () => {
       consentRequestRef.current += 1
       dueSummaryRequestRef.current += 1
     }
-  }, [sessionUserId, refreshDueSummary])
+  }, [sessionUserId, refreshConsent, refreshDueSummary])
 
   useEffect(() => {
     if (dueSummary && dueSummary.due > 0) {
@@ -580,12 +899,24 @@ function AppContent() {
 
   async function signOut() {
     if (!auth) return
+    setSignOutConfirm(null)
     try {
       const { error: signOutError } = await auth.signOut()
       if (signOutError) throw signOutError
     } catch (reason) {
       setError(message(reason))
     }
+  }
+
+  function handleSignOutClick() {
+    const userId = session?.user.id ?? null
+    const hasCapture = hasCaptureDraft(userId)
+    const hasReview = hasReviewDraft(userId)
+    if (hasCapture || hasReview) {
+      setSignOutConfirm({ hasCapture, hasReview })
+      return
+    }
+    void signOut()
   }
 
   function syncViewHistory(nextView: WorkspaceView, nextSource: LearningSource | null = null) {
@@ -619,19 +950,28 @@ function AppContent() {
     }
   }
 
+  function announceViewSwitch(nextView: WorkspaceView) {
+    pendingFocusMainRef.current = true
+    setViewAnnouncement(VIEW_ANNOUNCEMENTS[nextView])
+  }
+
   function openCapture() {
     if (view !== 'workspace' && session) {
       refreshDueSummary(session.access_token)
     }
+    setDeepLinkSourceId(null)
     setSelectedSource(null)
     setView('workspace')
     syncViewHistory('workspace')
+    announceViewSwitch('workspace')
   }
 
   function openSources(sourceToReview: LearningSource | null = null) {
+    setDeepLinkSourceId(null)
     setSelectedSource(sourceToReview)
     setView('sources')
     syncViewHistory('sources', sourceToReview)
+    announceViewSwitch('sources')
   }
 
   function openReview(
@@ -640,15 +980,18 @@ function AppContent() {
     earlyNew = false,
     conceptName: string | null = null,
   ) {
+    setDeepLinkSourceId(null)
     setSelectedSource(null)
     setSelectedConceptId(conceptId)
     setSelectedConceptName(conceptName)
     setIncludeEarlyNew(earlyNew)
     setAutoStartReview(autoStart)
     setHasOpenedReview(true)
+    setHasCompletedReviewSession(false)
     setReviewLaunchId((current) => current + 1)
     setView('review')
     syncViewHistory('review')
+    announceViewSwitch('review')
   }
 
   const dueCount = dueSummary?.due ?? 0
@@ -659,19 +1002,27 @@ function AppContent() {
     } else if (nextView === 'sources') {
       openSources(null)
     } else if (nextView === 'review') {
-      if (hasActiveReviewSession) {
+      if (hasActiveReviewSession || hasCompletedReviewSession) {
+        setDeepLinkSourceId(null)
         setSelectedSource(null)
         setView('review')
         syncViewHistory('review')
+        announceViewSwitch('review')
       } else {
         openReview(dueCount > 0)
       }
     } else {
+      setDeepLinkSourceId(null)
       setSelectedSource(null)
       setView(nextView)
       syncViewHistory(nextView)
+      announceViewSwitch(nextView)
     }
   }
+
+  const handleDeepLinkResolved = useCallback(() => {
+    setDeepLinkSourceId(null)
+  }, [])
 
   const subjectSuggestions = useMemo(() => {
     const unique = new Set<string>()
@@ -695,15 +1046,25 @@ function AppContent() {
     return Array.from(unique).sort((a, b) => a.localeCompare(b))
   }, [capturedSources, dueSummary?.topics])
 
+  const showActiveReviewIndicator = hasActiveReviewSession && view !== 'review'
+
   const navItems: NavItem[] = [
     { view: 'workspace', label: 'Capture' },
     { view: 'sources', label: 'Sources' },
-    { view: 'review', label: 'Review', badgeCount: dueCount },
+    { view: 'review', label: 'Review', badgeCount: dueCount, hasActiveIndicator: showActiveReviewIndicator },
     { view: 'progress', label: 'Progress' },
     { view: 'settings', label: 'Settings' },
   ]
 
   const showConsentModal = Boolean(session && view !== 'settings' && consent && !consent.isGranted && !consentDismissed)
+
+  const signOutDraftDescription = signOutConfirm
+    ? signOutConfirm.hasCapture && signOutConfirm.hasReview
+      ? 'You have unsaved capture notes and an unsaved review answer.'
+      : signOutConfirm.hasCapture
+        ? 'You have unsaved capture notes.'
+        : 'You have an unsaved review answer.'
+    : ''
 
   return (
     <Box
@@ -741,6 +1102,25 @@ function AppContent() {
       </Box>
 
       <Box
+        component="span"
+        aria-live="polite"
+        aria-atomic="true"
+        sx={{
+          position: 'absolute',
+          width: 1,
+          height: 1,
+          p: 0,
+          m: -1,
+          overflow: 'hidden',
+          clip: 'rect(0, 0, 0, 0)',
+          whiteSpace: 'nowrap',
+          border: 0,
+        }}
+      >
+        {viewAnnouncement}
+      </Box>
+
+      <Box
         component="header"
         sx={{
           bgcolor: 'background.paper',
@@ -754,7 +1134,7 @@ function AppContent() {
           pr: 'env(safe-area-inset-right, 0px)',
         }}
       >
-        <Container maxWidth="md" sx={{ py: isMobile ? 1.25 : 1.25 }}>
+        <Container maxWidth="md" sx={{ py: 1.25 }}>
           <Stack
             direction="row"
             spacing={2}
@@ -763,7 +1143,7 @@ function AppContent() {
             <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
               <BrandMark />
               <Typography
-                component="h1"
+                component="span"
                 variant="h6"
                 sx={{
                   fontWeight: 650,
@@ -776,40 +1156,85 @@ function AppContent() {
                 {isMobile ? 'Learning' : 'Learning Workspace'}
               </Typography>
             </Stack>
-            {session && !isMobile && (
-              <Stack
-                component="nav"
-                aria-label="Primary navigation"
-                direction="row"
-                spacing={0.5}
-                sx={{ alignItems: 'center', flexShrink: 0 }}
-              >
-                {navItems.map((item) => {
-                  const isActive = view === item.view
-                  const buttonLabel = item.view === 'review' && item.badgeCount && item.badgeCount > 0
-                    ? `Review (${item.badgeCount})`
-                    : item.label
-                  return (
-                    <Button
-                      key={item.view}
-                      size="small"
-                      variant={isActive ? 'contained' : 'text'}
-                      color={isActive ? 'primary' : 'inherit'}
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={() => handleSelectView(item.view)}
-                      sx={{ whiteSpace: 'nowrap', minHeight: 40, px: 1.5, fontVariantNumeric: 'tabular-nums' }}
-                    >
-                      {buttonLabel}
-                    </Button>
-                  )
-                })}
-              </Stack>
-            )}
+
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+              {session && !isMobile && (
+                <Stack
+                  component="nav"
+                  aria-label="Primary navigation"
+                  direction="row"
+                  spacing={0.5}
+                  sx={{ alignItems: 'center', flexShrink: 0 }}
+                >
+                  {navItems.map((item) => {
+                    const isActive = view === item.view
+                    const buttonLabel = item.view === 'review' && item.badgeCount && item.badgeCount > 0
+                      ? `Review (${item.badgeCount})`
+                      : item.label
+                    const ariaLabel = item.hasActiveIndicator
+                      ? `${buttonLabel}, active session`
+                      : undefined
+                    return (
+                      <Button
+                        key={item.view}
+                        size="small"
+                        variant={isActive ? 'contained' : 'text'}
+                        color={isActive ? 'primary' : 'inherit'}
+                        aria-current={isActive ? 'page' : undefined}
+                        aria-label={ariaLabel}
+                        onClick={() => handleSelectView(item.view)}
+                        sx={{ whiteSpace: 'nowrap', minHeight: 40, px: 1.5, fontVariantNumeric: 'tabular-nums', gap: 0.75 }}
+                      >
+                        <span>{buttonLabel}</span>
+                        {item.hasActiveIndicator && (
+                          <Box
+                            component="span"
+                            aria-hidden="true"
+                            sx={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              bgcolor: 'primary.main',
+                              flexShrink: 0,
+                            }}
+                          />
+                        )}
+                      </Button>
+                    )
+                  })}
+                </Stack>
+              )}
+
+              {session ? (
+                <IconButton
+                  type="button"
+                  size="small"
+                  color="inherit"
+                  aria-label="Keyboard shortcuts and FSRS guide"
+                  onClick={() => setShortcutsOpen(true)}
+                  sx={{ minWidth: { xs: 44, md: 40 }, minHeight: { xs: 44, md: 40 }, color: 'text.secondary' }}
+                >
+                  <HelpIcon />
+                </IconButton>
+              ) : (
+                <IconButton
+                  type="button"
+                  size="small"
+                  color="inherit"
+                  aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                  onClick={toggleMode}
+                  sx={{ minWidth: 44, minHeight: 44, color: 'text.secondary' }}
+                >
+                  <ThemeToggleIcon mode={mode} />
+                </IconButton>
+              )}
+            </Stack>
           </Stack>
         </Container>
       </Box>
 
       <Container
+        ref={mainRef}
         id="main-content"
         component="main"
         tabIndex={-1}
@@ -823,12 +1248,54 @@ function AppContent() {
         }}
       >
         {!auth ? (
-          <Alert severity="error">Configure the public Supabase URL and anon key to sign in.</Alert>
+          <Alert severity="error">Sign-in is currently unavailable. Please try again later.</Alert>
         ) : loading ? (
-          <Typography color="text.secondary">Loading session…</Typography>
+          <Stack spacing={2} role="status" aria-label="Loading session">
+            <Typography color="text.secondary">Loading session…</Typography>
+            <Skeleton variant="rounded" height={72} sx={{ borderRadius: 3 }} />
+            <Skeleton variant="rounded" height={220} sx={{ borderRadius: 4 }} />
+          </Stack>
         ) : session ? (
           <Stack spacing={3}>
             {error && <Alert severity="error">{error}</Alert>}
+
+            {dueSummaryError && (
+              <Alert
+                severity="warning"
+                action={
+                  <Button
+                    color="inherit"
+                    size="small"
+                    sx={{ minHeight: 44, whiteSpace: 'nowrap' }}
+                    onClick={() => refreshDueSummary(session.access_token)}
+                  >
+                    Retry
+                  </Button>
+                }
+                sx={{ alignItems: 'center' }}
+              >
+                {dueSummaryError}
+              </Alert>
+            )}
+
+            {consentError && (
+              <Alert
+                severity="warning"
+                action={
+                  <Button
+                    color="inherit"
+                    size="small"
+                    sx={{ minHeight: 44, whiteSpace: 'nowrap' }}
+                    onClick={() => refreshConsent(session.access_token)}
+                  >
+                    Retry
+                  </Button>
+                }
+                sx={{ alignItems: 'center' }}
+              >
+                {consentError}
+              </Alert>
+            )}
 
             {consent && (
               <ProviderConsentModal
@@ -882,8 +1349,11 @@ function AppContent() {
                 token={session.access_token}
                 recentlyCaptured={capturedSources}
                 selectedSource={selectedSource}
+                initialSourceId={deepLinkSourceId}
+                onDeepLinkResolved={handleDeepLinkResolved}
                 onSelectSource={(next) => openSources(next)}
                 onNavigateToCapture={openCapture}
+                onKnowledgeChanged={() => refreshDueSummary(session.access_token)}
                 onSourceDeleted={(sourceId) => {
                   setCapturedSources((current) => current.filter((item) => item.id !== sourceId))
                   setSelectedSource((current) => (current?.id === sourceId ? null : current))
@@ -914,6 +1384,7 @@ function AppContent() {
                   onOpenSources={() => openSources(null)}
                   onOpenProgress={() => handleSelectView('progress')}
                   onSessionComplete={() => {
+                    setHasCompletedReviewSession(true)
                     refreshDueSummary(session.access_token)
                   }}
                 />
@@ -927,7 +1398,13 @@ function AppContent() {
             )}
 
             {view === 'settings' && (
-              <Stack spacing={2.5} aria-label="Settings">
+              <Stack component="section" spacing={2.5} aria-labelledby="settings-heading">
+                <Box>
+                  <Typography id="settings-heading" component="h1" variant="h4">Settings</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                    Adjust appearance, recall workload, reminders, privacy consent, and account access.
+                  </Typography>
+                </Box>
                 <SectionPaper>
                   <AppearanceSettings />
                 </SectionPaper>
@@ -936,7 +1413,10 @@ function AppContent() {
                   <ProviderConsentSettings
                     key={`${session.user.id}-provider-consent`}
                     token={session.access_token}
-                    onConsentChange={setConsent}
+                    onConsentChange={(next) => {
+                      setConsent(next)
+                      setConsentError('')
+                    }}
                   />
                 </SectionPaper>
                 <SectionPaper>
@@ -955,7 +1435,7 @@ function AppContent() {
                         variant="outlined"
                         color="secondary"
                         sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
-                        onClick={() => void signOut()}
+                        onClick={handleSignOutClick}
                       >
                         Sign out
                       </Button>
@@ -971,6 +1451,34 @@ function AppContent() {
       </Container>
 
       {session && isMobile && <MobileBottomNav items={navItems} currentView={view} onSelectView={handleSelectView} />}
+
+      <ShortcutsHelpDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      <Dialog
+        open={Boolean(signOutConfirm)}
+        onClose={() => setSignOutConfirm(null)}
+        aria-labelledby="sign-out-confirm-title"
+      >
+        <DialogTitle id="sign-out-confirm-title">Sign out with unsaved drafts?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary">
+            {signOutDraftDescription} Signing out will clear your unsaved drafts from this browser.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setSignOutConfirm(null)} autoFocus sx={{ minHeight: 44 }}>
+            Cancel
+          </Button>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={() => void signOut()}
+            sx={{ minHeight: 44 }}
+          >
+            Sign out and clear drafts
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   )
 }

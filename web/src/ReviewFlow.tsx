@@ -791,7 +791,7 @@ export function ReviewFlow({
       <Stack spacing={1.25}>
         <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography component="h2" variant="h5">Recall review</Typography>
+            <Typography component="h1" variant="h4">Recall review</Typography>
             {scopeLabel && (
               <Chip size="small" variant="outlined" label={scopeLabel} />
             )}

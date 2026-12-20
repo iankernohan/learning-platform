@@ -3,12 +3,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@supabase/supabase-js'
 import App from './App'
+import type { LearningSource } from './sources'
 import { DARK_THEME_COLOR, LIGHT_THEME_COLOR } from './theme'
 
 const mocks = vi.hoisted(() => ({
   callback: undefined as ((event: string, session: Session | null) => void) | undefined,
   signInWithPassword: vi.fn(),
   signUp: vi.fn(),
+  resetPasswordForEmail: vi.fn(),
   signOut: vi.fn(),
   unsubscribe: vi.fn(),
 }))
@@ -21,16 +23,17 @@ vi.mock('./auth', () => ({
     },
     signInWithPassword: mocks.signInWithPassword,
     signUp: mocks.signUp,
+    resetPasswordForEmail: mocks.resetPasswordForEmail,
     signOut: mocks.signOut,
   },
 }))
 
 const session = (id: string, token: string, email?: string) =>
   ({ user: { id, email }, access_token: token }) as Session
-const source = (id: string, originalText: string) => ({
+const source = (id: string, originalText: string): LearningSource => ({
   id, originalText, subject: null, topic: null, source: null, tags: null, createdAt: '2026-01-01T00:00:00Z',
 })
-const page = (items: ReturnType<typeof source>[], totalCount = items.length) =>
+const page = (items: LearningSource[], totalCount = items.length) =>
   ({ items, totalCount, offset: 0, limit: 20 })
 const grantedConsent = {
   isGranted: true,
@@ -114,20 +117,57 @@ afterEach(() => {
 })
 
 describe('authenticated source capture and navigation shell', () => {
-  it('shows loading and unauthenticated states and supports sign in and sign up', async () => {
-    mocks.signInWithPassword.mockResolvedValue({ data: {}, error: null })
+  it('shows loading and unauthenticated states and supports sign in, create account, password reset, and pre-auth theme toggle', async () => {
+    let resolveSignIn!: (value: { data: object; error: null }) => void
+    mocks.signInWithPassword.mockImplementation(() => new Promise((resolve) => { resolveSignIn = resolve }))
     mocks.signUp.mockResolvedValue({ data: { session: null }, error: null })
+    mocks.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null })
     render(<App />)
+    const loadingStatus = screen.getByRole('status', { name: 'Loading session' })
+    expect(loadingStatus).toBeTruthy()
     expect(screen.getByText('Loading session…')).toBeTruthy()
     authChange(null)
     expect(fetchMock).not.toHaveBeenCalled()
+
+    // Pre-auth header has theme toggle and brand is not an h1
+    expect(screen.getByText('Learning Workspace').tagName).toBe('SPAN')
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeTruthy()
+    const themeToggle = screen.getByRole('button', { name: 'Switch to dark mode' })
+    fireEvent.click(themeToggle)
+    expect(screen.getByRole('button', { name: 'Switch to light mode' })).toBeTruthy()
+
+    // Sign-in uses current-password and shows busy state
+    const passwordInput = screen.getByLabelText(/Password/) as HTMLInputElement
+    expect(passwordInput.autocomplete).toBe('current-password')
     fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'learner@example.test' } })
-    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: 'password-for-test' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    fireEvent.change(passwordInput, { target: { value: 'password-for-test' } })
+    const signInSubmit = screen.getAllByRole('button', { name: 'Sign in' })
+      .find((el) => el.getAttribute('type') === 'submit')!
+    fireEvent.click(signInSubmit)
+    expect(await screen.findByRole('button', { name: 'Signing in…' })).toBeTruthy()
+    await act(async () => resolveSignIn({ data: {}, error: null }))
     await waitFor(() => expect(mocks.signInWithPassword).toHaveBeenCalledWith({ email: 'learner@example.test', password: 'password-for-test' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+
+    // Create account toggle switches heading and autoComplete to new-password
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Create account' })).toBeTruthy()
+    expect((screen.getByLabelText(/Password/) as HTMLInputElement).autocomplete).toBe('new-password')
+    const createSubmit = screen.getAllByRole('button', { name: 'Create account' })
+      .find((el) => el.getAttribute('type') === 'submit')!
+    fireEvent.click(createSubmit)
     expect(await screen.findByText(/Check your email/)).toBeTruthy()
     expect(mocks.signUp).toHaveBeenCalledWith({ email: 'learner@example.test', password: 'password-for-test' })
+
+    // Switch back to Sign in and trigger Forgot password reset flow
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in', pressed: false }))
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Reset password' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'learner@example.test' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }))
+    expect(await screen.findByText(/password reset link/i)).toBeTruthy()
+    expect(mocks.resetPasswordForEmail).toHaveBeenCalledWith('learner@example.test')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeTruthy()
   })
 
   it('does not render Your sources on the main Capture screen and syncs newly captured sources to Sources page', async () => {
@@ -244,7 +284,7 @@ describe('authenticated source capture and navigation shell', () => {
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalled())
     authChange(null)
     expect(screen.queryByText('First')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeTruthy()
   })
 
   it('opens knowledge review for a listed source and returns to list via Sources nav or browser Back', async () => {
@@ -651,7 +691,7 @@ describe('authenticated source capture and navigation shell', () => {
     render(<App />)
     authChange(session('user-1', 'access-1'))
     expect(await screen.findByText(/All caught up · next recall in .+\(.+\)/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Practice new items' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Practice new items (2)' }))
     expect(await screen.findByText('Recall review')).toBeTruthy()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/review-sessions/daily',
@@ -881,7 +921,7 @@ describe('authenticated source capture and navigation shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review (1), active session' }))
     expect((screen.getByLabelText('Your answer') as HTMLInputElement).value).toBe(
       'Spaced repetition schedules recall as memory fades.',
     )
@@ -1010,7 +1050,7 @@ describe('authenticated source capture and navigation shell', () => {
 
     render(<App />)
     authChange(session('user-1', 'access-1'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Practice new items' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Practice new items (2)' }))
     expect(await screen.findByText('Define active recall.')).toBeTruthy()
     expect(screen.getByText('Early practice')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Testing memory directly.' } })
@@ -1019,11 +1059,295 @@ describe('authenticated source capture and navigation shell', () => {
     expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
 
     // Returning via Review tab preserves the active early-practice session instead of dropping to caught-up
-    fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review, active session' }))
     expect(screen.getByText('Define active recall.')).toBeTruthy()
     expect(screen.getByText('Early practice')).toBeTruthy()
     expect((screen.getByLabelText('Your answer') as HTMLInputElement).value).toBe('Testing memory directly.')
     window.sessionStorage.clear()
+  })
+
+  it('enforces one h1 per view, Settings section landmark, passive overdue badge, and view-switch focus/announcement', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') {
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: { ...emptyProgress.counts, activeRetrievalItems: 4, due: { due: 2, overdue: 1 } },
+        }))
+      }
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: 2,
+          overdueCount: 1,
+          newCount: 0,
+          estimatedSessionLimit: 20,
+          remainingBacklogCount: 0,
+          topics: [{ conceptId: 'c-1', conceptName: 'Cells', subject: 'Bio', topic: 'Cells', dueCount: 2, overdueCount: 1, newCount: 0, earliestDueAt: '2026-12-01T00:00:00Z', lowestRetrievability: 0.5 }],
+        }))
+      }
+      if (url === '/api/v1/review-preferences') return Promise.resolve(response(defaultReviewPreferences))
+      if (url === '/api/v1/review-sessions/daily') {
+        return Promise.resolve(response({
+          id: 's-empty',
+          startedAt: '2026-12-01T10:00:00Z',
+          completedAt: '2026-12-01T10:00:00Z',
+          progress: { currentItemNumber: 0, completedItems: 0, totalItems: 0 },
+          currentItem: null,
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    await signedIn()
+    expect(screen.getByText('Learning Workspace').tagName).toBe('SPAN')
+    expect(screen.getByRole('heading', { level: 1, name: 'Capture learning notes' })).toBeTruthy()
+    // Passive overdue status is not rendered as a clickable button/chip
+    const overdueBadge = await screen.findByText('1 overdue')
+    expect(overdueBadge.closest('button')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Cells (2)' })).toBeTruthy()
+
+    const main = screen.getByRole('main')
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your sources' })).toBeTruthy()
+    expect(document.activeElement).toBe(main)
+    expect(screen.getByText('Sources view')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Progress' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Learning progress' })).toBeTruthy()
+    expect(document.activeElement).toBe(main)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(await screen.findByRole('region', { name: 'Settings' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
+    expect(document.activeElement).toBe(main)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review (2)' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Recall review' })).toBeTruthy()
+  })
+
+  it('prompts for confirmation before signing out when unsaved capture or review drafts exist', async () => {
+    mocks.signOut.mockResolvedValue({ error: null })
+    await signedIn()
+    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Unsaved note draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('dialog', { name: 'Sign out with unsaved drafts?' })).toBeTruthy()
+    expect(screen.getByText(/unsaved capture notes/i)).toBeTruthy()
+    expect(mocks.signOut).not.toHaveBeenCalled()
+
+    // Cancelling keeps user signed in
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sign out with unsaved drafts?' })).toBeNull())
+    expect(mocks.signOut).not.toHaveBeenCalled()
+
+    // Confirming proceeds with sign out
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out and clear drafts' }))
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledTimes(1))
+  })
+
+  it('shows non-blocking retry banners when due-summary or consent fetches fail and recovers on Retry', async () => {
+    let consentFails = true
+    let dueFails = true
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') {
+        return consentFails ? Promise.resolve(response({}, 500)) : Promise.resolve(response(grantedConsent))
+      }
+      if (url === '/api/v1/dashboard/progress') {
+        return dueFails
+          ? Promise.resolve(response({}, 500))
+          : Promise.resolve(response({
+            ...emptyProgress,
+            counts: { ...emptyProgress.counts, activeRetrievalItems: 3, due: { due: 2, overdue: 0 } },
+          }))
+      }
+      if (url === '/api/v1/review-sessions/due') {
+        return dueFails
+          ? Promise.resolve(response({}, 500))
+          : Promise.resolve(response({
+            totalDueCount: 2,
+            overdueCount: 0,
+            newCount: 0,
+            estimatedSessionLimit: 20,
+            remainingBacklogCount: 0,
+            topics: [],
+          }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    await signedIn()
+    expect(await screen.findByText("Couldn't check due recalls.")).toBeTruthy()
+    expect(await screen.findByText("Couldn't check AI privacy settings.")).toBeTruthy()
+
+    dueFails = false
+    consentFails = false
+    const retryButtons = screen.getAllByRole('button', { name: 'Retry' })
+    fireEvent.click(retryButtons[0])
+    fireEvent.click(retryButtons[1])
+    expect(await screen.findByText('2 items ready for recall')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByText("Couldn't check AI privacy settings.")).toBeNull())
+  })
+
+  it('refreshes due summary badge when retrieval items are generated or deactivated in Sources -> KnowledgeReview', async () => {
+    let dueCount = 0
+    const listedSource = { ...source('src-1', 'Mitochondria produce ATP.'), subject: 'Biology', topic: 'Cells', processingStatus: 'Completed', conceptCount: 1, needsReviewCount: 0 }
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') {
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: { ...emptyProgress.counts, activeRetrievalItems: dueCount, due: { due: dueCount, overdue: 0 } },
+        }))
+      }
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: dueCount,
+          overdueCount: 0,
+          newCount: dueCount,
+          estimatedSessionLimit: 20,
+          remainingBacklogCount: 0,
+          topics: [],
+        }))
+      }
+      if (url.startsWith('/api/v1/sources?')) return Promise.resolve(response(page([listedSource])))
+      if (url === '/api/v1/sources/src-1/knowledge') {
+        return Promise.resolve(response({
+          sourceId: 'src-1',
+          concepts: [{
+            id: 'c-1',
+            name: 'ATP',
+            definition: 'Energy currency.',
+            explanation: null,
+            applicationEvidence: null,
+            evidence: 'Mitochondria produce ATP.',
+            confidence: 0.95,
+            reviewStatus: 'Accepted',
+            reviewFlags: [],
+            reviewNote: null,
+          }],
+          relationships: [],
+        }))
+      }
+      if (url === '/api/v1/sources/src-1/retrieval-items' && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(response([]))
+      }
+      if (url === '/api/v1/sources/src-1/retrieval-items' && init?.method === 'POST') {
+        dueCount = 2
+        return Promise.resolve(response([{
+          id: 'ri-1',
+          prompt: 'What produces ATP?',
+          exerciseType: 'Recall',
+          referenceAnswer: 'Mitochondria',
+          evaluationRubric: 'Mentions mitochondria',
+          isActive: true,
+          concepts: [],
+          relationship: null,
+          schedule: { state: 'New', due: '2026-12-21T00:00:00Z', lastReview: null, stability: null, difficulty: null, retrievability: null },
+        }]))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    await signedIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+    fireEvent.click(await screen.findByText('Cells'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Knowledge review' })).toBeTruthy()
+    expect(await screen.findByText('No retrieval items have been generated for this source yet.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Generate retrieval items' }))
+    expect(await screen.findByText('Retrieval items generated.')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Review (2)' })).toBeTruthy()
+  })
+
+  it('restores KnowledgeReview on initial load when ?view=sources&sourceId= is in the URL', async () => {
+    const deepSource = { ...source('deep-1', 'Deep linked notes'), subject: 'History', topic: 'Renaissance' }
+    window.history.replaceState({}, '', '/?view=sources&sourceId=deep-1')
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+      if (url.startsWith('/api/v1/sources?')) return Promise.resolve(response(page([deepSource])))
+      if (url === '/api/v1/sources/deep-1/knowledge') {
+        return Promise.resolve(response({ sourceId: 'deep-1', concepts: [], relationships: [] }))
+      }
+      if (url === '/api/v1/sources/deep-1/retrieval-items') return Promise.resolve(response([]))
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Knowledge review' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Original note' })).toBeTruthy()
+    expect(screen.getAllByText('Deep linked notes').length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('preserves a completed session summary when switching away and returning via Review tab', async () => {
+    let dailyCalls = 0
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') {
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: { ...emptyProgress.counts, activeRetrievalItems: 1, due: { due: 1, overdue: 0 } },
+        }))
+      }
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: dailyCalls === 0 ? 1 : 0,
+          overdueCount: 0,
+          newCount: 0,
+          estimatedSessionLimit: 20,
+          remainingBacklogCount: 0,
+          topics: [],
+        }))
+      }
+      if (url === '/api/v1/review-sessions/daily') {
+        dailyCalls += 1
+        return Promise.resolve(response({
+          id: 'session-complete-1',
+          startedAt: '2026-12-11T10:00:00Z',
+          completedAt: '2026-12-11T10:05:00Z',
+          progress: { currentItemNumber: null, completedItems: 1, totalItems: 1 },
+          currentItem: null,
+          remainingDueCount: 0,
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review (1)' }))
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeTruthy()
+    expect(dailyCalls).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your sources' })).toBeTruthy()
+
+    // Returning via Review tab keeps the completed summary without remounting or refetching
+    fireEvent.click(screen.getByRole('button', { name: /^Review/ }))
+    expect(screen.getByRole('heading', { name: 'Session complete' })).toBeTruthy()
+    expect(dailyCalls).toBe(1)
+  })
+
+  it('opens the keyboard shortcuts & FSRS guide on ? outside text inputs and ignores ? while typing', async () => {
+    await signedIn()
+    const notesInput = screen.getByLabelText('Study notes')
+    fireEvent.keyDown(notesInput, { key: '?' })
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts & FSRS guide' })).toBeNull()
+
+    fireEvent.keyDown(document.body, { key: '?' })
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts & FSRS guide' })).toBeTruthy()
+    expect(screen.getByText(/24-hour first recall/)).toBeTruthy()
+    expect(screen.getByText(/Ctrl \/ Cmd \+ Enter/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts & FSRS guide' })).toBeNull())
+
+    // Also accessible via the header help icon button
+    fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts and FSRS guide' }))
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts & FSRS guide' })).toBeTruthy()
   })
 })
 
