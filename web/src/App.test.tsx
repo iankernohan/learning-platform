@@ -1349,6 +1349,209 @@ describe('authenticated source capture and navigation shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts and FSRS guide' }))
     expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts & FSRS guide' })).toBeTruthy()
   })
+
+  it('ignores ? shortcut while another modal dialog is open', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(ungrantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByRole('dialog', { name: 'External AI processing disclosure' })).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: '?' })
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts & FSRS guide' })).toBeNull()
+  })
+
+  it('resolves ?sourceId= across 3 pages without cancelling, handles not-found, preserves target on initial error, and handles popstate', async () => {
+    const page1 = Array.from({ length: 20 }, (_, idx) => source(`p1-${idx}`, `Page 1 note ${idx}`))
+    const page2 = Array.from({ length: 20 }, (_, idx) => source(`p2-${idx}`, `Page 2 note ${idx}`))
+    const page3Target = { ...source('p3-target', 'Third page deep link'), subject: 'Physics', topic: 'Optics' }
+    const page3 = [page3Target]
+
+    // 1. Deep-link target on page 3 (2nd extra page)
+    window.history.replaceState({}, '', '/?view=sources&sourceId=p3-target')
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+      if (url.startsWith('/api/v1/sources?offset=0&')) return Promise.resolve(response({ items: page1, totalCount: 41, offset: 0, limit: 20 }))
+      if (url.startsWith('/api/v1/sources?offset=20&')) return Promise.resolve(response({ items: page2, totalCount: 41, offset: 20, limit: 20 }))
+      if (url.startsWith('/api/v1/sources?offset=40&')) return Promise.resolve(response({ items: page3, totalCount: 41, offset: 40, limit: 20 }))
+      if (url === '/api/v1/sources/p3-target/knowledge') return Promise.resolve(response({ sourceId: 'p3-target', concepts: [], relationships: [] }))
+      if (url === '/api/v1/sources/p3-target/retrieval-items') return Promise.resolve(response([]))
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Knowledge review' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Original note' })).toBeTruthy()
+    expect(screen.getAllByText('Third page deep link').length).toBeGreaterThanOrEqual(1)
+
+    // 2. Popstate back to ?view=sources&sourceId=p3-target restores KnowledgeReview
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Sources' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your sources' })).toBeTruthy()
+    act(() => {
+      window.history.replaceState({}, '', '/?view=sources&sourceId=p3-target')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Knowledge review' })).toBeTruthy()
+
+    // 3. Initial fetch error preserves deep-link target across Retry
+    cleanup()
+    let failInitial = true
+    const retryTarget = { ...source('retry-src', 'Recovered after retry'), subject: 'Math', topic: 'Topology' }
+    window.history.replaceState({}, '', '/?view=sources&sourceId=retry-src')
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+      if (url.startsWith('/api/v1/sources?offset=0&')) {
+        return failInitial ? Promise.resolve(response({}, 500)) : Promise.resolve(response(page([retryTarget])))
+      }
+      if (url === '/api/v1/sources/retry-src/knowledge') return Promise.resolve(response({ sourceId: 'retry-src', concepts: [], relationships: [] }))
+      if (url === '/api/v1/sources/retry-src/retrieval-items') return Promise.resolve(response([]))
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByRole('button', { name: 'Retry loading' })).toBeTruthy()
+    expect(screen.queryByText(/linked source could not be found/i)).toBeNull()
+    failInitial = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Knowledge review' })).toBeTruthy()
+    expect(screen.getAllByText('Recovered after retry').length).toBeGreaterThanOrEqual(1)
+
+    // 4. Not-found target displays warning notice
+    cleanup()
+    window.history.replaceState({}, '', '/?view=sources&sourceId=missing-id')
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+      if (url.startsWith('/api/v1/sources?')) return Promise.resolve(response(page([])))
+      return Promise.resolve(response(page([])))
+    })
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    expect(await screen.findByText('The linked source could not be found.')).toBeTruthy()
+  })
+
+  it('clears a completed session summary when knowledge mutations make new items due so Review (N) starts fresh', async () => {
+    let dueCount = 1
+    let dailyCalls = 0
+    const listedSource = { ...source('src-regen', 'Synapses transmit signals.'), subject: 'Bio', topic: 'Neurons', processingStatus: 'Completed', conceptCount: 1, needsReviewCount: 0 }
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') {
+        return Promise.resolve(response({
+          ...emptyProgress,
+          counts: { ...emptyProgress.counts, activeRetrievalItems: dueCount, due: { due: dueCount, overdue: 0 } },
+        }))
+      }
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: dueCount,
+          overdueCount: 0,
+          newCount: 0,
+          estimatedSessionLimit: 20,
+          remainingBacklogCount: 0,
+          topics: [],
+        }))
+      }
+      if (url === '/api/v1/review-sessions/daily') {
+        dailyCalls += 1
+        if (dailyCalls === 1) {
+          dueCount = 0
+          return Promise.resolve(response({
+            id: 'session-done',
+            startedAt: '2026-12-11T10:00:00Z',
+            completedAt: '2026-12-11T10:05:00Z',
+            progress: { currentItemNumber: null, completedItems: 1, totalItems: 1 },
+            currentItem: null,
+            remainingDueCount: 0,
+          }))
+        }
+        return Promise.resolve(response({
+          id: 'session-fresh',
+          startedAt: '2026-12-11T11:00:00Z',
+          completedAt: null,
+          progress: { currentItemNumber: 1, completedItems: 0, totalItems: 2 },
+          currentItem: {
+            sessionItemId: 'fresh-1',
+            retrievalItemId: 'ret-1',
+            prompt: 'How do synapses transmit signals?',
+            exerciseType: 'Recall',
+            isNew: false,
+            position: 0,
+            answer: null,
+            followUpAnswer: null,
+            evaluation: null,
+          },
+        }))
+      }
+      if (url.startsWith('/api/v1/sources?')) return Promise.resolve(response(page([listedSource])))
+      if (url === '/api/v1/sources/src-regen/knowledge') {
+        return Promise.resolve(response({
+          sourceId: 'src-regen',
+          concepts: [{
+            id: 'c-1',
+            name: 'Synapse',
+            definition: 'Junction between neurons.',
+            explanation: null,
+            applicationEvidence: null,
+            evidence: 'Synapses transmit signals.',
+            confidence: 0.95,
+            reviewStatus: 'Accepted',
+            reviewFlags: [],
+            reviewNote: null,
+          }],
+          relationships: [],
+        }))
+      }
+      if (url === '/api/v1/sources/src-regen/retrieval-items' && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(response([]))
+      }
+      if (url === '/api/v1/sources/src-regen/retrieval-items' && init?.method === 'POST') {
+        dueCount = 2
+        return Promise.resolve(response([]))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review (1)' }))
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeTruthy()
+    expect(dailyCalls).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+    fireEvent.click(await screen.findByText('Neurons'))
+    expect(await screen.findByText('No retrieval items have been generated for this source yet.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Generate retrieval items' }))
+    expect(await screen.findByRole('button', { name: 'Review (2)' })).toBeTruthy()
+
+    // Clicking Review (2) starts a fresh session rather than showing stale "Session complete"
+    fireEvent.click(screen.getByRole('button', { name: 'Review (2)' }))
+    expect(await screen.findByText('How do synapses transmit signals?')).toBeTruthy()
+    expect(dailyCalls).toBe(2)
+  })
+
+  it('prompts for confirmation before signing out when an unsaved review draft exists', async () => {
+    mocks.signOut.mockResolvedValue({ error: null })
+    window.sessionStorage.setItem('learning-platform.review-draft:user-1:item-1:initial', 'Draft answer in progress')
+    await signedIn()
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('dialog', { name: 'Sign out with unsaved drafts?' })).toBeTruthy()
+    expect(screen.getByText(/unsaved review answer/i)).toBeTruthy()
+    expect(mocks.signOut).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out and clear drafts' }))
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledTimes(1))
+  })
 })
 
 

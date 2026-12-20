@@ -386,49 +386,64 @@ export function SourcesPage({
       }, 0)
       return () => window.clearTimeout(timer)
     }
-    if (loadedFilterKey !== activeFilterKey || retrying) return
+    if (loadedFilterKey !== activeFilterKey || retrying || initialError) return
     if (deepLinkAttemptedRef.current === initialSourceId) return
     deepLinkAttemptedRef.current = initialSourceId
 
     let cancelled = false
     const MAX_EXTRA_PAGES = 5
+    const startOffset = fetchedItems.length
+    const startTotal = total
     async function findAcrossPages() {
-      if (fetchedItems.length >= total) {
+      if (startOffset >= startTotal) {
         if (!cancelled) {
           setDeepLinkNotice('The linked source could not be found.')
           onDeepLinkResolved?.()
         }
         return
       }
-      let nextOffset = fetchedItems.length
-      let currentTotal = total
+      const collected: LearningSource[] = []
+      let nextOffset = startOffset
+      let currentTotal = startTotal
+      let matched: LearningSource | null = null
+      let failed = false
+
       for (let pageIndex = 0; pageIndex < MAX_EXTRA_PAGES && nextOffset < currentTotal; pageIndex += 1) {
         try {
           const extraPage = await listSources(latestTokenRef.current, nextOffset)
           if (cancelled) return
           currentTotal = extraPage.totalCount
-          setTotal(extraPage.totalCount)
-          setFetchedItems((current) => {
-            const additions = extraPage.items.filter((item) => !current.some((e) => e.id === item.id))
-            return additions.length > 0 ? [...current, ...additions] : current
-          })
+          collected.push(...extraPage.items)
           const match = extraPage.items.find((item) => item.id === initialSourceId)
           if (match) {
-            setDeepLinkNotice('')
-            selectSource(match)
-            onDeepLinkResolved?.()
-            return
+            matched = match
+            break
           }
           if (extraPage.items.length === 0) break
           nextOffset += extraPage.items.length
         } catch {
-          if (cancelled) return
-          setDeepLinkNotice('Could not look up the linked source right now.')
-          onDeepLinkResolved?.()
-          return
+          failed = true
+          break
         }
       }
-      if (!cancelled) {
+
+      if (cancelled) return
+      if (collected.length > 0) {
+        setTotal(currentTotal)
+        setFetchedItems((current) => {
+          const additions = collected.filter((item) => !current.some((e) => e.id === item.id))
+          return additions.length > 0 ? [...current, ...additions] : current
+        })
+      }
+
+      if (matched) {
+        setDeepLinkNotice('')
+        selectSource(matched)
+        onDeepLinkResolved?.()
+      } else if (failed) {
+        setDeepLinkNotice('Could not look up the linked source right now.')
+        onDeepLinkResolved?.()
+      } else {
         setDeepLinkNotice('The linked source could not be found in recent pages.')
         onDeepLinkResolved?.()
       }
@@ -441,6 +456,7 @@ export function SourcesPage({
     activeFilterKey,
     activeSelectedSource,
     fetchedItems.length,
+    initialError,
     initialSourceId,
     loadedFilterKey,
     mergedItems,

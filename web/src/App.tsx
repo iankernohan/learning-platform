@@ -730,6 +730,27 @@ function AppContent() {
   const consentRequestRef = useRef(0)
   const mainRef = useRef<HTMLElement | null>(null)
   const pendingFocusMainRef = useRef(false)
+  const completedSummaryDueCountRef = useRef<number | null>(null)
+  const pendingCaptureCompletedDueRef = useRef(false)
+
+  const clearCompletedReviewSummary = useCallback(() => {
+    setHasCompletedReviewSession(false)
+    completedSummaryDueCountRef.current = null
+    pendingCaptureCompletedDueRef.current = false
+  }, [])
+
+  const applyDueCountUpdate = useCallback((nextDue: number) => {
+    if (pendingCaptureCompletedDueRef.current) {
+      pendingCaptureCompletedDueRef.current = false
+      completedSummaryDueCountRef.current = nextDue
+      return
+    }
+    const baseline = completedSummaryDueCountRef.current
+    if (baseline !== null && nextDue > baseline) {
+      setHasCompletedReviewSession(false)
+      completedSummaryDueCountRef.current = null
+    }
+  }, [])
 
   const refreshDueSummary = useCallback((token: string) => {
     const requestId = ++dueSummaryRequestRef.current
@@ -747,6 +768,7 @@ function AppContent() {
             nextDueAt: duePayload?.nextDueAt ?? dashboard.upcomingSchedule?.nextDueAt ?? null,
             topics: duePayload?.topics,
           })
+          applyDueCountUpdate(dashboard.counts.due.due)
           setDueSummaryError('')
         } else if (duePayload) {
           setDueSummary({
@@ -757,12 +779,13 @@ function AppContent() {
             nextDueAt: duePayload.nextDueAt ?? null,
             topics: duePayload.topics,
           })
+          applyDueCountUpdate(duePayload.totalDueCount)
           setDueSummaryError('')
         } else {
           setDueSummaryError("Couldn't check due recalls.")
         }
       })
-  }, [])
+  }, [applyDueCountUpdate])
 
   const refreshConsent = useCallback((token: string) => {
     const consentRequestId = ++consentRequestRef.current
@@ -809,7 +832,7 @@ function AppContent() {
         setSignOutConfirm(null)
         setShortcutsOpen(false)
         setHasActiveReviewSession(false)
-        setHasCompletedReviewSession(false)
+        clearCompletedReviewSummary()
         if (previousUserId !== null) {
           setDeepLinkSourceId(null)
           setView('workspace')
@@ -822,7 +845,7 @@ function AppContent() {
       }
     })
     return () => subscription.unsubscribe()
-  }, [])
+  }, [clearCompletedReviewSummary])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -856,7 +879,7 @@ function AppContent() {
       if (!session) return
       if (event.key !== '?' || event.ctrlKey || event.metaKey || event.altKey) return
       if (isTypingElement(event.target)) return
-      if (shortcutsOpen || signOutConfirm) return
+      if (shortcutsOpen || signOutConfirm || document.querySelector('[role="dialog"]')) return
       event.preventDefault()
       setShortcutsOpen(true)
     }
@@ -951,6 +974,7 @@ function AppContent() {
   }
 
   function announceViewSwitch(nextView: WorkspaceView) {
+    if (nextView === view) return
     pendingFocusMainRef.current = true
     setViewAnnouncement(VIEW_ANNOUNCEMENTS[nextView])
   }
@@ -987,7 +1011,7 @@ function AppContent() {
     setIncludeEarlyNew(earlyNew)
     setAutoStartReview(autoStart)
     setHasOpenedReview(true)
-    setHasCompletedReviewSession(false)
+    clearCompletedReviewSummary()
     setReviewLaunchId((current) => current + 1)
     setView('review')
     syncViewHistory('review')
@@ -1335,7 +1359,10 @@ function AppContent() {
                       ...current.filter((existing) => existing.id !== savedSource.id),
                     ])
                   }}
-                  onSourceProcessed={() => refreshDueSummary(session.access_token)}
+                  onSourceProcessed={() => {
+                    clearCompletedReviewSummary()
+                    refreshDueSummary(session.access_token)
+                  }}
                   onOpenSources={() => openSources(null)}
                   onReviewSource={(savedSource) => openSources(savedSource)}
                   onPracticeNow={() => openReview(true, null, true)}
@@ -1353,10 +1380,14 @@ function AppContent() {
                 onDeepLinkResolved={handleDeepLinkResolved}
                 onSelectSource={(next) => openSources(next)}
                 onNavigateToCapture={openCapture}
-                onKnowledgeChanged={() => refreshDueSummary(session.access_token)}
+                onKnowledgeChanged={() => {
+                  clearCompletedReviewSummary()
+                  refreshDueSummary(session.access_token)
+                }}
                 onSourceDeleted={(sourceId) => {
                   setCapturedSources((current) => current.filter((item) => item.id !== sourceId))
                   setSelectedSource((current) => (current?.id === sourceId ? null : current))
+                  clearCompletedReviewSummary()
                   refreshDueSummary(session.access_token)
                 }}
               />
@@ -1378,13 +1409,19 @@ function AppContent() {
                   upcomingNewCount={dueSummary?.upcomingNewCount ?? 0}
                   activeRetrievalItems={dueSummary?.activeRetrievalItems ?? null}
                   nextDueAt={dueSummary?.nextDueAt ?? null}
-                  onActiveSessionChange={setHasActiveReviewSession}
+                  onActiveSessionChange={(active) => {
+                    setHasActiveReviewSession(active)
+                    if (active) {
+                      clearCompletedReviewSummary()
+                    }
+                  }}
                   onStartEarlyPractice={() => openReview(true, null, true)}
                   onOpenCapture={openCapture}
                   onOpenSources={() => openSources(null)}
                   onOpenProgress={() => handleSelectView('progress')}
                   onSessionComplete={() => {
                     setHasCompletedReviewSession(true)
+                    pendingCaptureCompletedDueRef.current = true
                     refreshDueSummary(session.access_token)
                   }}
                 />
