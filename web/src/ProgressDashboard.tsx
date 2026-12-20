@@ -36,7 +36,7 @@ function StatCard({ label, value, detail, highlight = false }: StatCardProps) {
         borderColor: highlight ? 'warning.main' : 'divider',
         borderRadius: 2,
         bgcolor: (theme) =>
-          highlight ? alpha(theme.palette.warning.main, 0.06) : 'background.default',
+          highlight ? alpha(theme.palette.warning.main, 0.06) : 'surface.subtle',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
@@ -142,7 +142,7 @@ export function ProgressDashboard({ token }: { token: string }) {
               border: 1,
               borderColor: 'divider',
               borderRadius: 2,
-              bgcolor: 'background.default',
+              bgcolor: 'surface.subtle',
             }}
           >
             <Typography variant="body1" sx={{ fontWeight: 550 }}>
@@ -257,7 +257,7 @@ export function ProgressDashboard({ token }: { token: string }) {
                         border: 1,
                         borderColor: 'divider',
                         borderRadius: 2,
-                        bgcolor: 'background.default',
+                        bgcolor: 'surface.subtle',
                       }}
                     >
                       <Typography variant="body2" color="text.secondary">
@@ -271,7 +271,7 @@ export function ProgressDashboard({ token }: { token: string }) {
                         border: 1,
                         borderColor: 'divider',
                         borderRadius: 2,
-                        bgcolor: 'background.default',
+                        bgcolor: 'surface.subtle',
                       }}
                     >
                       {daily.map((day, index) => {
@@ -334,7 +334,7 @@ export function ProgressDashboard({ token }: { token: string }) {
                   border: 1,
                   borderColor: 'divider',
                   borderRadius: 2,
-                  bgcolor: 'background.default',
+                  bgcolor: 'surface.subtle',
                 }}
               >
                 {progress.weeklyAccuracy.map((week) => {
@@ -395,7 +395,7 @@ export function ProgressDashboard({ token }: { token: string }) {
                     border: 1,
                     borderColor: 'divider',
                     borderRadius: 2,
-                    bgcolor: 'background.default',
+                    bgcolor: 'surface.subtle',
                   }}
                 >
                   <Typography variant="body2" color="text.secondary">
@@ -409,7 +409,7 @@ export function ProgressDashboard({ token }: { token: string }) {
                     border: 1,
                     borderColor: 'divider',
                     borderRadius: 2,
-                    bgcolor: 'background.default',
+                    bgcolor: 'surface.subtle',
                   }}
                 >
                   {progress.missedConcepts.map((concept) => (

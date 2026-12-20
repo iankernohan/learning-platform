@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Box, Button, Chip, MenuItem, Skeleton, Stack, TextField, Typography } from '@mui/material'
-import { alpha } from '@mui/material/styles'
 import {
   deactivateRetrievalItem,
   generateRetrievalItems,
@@ -357,7 +356,7 @@ export function RetrievalItems({
                     sx={{
                       p: 1.5,
                       borderRadius: 2,
-                      bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.05 : 0.04),
+                      bgcolor: 'surface.subtle',
                     }}
                   >
                     <Stack spacing={0.5}>

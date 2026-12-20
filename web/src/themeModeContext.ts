@@ -1,12 +1,14 @@
 import { createContext, useContext } from 'react'
-import { getThemeColor } from './theme'
-import type { ThemeMode } from './theme'
+import { getCanvasColor, getThemeColor } from './theme'
+import type { ThemeMode, ThemePreference } from './theme'
 
 export const THEME_MODE_STORAGE_KEY = 'learning-platform.theme-mode'
 
 export interface ThemeModeContextValue {
   mode: ThemeMode
+  preference: ThemePreference
   setMode: (mode: ThemeMode) => void
+  setPreference: (preference: ThemePreference) => void
   toggleMode: () => void
 }
 
@@ -32,10 +34,16 @@ export function writeStoredThemeMode(mode: ThemeMode): void {
   }
 }
 
-export function resolveInitialThemeMode(): ThemeMode {
-  const stored = readStoredThemeMode()
-  if (stored) return stored
+export function clearStoredThemeMode(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(THEME_MODE_STORAGE_KEY)
+  } catch {
+    // Ignore storage removal failures.
+  }
+}
 
+export function resolveSystemThemeMode(): ThemeMode {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     try {
       if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
@@ -49,19 +57,33 @@ export function resolveInitialThemeMode(): ThemeMode {
   return 'light'
 }
 
+export function resolveInitialThemeMode(): ThemeMode {
+  const stored = readStoredThemeMode()
+  if (stored) return stored
+  return resolveSystemThemeMode()
+}
+
+function setMetaContent(name: string, content: string): void {
+  let meta = document.querySelector(`meta[name="${name}"]`)
+  if (!meta) {
+    meta = document.createElement('meta')
+    meta.setAttribute('name', name)
+    document.head.appendChild(meta)
+  }
+  meta.setAttribute('content', content)
+}
+
 export function syncDocumentTheme(mode: ThemeMode): void {
   if (typeof document === 'undefined') return
 
   document.documentElement.style.colorScheme = mode
+  document.documentElement.style.backgroundColor = getCanvasColor(mode)
 
-  const themeColor = getThemeColor(mode)
-  let meta = document.querySelector('meta[name="theme-color"]')
-  if (!meta) {
-    meta = document.createElement('meta')
-    meta.setAttribute('name', 'theme-color')
-    document.head.appendChild(meta)
-  }
-  meta.setAttribute('content', themeColor)
+  setMetaContent('theme-color', getThemeColor(mode))
+  setMetaContent(
+    'apple-mobile-web-app-status-bar-style',
+    mode === 'dark' ? 'black-translucent' : 'default',
+  )
 }
 
 export function useThemeMode(): ThemeModeContextValue {

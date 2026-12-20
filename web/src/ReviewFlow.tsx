@@ -43,6 +43,7 @@ import type {
   ReviewRating,
   ReviewSession,
 } from './reviewSessions'
+import { SectionPaper } from './SectionPaper'
 import {
   formatConfirmedScheduleMessage,
   formatIntervalShort,
@@ -824,7 +825,7 @@ export function ReviewFlow({
             aria-label="Session progress"
             sx={{
               height: 6,
-              borderRadius: 3,
+              borderRadius: 999,
               bgcolor: (t) => alpha(t.palette.text.primary, t.palette.mode === 'dark' ? 0.12 : 0.08),
             }}
           />
@@ -859,7 +860,7 @@ export function ReviewFlow({
 
       {/* Calm initial loading state (F16) */}
       {!session && loading && (
-        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+        <SectionPaper>
           <Stack spacing={1.5} aria-live="polite" aria-busy="true">
             <Typography variant="body2" color="text.secondary">
               Loading your recall session…
@@ -868,7 +869,7 @@ export function ReviewFlow({
             <Skeleton variant="text" width="85%" height={30} />
             <Skeleton variant="rounded" height={96} sx={{ borderRadius: 2 }} />
           </Stack>
-        </Paper>
+        </SectionPaper>
       )}
 
       {/* Pre-session / Caught-up landing state (F10, F21) */}
@@ -880,7 +881,7 @@ export function ReviewFlow({
           : null
 
         return (
-          <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+          <SectionPaper>
             <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
               {hasDueItems ? (
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
@@ -946,7 +947,7 @@ export function ReviewFlow({
                 </Button>
               </Stack>
             </Stack>
-          </Paper>
+          </SectionPaper>
         )
       })()}
 
@@ -960,7 +961,7 @@ export function ReviewFlow({
         const nextRecallLine = formatFutureNextRecall(nextDueAt)
 
         return (
-          <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+          <SectionPaper>
             <Stack spacing={1.75} sx={{ alignItems: 'flex-start' }}>
               <Typography
                 ref={summaryHeadingRef}
@@ -1013,7 +1014,7 @@ export function ReviewFlow({
                 )}
               </Stack>
             </Stack>
-          </Paper>
+          </SectionPaper>
         )
       })()}
 
@@ -1062,10 +1063,7 @@ export function ReviewFlow({
                   p: { xs: 1.75, sm: 2 },
                   borderRadius: 3,
                   maxWidth: { xs: '94%', sm: '85%' },
-                  bgcolor: (t) =>
-                    t.palette.mode === 'dark'
-                      ? alpha(t.palette.common.white, 0.05)
-                      : alpha(t.palette.text.primary, 0.04),
+                  bgcolor: 'surface.subtle',
                   borderColor: 'divider',
                 }}
               >
@@ -1098,10 +1096,7 @@ export function ReviewFlow({
                       p: { xs: 1.75, sm: 2 },
                       borderRadius: 3,
                       maxWidth: { xs: '94%', sm: '85%' },
-                      bgcolor: (t) =>
-                        t.palette.mode === 'dark'
-                          ? alpha(t.palette.common.white, 0.05)
-                          : alpha(t.palette.text.primary, 0.04),
+                      bgcolor: 'surface.subtle',
                       borderColor: 'divider',
                     }}
                   >
@@ -1124,10 +1119,7 @@ export function ReviewFlow({
                     p: { xs: 1.75, sm: 2 },
                     borderRadius: 3,
                     maxWidth: { xs: '94%', sm: '85%' },
-                    bgcolor: (t) =>
-                      t.palette.mode === 'dark'
-                        ? alpha(t.palette.common.white, 0.05)
-                        : alpha(t.palette.text.primary, 0.04),
+                    bgcolor: 'surface.subtle',
                     borderColor: 'divider',
                   }}
                 >
@@ -1298,7 +1290,7 @@ export function ReviewFlow({
                             sx={{
                               p: 1.5,
                               borderRadius: 2,
-                              bgcolor: 'background.default',
+                              bgcolor: 'surface.subtle',
                               border: 1,
                               borderColor: 'divider',
                             }}
@@ -1352,7 +1344,7 @@ export function ReviewFlow({
                   />
                   {busy && busyAction === 'submit' && (
                     <Stack spacing={0.75} role="status" aria-live="polite">
-                      <LinearProgress sx={{ height: 4, borderRadius: 2 }} />
+                      <LinearProgress sx={{ height: 4, borderRadius: 999 }} />
                       <Typography variant="caption" color="text.secondary">
                         Evaluating your answer against your notes…
                       </Typography>
@@ -1467,7 +1459,7 @@ export function ReviewFlow({
                           mb: 1.5,
                           p: 1.25,
                           borderRadius: 2,
-                          bgcolor: 'background.default',
+                          bgcolor: 'surface.subtle',
                           border: 1,
                           borderColor: 'divider',
                         }}
@@ -1522,7 +1514,7 @@ export function ReviewFlow({
                               justifyContent: 'space-between',
                               gap: 0.75,
                               cursor: busy ? 'default' : 'pointer',
-                              borderColor: selected ? 'primary.main' : 'divider',
+                              borderColor: selected ? 'primary.main' : 'interactiveBorder.main',
                               boxShadow: selected
                                 ? (t) => `0 0 0 1px ${t.palette.primary.main}`
                                 : 'none',
@@ -1532,17 +1524,14 @@ export function ReviewFlow({
                                       t.palette.primary.main,
                                       t.palette.mode === 'dark' ? 0.16 : 0.08,
                                     )
-                                : (t) =>
-                                    t.palette.mode === 'dark'
-                                      ? alpha(t.palette.common.white, 0.02)
-                                      : alpha(t.palette.text.primary, 0.015),
+                                : 'surface.subtle',
                               transition: 'border-color 150ms ease-out, background-color 150ms ease-out',
                               '&:hover': busy
                                 ? undefined
                                 : {
                                     borderColor: selected
                                       ? 'primary.main'
-                                      : (t) => alpha(t.palette.text.primary, 0.35),
+                                      : 'interactiveBorder.hover',
                                   },
                               '&:has(:focus-visible)': {
                                 outline: (t) => `2px solid ${t.palette.primary.main}`,
@@ -1882,7 +1871,7 @@ export function ReviewFlow({
                     sx={{
                       p: 1.5,
                       borderRadius: 2,
-                      bgcolor: 'background.default',
+                      bgcolor: 'surface.subtle',
                       border: 1,
                       borderColor: 'divider',
                     }}

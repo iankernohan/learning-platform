@@ -159,8 +159,8 @@ export function SourceMarkdownPreview({
           fontSize: '0.88em',
           px: 0.5,
           py: '1px',
-          borderRadius: 0.75,
-          bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.1 : 0.06),
+          borderRadius: 1,
+          bgcolor: 'surface.subtle',
         },
         '& [data-md-pre]': {
           fontFamily: MONOSPACE_FONT,
@@ -168,8 +168,8 @@ export function SourceMarkdownPreview({
           whiteSpace: 'pre-wrap',
           px: 0.75,
           py: 0.25,
-          borderRadius: 0.75,
-          bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.1 : 0.06),
+          borderRadius: 1,
+          bgcolor: 'surface.subtle',
         },
         '& [data-md-pre] [data-md-code]': {
           bgcolor: 'transparent',

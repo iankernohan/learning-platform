@@ -12,7 +12,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { alpha } from '@mui/material/styles'
 import {
   correctConcept,
   correctRelationship,
@@ -109,7 +108,7 @@ function ReviewHistory({ events }: { events: KnowledgeReviewEvent[] }) {
             sx={{
               p: 1.5,
               borderRadius: 2,
-              bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.05 : 0.04),
+              bgcolor: 'surface.subtle',
             }}
           >
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600 }}>
@@ -195,7 +194,7 @@ function ConceptEditor({
         sx={{
           p: 1.5,
           borderRadius: 2,
-          bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.05 : 0.04),
+          bgcolor: 'surface.subtle',
         }}
       >
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600, mb: 0.5 }}>
@@ -402,7 +401,7 @@ function RelationshipEditor({
         sx={{
           p: 1.5,
           borderRadius: 2,
-          bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.05 : 0.04),
+          bgcolor: 'surface.subtle',
         }}
       >
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600, mb: 0.5 }}>
@@ -832,7 +831,7 @@ export function KnowledgeReview({
         sx={{
           p: { xs: 2, sm: 2.5 },
           borderRadius: 2,
-          bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.05 : 0.04),
+          bgcolor: 'surface.subtle',
         }}
       >
         <Stack spacing={1}>

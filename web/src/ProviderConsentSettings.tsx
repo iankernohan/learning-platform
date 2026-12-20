@@ -189,7 +189,7 @@ export function ProviderConsentModal({
                   border: 1,
                   borderColor: 'divider',
                   borderRadius: 2,
-                  bgcolor: 'background.default',
+                  bgcolor: 'surface.subtle',
                 }}
               >
                 <DisclosureContent id={fullDisclosureId} />
@@ -327,7 +327,7 @@ export function ProviderConsentSettings({
             Review what is sent to external AI providers and manage your processing consent.
           </Typography>
         </Box>
-        <Box sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.default' }}>
+        <Box sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'surface.subtle' }}>
           <DisclosureContent id={disclosureId} collapsed={!disclosureExpanded} />
           <Button
             type="button"

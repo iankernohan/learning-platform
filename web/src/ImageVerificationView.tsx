@@ -17,7 +17,6 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material'
-import { alpha } from '@mui/material/styles'
 import type { RotationDegrees } from './imagePreprocessor'
 import { SourceMarkdownPreview } from './SourceMarkdownPreview'
 
@@ -232,7 +231,7 @@ export function ImageVerificationView({
               border: 1,
               borderColor: 'divider',
               borderRadius: 2,
-              bgcolor: 'background.default',
+              bgcolor: 'surface.subtle',
             }
       }
     >
@@ -414,8 +413,13 @@ export function ImageVerificationView({
                         px: 1.25,
                         gap: 0.5,
                         fontVariantNumeric: 'tabular-nums',
-                        borderColor: isActive ? 'primary.main' : 'divider',
+                        borderColor: isActive ? 'primary.main' : 'interactiveBorder.main',
                         color: isActive ? 'primary.contrastText' : 'text.primary',
+                        '&:hover': isActive
+                          ? undefined
+                          : {
+                              borderColor: 'interactiveBorder.hover',
+                            },
                       }}
                     >
                       <span>{index + 1}</span>
@@ -467,7 +471,7 @@ export function ImageVerificationView({
                 overflow: 'auto',
                 display: 'grid',
                 placeItems: zoomLevel > 1 ? 'start' : 'center',
-                bgcolor: 'background.default',
+                bgcolor: 'surface.subtle',
                 p: 1,
               }}
             >
@@ -816,7 +820,7 @@ export function ImageVerificationView({
               overflow: 'auto',
               display: 'grid',
               placeItems: zoomLevel > 1 ? 'start' : 'center',
-              bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.04 : 0.03),
+              bgcolor: 'surface.subtle',
               p: 1,
             }}
           >

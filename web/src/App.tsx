@@ -23,6 +23,7 @@ import { ProgressDashboard } from './ProgressDashboard'
 import { ReviewPreferencesSettings } from './ReviewPreferencesSettings'
 import { ProviderConsentModal, ProviderConsentSettings } from './ProviderConsentSettings'
 import { AppearanceSettings } from './AppearanceSettings'
+import { SectionPaper } from './SectionPaper'
 import { ThemeModeProvider } from './themeMode'
 import { getProviderConsent } from './providerConsent'
 import { getProgressDashboard } from './progress'
@@ -62,7 +63,7 @@ function BrandMark() {
         justifyContent: 'center',
         width: 30,
         height: 30,
-        borderRadius: 1.75,
+        borderRadius: 2,
         bgcolor: (theme) => alpha(theme.palette.primary.main, 0.12),
         color: 'primary.main',
         flexShrink: 0,
@@ -160,7 +161,7 @@ function AuthForm() {
         p: { xs: 2.5, sm: 4 },
         maxWidth: 420,
         mx: 'auto',
-        borderRadius: 3,
+        borderRadius: 4,
       }}
     >
       <Box component="form" onSubmit={(event: FormEvent) => { event.preventDefault(); void submit(false) }}>
@@ -240,7 +241,7 @@ function DueReviewStrip({
         sx={{
           px: 2.5,
           py: 1.75,
-          borderRadius: 2.5,
+          borderRadius: 3,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -722,7 +723,7 @@ function AppContent() {
           zIndex: 1400,
           px: 2,
           py: 1.25,
-          borderRadius: 1.5,
+          borderRadius: 2,
           bgcolor: 'primary.main',
           color: 'primary.contrastText',
           fontWeight: 600,
@@ -920,25 +921,25 @@ function AppContent() {
             )}
 
             {view === 'progress' && (
-              <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+              <SectionPaper>
                 <ProgressDashboard key={`${session.user.id}-progress`} token={session.access_token} />
-              </Paper>
+              </SectionPaper>
             )}
 
             {view === 'settings' && (
               <Stack spacing={2.5} aria-label="Settings">
-                <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+                <SectionPaper>
                   <AppearanceSettings />
-                </Paper>
+                </SectionPaper>
                 <ReviewPreferencesSettings key={`${session.user.id}-preferences`} token={session.access_token} />
-                <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+                <SectionPaper>
                   <ProviderConsentSettings
                     key={`${session.user.id}-provider-consent`}
                     token={session.access_token}
                     onConsentChange={setConsent}
                   />
-                </Paper>
-                <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+                </SectionPaper>
+                <SectionPaper>
                   <Stack component="section" aria-labelledby="account-settings-heading" spacing={2}>
                     <Box>
                       <Typography id="account-settings-heading" component="h2" variant="h5">Account</Typography>
@@ -960,7 +961,7 @@ function AppContent() {
                       </Button>
                     </Box>
                   </Stack>
-                </Paper>
+                </SectionPaper>
               </Stack>
             )}
           </Stack>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Alert, Box, Button, Divider, FormControlLabel, Paper, Stack, Switch, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Divider, FormControlLabel, Stack, Switch, TextField, Typography } from '@mui/material'
 import {
   clearStoredPushSubscriptionId,
   deletePushSubscription,
@@ -17,6 +17,7 @@ import {
 import type { PushSubscriptionConfig, PushSubscriptionSummary } from './pushNotifications'
 import { getReviewPreferences, updateReviewPreferences } from './reviewPreferences'
 import type { ReviewPreferences } from './reviewPreferences'
+import { SectionPaper } from './SectionPaper'
 
 interface PreferenceForm {
   targetDurationMinutes: string
@@ -391,11 +392,9 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
   return (
     <Box component="form" noValidate onSubmit={(event: FormEvent) => void submit(event)}>
       <Stack spacing={2.5}>
-        <Paper
+        <SectionPaper
           component="section"
-          variant="outlined"
           aria-labelledby="review-session-settings-heading"
-          sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}
         >
           <Stack spacing={2.5}>
             <Box>
@@ -474,13 +473,11 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
               />
             </Box>
           </Stack>
-        </Paper>
+        </SectionPaper>
 
-        <Paper
+        <SectionPaper
           component="section"
-          variant="outlined"
           aria-labelledby="reminders-settings-heading"
-          sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}
         >
           <Stack spacing={2.5}>
             <Box>
@@ -649,8 +646,8 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
                           py: 1,
                           border: 1,
                           borderColor: 'divider',
-                          borderRadius: 1.5,
-                          bgcolor: 'background.default',
+                          borderRadius: 2,
+                          bgcolor: 'surface.subtle',
                         }}
                       >
                         <Box sx={{ minWidth: 0 }}>
@@ -697,7 +694,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
               </Button>
             </Box>
           </Stack>
-        </Paper>
+        </SectionPaper>
       </Stack>
     </Box>
   )
