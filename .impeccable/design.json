@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-20T16:47:30Z",
+  "title": "Design System: Personal Learning & Retention Platform",
+  "extensions": {
+    "colorMeta": {
+      "light.primary": {
+        "role": "primary",
+        "displayName": "Scholar Indigo (Light)",
+        "canonical": "#1E40AF",
+        "tonalRamp": ["#0C1945", "#142970", "#1E3A8A", "#1E40AF", "#3B82F6", "#60A5FA", "#BFDBFE", "#EFF6FF"]
+      },
+      "light.secondary": {
+        "role": "secondary",
+        "displayName": "Slate Ink (Light)",
+        "canonical": "#475569",
+        "tonalRamp": ["#0F172A", "#1E293B", "#334155", "#475569", "#64748B", "#94A3B8", "#CBD5E1", "#F1F5F9"]
+      },
+      "light.background-default": {
+        "role": "neutral",
+        "displayName": "Paper Mist Canvas",
+        "canonical": "#F8FAFC",
+        "tonalRamp": ["#0F172A", "#1E293B", "#334155", "#64748B", "#94A3B8", "#CBD5E1", "#E2E8F0", "#F8FAFC"]
+      },
+      "dark.primary": {
+        "role": "primary",
+        "displayName": "Luminous Indigo (Dark)",
+        "canonical": "#60A5FA",
+        "tonalRamp": ["#0B1120", "#172554", "#1D4ED8", "#3B82F6", "#60A5FA", "#93C5FD", "#BFDBFE", "#EFF6FF"]
+      },
+      "dark.background-default": {
+        "role": "neutral",
+        "displayName": "Midnight Desk",
+        "canonical": "#0B1120",
+        "tonalRamp": ["#0B1120", "#111827", "#1E293B", "#334155", "#475569", "#94A3B8", "#CBD5E1", "#F8FAFC"]
+      }
+    },
+    "typographyMeta": {
+      "h4": { "displayName": "View Heading (h4)", "purpose": "Major view headings." },
+      "h5": { "displayName": "Section Title (h5)", "purpose": "Section titles across capture, sources, auth, and settings." },
+      "h6": { "displayName": "App Bar / Sub-section (h6)", "purpose": "App bar title and sub-section headings." },
+      "body": { "displayName": "Body (body1)", "purpose": "Primary reading text, captured notes, and retrieval prompts." },
+      "body2": { "displayName": "Secondary Body (body2)", "purpose": "Helper text, descriptions, and recall feedback." },
+      "button": { "displayName": "Button Label", "purpose": "Sentence-case interactive actions." },
+      "shortcut": { "displayName": "Shortcut Chip", "purpose": "Keyboard shortcut hints (0.7rem floor)." }
+    },
+    "shadows": [
+      { "name": "none", "value": "none", "purpose": "Strictly zero-elevation flat surfaces framed by 1px hairline divider borders." }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "MUI default transitions for hover, focus, and collapse states." }
+    ],
+    "breakpoints": [
+      { "name": "xs", "value": "0px" },
+      { "name": "sm", "value": "600px" },
+      { "name": "md", "value": "900px" },
+      { "name": "lg", "value": "1200px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Flat sentence-case primary CTA for recall start, form submit, and active navigation.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">Start recall</button>",
+      "css": ".ds-btn-primary { font-family: \"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif; font-size: 0.875rem; font-weight: 550; line-height: 1.5; min-height: 44px; padding: 8px 16px; border: none; border-radius: 8px; background: #1E40AF; color: #FFFFFF; cursor: pointer; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-btn-primary:hover { background: #1E3A8A; } .ds-btn-primary:active { background: #1E3A8A; } .ds-btn-primary:focus-visible { outline: 2px solid #1E40AF; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Outlined Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Hairline-bordered secondary action for sign out, cancel, or alternate paths.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\">Sign out</button>",
+      "css": ".ds-btn-secondary { font-family: \"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif; font-size: 0.875rem; font-weight: 550; line-height: 1.5; min-height: 44px; padding: 8px 16px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; color: #475569; cursor: pointer; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1), border-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-btn-secondary:hover { background: rgba(15, 23, 42, 0.04); border-color: #475569; } .ds-btn-secondary:active { background: rgba(15, 23, 42, 0.08); } .ds-btn-secondary:focus-visible { outline: 2px solid #1E40AF; outline-offset: 2px; }"
+    },
+    {
+      "name": "Appearance Toggle Group",
+      "kind": "button",
+      "refersTo": "toggle-button",
+      "description": "Segmented 44px-tall toggle group used in Settings for Light/Dark mode switching.",
+      "html": "<div class=\"ds-toggle-group\" role=\"group\" aria-label=\"Color mode\"><button type=\"button\" class=\"ds-toggle-btn ds-toggle-active\" aria-pressed=\"true\">Light</button><button type=\"button\" class=\"ds-toggle-btn\" aria-pressed=\"false\">Dark</button></div>",
+      "css": ".ds-toggle-group { display: inline-flex; border-radius: 8px; overflow: hidden; border: 1px solid #E2E8F0; background: #FFFFFF; } .ds-toggle-btn { font-family: \"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif; font-size: 0.875rem; font-weight: 550; min-height: 44px; min-width: 100px; padding: 8px 20px; border: none; background: transparent; color: #475569; cursor: pointer; } .ds-toggle-btn + .ds-toggle-btn { border-left: 1px solid #E2E8F0; } .ds-toggle-btn:hover { background: rgba(15, 23, 42, 0.04); } .ds-toggle-btn:active { background: rgba(15, 23, 42, 0.08); } .ds-toggle-btn:focus-visible { outline: 2px solid #1E40AF; outline-offset: -2px; } .ds-toggle-active { background: rgba(30, 64, 175, 0.08); color: #1E40AF; }"
+    },
+    {
+      "name": "Outlined Text Input",
+      "kind": "input",
+      "refersTo": "input-outlined",
+      "description": "Small outlined text field with paper fill, hairline divider border, and indigo focus ring.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Subject</span><input class=\"ds-input\" type=\"text\" value=\"Distributed Systems\" /></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 6px; font-family: \"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif; max-width: 320px; } .ds-field-label { font-size: 0.875rem; font-weight: 500; color: #475569; } .ds-input { font-family: inherit; font-size: 0.95rem; line-height: 1.5; padding: 8.5px 14px; border-radius: 8px; border: 1px solid #E2E8F0; background: #FFFFFF; color: #0F172A; caret-color: #1E40AF; } .ds-input:hover { border-color: rgba(15, 23, 42, 0.35); } .ds-input:focus-visible { outline: none; border-color: #1E40AF; box-shadow: 0 0 0 1px #1E40AF; }"
+    },
+    {
+      "name": "Topic & Status Chips",
+      "kind": "chip",
+      "refersTo": "chip-topic",
+      "description": "Outlined 8px-radius chips for clickable concept filters (tabular-nums) and overdue badges.",
+      "html": "<div class=\"ds-chip-row\"><button type=\"button\" class=\"ds-chip\">Raft Consensus (3)</button><span class=\"ds-chip ds-chip-warning\">2 overdue</span></div>",
+      "css": ".ds-chip-row { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; } .ds-chip { font-family: \"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif; font-size: 0.875rem; font-variant-numeric: tabular-nums; min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1px solid #E2E8F0; background: #FFFFFF; color: #0F172A; display: inline-flex; align-items: center; cursor: pointer; } .ds-chip:hover { background: rgba(15, 23, 42, 0.04); } .ds-chip:active { background: rgba(15, 23, 42, 0.08); } .ds-chip:focus-visible { outline: 2px solid #1E40AF; outline-offset: 2px; } .ds-chip-warning { min-height: 24px; font-size: 0.8125rem; border-color: #B45309; color: #B45309; cursor: default; }"
+    },
+    {
+      "name": "Primary Navigation Bar",
+      "kind": "nav",
+      "refersTo": "workspace-panel",
+      "description": "Sticky desktop top bar with BrandMark and five focused views including tabular due badge.",
+      "html": "<header class=\"ds-nav-bar\"><div class=\"ds-brand\"><span class=\"ds-brand-mark\" aria-hidden=\"true\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"3.5\"/><path d=\"M7.5 15.5c2-4.5 4.2-6.5 9-7\"/><circle cx=\"16.5\" cy=\"8.5\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M7.5 18.25h9\" stroke-opacity=\"0.45\"/></svg></span><span class=\"ds-brand-title\">Learning Workspace</span></div><nav class=\"ds-nav-links\" aria-label=\"Primary navigation\"><button type=\"button\" class=\"ds-nav-item ds-nav-active\" aria-current=\"page\">Capture</button><button type=\"button\" class=\"ds-nav-item\">Sources</button><button type=\"button\" class=\"ds-nav-item\">Review (4)</button><button type=\"button\" class=\"ds-nav-item\">Progress</button><button type=\"button\" class=\"ds-nav-item\">Settings</button></nav></header>",
+      "css": ".ds-nav-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 16px; background: #FFFFFF; border-bottom: 1px solid #E2E8F0; font-family: \"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif; } .ds-brand { display: inline-flex; align-items: center; gap: 10px; } .ds-brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 7px; background: rgba(30, 64, 175, 0.12); color: #1E40AF; } .ds-brand-title { font-size: 1rem; font-weight: 650; letter-spacing: -0.02em; color: #0F172A; } .ds-nav-links { display: inline-flex; align-items: center; gap: 4px; } .ds-nav-item { font-family: inherit; font-size: 0.875rem; font-weight: 550; font-variant-numeric: tabular-nums; min-height: 40px; padding: 6px 12px; border: none; border-radius: 8px; background: transparent; color: #0F172A; cursor: pointer; } .ds-nav-item:hover { background: rgba(15, 23, 42, 0.04); } .ds-nav-item:active { background: rgba(15, 23, 42, 0.08); } .ds-nav-item:focus-visible { outline: 2px solid #1E40AF; outline-offset: 2px; } .ds-nav-active { background: #1E40AF; color: #FFFFFF; } .ds-nav-active:hover { background: #1E3A8A; }"
+    },
+    {
+      "name": "Due Review Strip",
+      "kind": "custom",
+      "refersTo": "card-surface",
+      "description": "Signature FSRS recall strip showing tabular ready count, overdue status, concept chips, and Start recall CTA.",
+      "html": "<section class=\"ds-due-strip\"><div class=\"ds-due-meta\"><div class=\"ds-due-heading\"><strong class=\"ds-due-count\">4 items ready for recall</strong><span class=\"ds-due-overdue\">1 overdue</span></div><div class=\"ds-due-topics\"><button type=\"button\" class=\"ds-due-topic\">Spaced Repetition (2)</button><button type=\"button\" class=\"ds-due-topic\">Raft Consensus (2)</button></div></div><button type=\"button\" class=\"ds-due-cta\">Start recall</button></section>",
+      "css": ".ds-due-strip { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 20px; border: 1px solid #E2E8F0; border-radius: 20px; background: #FFFFFF; font-family: \"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif; } .ds-due-meta { display: flex; flex-direction: column; gap: 8px; } .ds-due-heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .ds-due-count { font-size: 0.95rem; font-weight: 600; color: #0F172A; font-variant-numeric: tabular-nums; } .ds-due-overdue { font-size: 0.8125rem; color: #B45309; border: 1px solid #B45309; border-radius: 8px; padding: 2px 8px; font-variant-numeric: tabular-nums; } .ds-due-topics { display: flex; gap: 6px; flex-wrap: wrap; } .ds-due-topic { font-family: inherit; font-size: 0.875rem; font-variant-numeric: tabular-nums; min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1px solid #E2E8F0; background: #FFFFFF; color: #0F172A; cursor: pointer; } .ds-due-topic:hover { background: rgba(15, 23, 42, 0.04); } .ds-due-topic:focus-visible { outline: 2px solid #1E40AF; outline-offset: 2px; } .ds-due-cta { font-family: inherit; font-size: 0.875rem; font-weight: 550; min-height: 44px; padding: 8px 16px; border: none; border-radius: 8px; background: #1E40AF; color: #FFFFFF; cursor: pointer; } .ds-due-cta:hover { background: #1E3A8A; } .ds-due-cta:active { background: #1E3A8A; } .ds-due-cta:focus-visible { outline: 2px solid #1E40AF; outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Calm Study Desk",
+    "overview": "A crisp, modern, mobile-first study workspace built for long-term retention rather than visual spectacle. High-contrast neutral surfaces, refined indigo-blue accents, subtle 1px hairline borders, and zero-elevation layering keep attention on captured notes and one-at-a-time retrieval prompts.\n\nBoth Light and Dark modes are first-class citizens, switchable immediately from Settings → Appearance and persisted in localStorage (initializing from prefers-color-scheme: dark when no stored preference exists). <meta name=\"theme-color\"> and document color-scheme update dynamically whenever the active theme mode changes.",
+    "keyCharacteristics": [
+      "Zero-elevation flat hierarchy using 1px hairline divider borders and subtle tonal inset surfaces.",
+      "First-class Light and Dark modes powered exclusively by semantic MUI palette tokens.",
+      "Calm, FSRS-honest retention hierarchy with tabular numbers (tabular-nums) and no marketing or gamification chrome.",
+      "Mobile-first ergonomics with >= 44px interactive touch targets and safe-area-aware PWA navigation."
+    ],
+    "rules": [
+      {
+        "name": "The Semantic Token Rule",
+        "body": "Every component surface, border, and label resolves through MUI semantic palette tokens (background.default, background.paper, text.primary, text.secondary, divider, primary.main, alpha(...)); never hardcode light-only hex values (#FFFFFF, #F8FAFC, #F1F5F9, #E2E8F0).",
+        "section": "colors"
+      },
+      {
+        "name": "The Earned Status Rule",
+        "body": "Reserve MUI semantic status colors (error, warning, info, success) strictly for genuine status alerts, validation feedback, and overdue recall badges.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Nested Cards Rule",
+        "body": "Avoid placing outlined cards inside outlined cards; separate internal groups with Divider or subtle alpha(...) inset regions instead.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use semantic MUI palette tokens (background.default, background.paper, text.primary, text.secondary, divider, primary.main, alpha(...)) for all surfaces and text so Light and Dark modes stay in parity.",
+      "Do enforce >= 44px minimum touch-target height on interactive mobile controls, auth actions, settings toggles, and clickable topic chips.",
+      "Do keep MuiPaper, MuiCard, and MuiButton flat (elevation: 0 / disableElevation: true) with 1px solid divider borders and :focus-visible 2px solid primary.main outlines.",
+      "Do use fontVariantNumeric: 'tabular-nums' on due counts, navigation badges, and progress metrics."
+    ],
+    "donts": [
+      "Don't hardcode light-only hex colors (#FFFFFF, #F8FAFC, #F1F5F9, #E2E8F0) in React components.",
+      "Don't nest outlined cards inside outlined cards; use Divider or surface.subtle / alpha(...) inset regions instead.",
+      "Don't use error, warning, info, or success palette colors decoratively outside genuine status alerts or overdue recall badges.",
+      "Don't render interactive or content-bearing text below 11px (0.7rem floor for shortcut chips)."
+    ]
+  }
+}

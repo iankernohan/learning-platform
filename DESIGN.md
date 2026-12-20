@@ -69,78 +69,88 @@ spacing:
   md: "16px"
   lg: "24px"
   xl: "32px"
+components:
+  button-primary:
+    backgroundColor: "{colors.light.primary}"
+    textColor: "{colors.light.background-paper}"
+    typography: "{typography.button}"
+    rounded: "{rounded.control}"
+    padding: "8px 16px"
+    height: "44px"
+  button-primary-hover:
+    backgroundColor: "{colors.light.primary-dark}"
+    textColor: "{colors.light.background-paper}"
+  button-secondary:
+    backgroundColor: "{colors.light.background-paper}"
+    textColor: "{colors.light.secondary}"
+    typography: "{typography.button}"
+    rounded: "{rounded.control}"
+    padding: "8px 16px"
+    height: "44px"
+  toggle-button:
+    backgroundColor: "{colors.light.background-paper}"
+    textColor: "{colors.light.text-primary}"
+    typography: "{typography.button}"
+    rounded: "{rounded.control}"
+    padding: "8px 20px"
+    height: "44px"
+  input-outlined:
+    backgroundColor: "{colors.light.background-paper}"
+    textColor: "{colors.light.text-primary}"
+    typography: "{typography.body}"
+    rounded: "{rounded.control}"
+    padding: "8.5px 14px"
+  chip-topic:
+    backgroundColor: "{colors.light.background-paper}"
+    textColor: "{colors.light.text-primary}"
+    typography: "{typography.body2}"
+    rounded: "{rounded.control}"
+    height: "36px"
+  card-surface:
+    backgroundColor: "{colors.light.background-paper}"
+    textColor: "{colors.light.text-primary}"
+    rounded: "{rounded.card}"
+    padding: "16px"
+  workspace-panel:
+    backgroundColor: "{colors.light.background-paper}"
+    textColor: "{colors.light.text-primary}"
+    rounded: "{rounded.section}"
+    padding: "28px"
+  alert-banner:
+    rounded: "{rounded.base}"
+    typography: "{typography.body2}"
+    padding: "6px 16px"
 ---
 
 # Design System: Personal Learning & Retention Platform
 
-This document mirrors the source-of-truth MUI theme factory (`createAppTheme`) in [`web/src/theme.ts`](web/src/theme.ts), theme-mode persistence in [`web/src/themeMode.tsx`](web/src/themeMode.tsx), and workspace layout conventions in [`web/src/App.tsx`](web/src/App.tsx).
-
-## Visual Direction
-
-**Crisp, modern, mobile-first study workspace.** High-contrast neutral surfaces, refined indigo-blue accents, subtle `1px` hairline borders, and zero-elevation layering. Both **Light** and **Dark** modes are first-class citizens, switchable immediately from **Settings → Appearance** and persisted in `localStorage` (initializing from `prefers-color-scheme: dark` when no stored preference exists).
-
-- **Light & Dark modes:** Use semantic MUI palette tokens (`background.default`, `background.paper`, `text.primary`, `text.secondary`, `divider`, `primary.main`, `alpha(...)`) everywhere. Never hardcode light-only hex colors (`#FFFFFF`, `#F8FAFC`, `#F1F5F9`, `#E2E8F0`) in components.
-- **Flat hierarchy:** `MuiPaper` and `MuiCard` default to `elevation: 0` with `variant: 'outlined'` and `divider` borders. Avoid nested cards inside cards; use `Divider` or subtle `alpha(...)` inset regions instead.
-- **PWA & browser chrome sync:** `<meta name="theme-color">` and document `color-scheme` update dynamically whenever the active theme mode changes.
-- **Accessibility & touch targets:** Maintain WCAG AA text contrast and visible `:focus-visible` outlines in both modes. Interactive controls on mobile-first shells and settings should meet a `>= 44px` minimum touch-target height.
-
-## Color Palette
-
-### Light Mode
-
-| Token | Value | Usage |
-| --- | --- | --- |
-| `primary.main` | `#1E40AF` | Primary actions, active navigation state, focus rings |
-| `primary.dark` | `#1E3A8A` | Hover/active state for primary controls |
-| `primary.light` | `#3B82F6` | Subtle primary accents |
-| `secondary.main` | `#475569` | Secondary actions, sign out, muted controls |
-| `background.default` | `#F8FAFC` | Page canvas and inset neutral panels |
-| `background.paper` | `#FFFFFF` | Sticky header, cards, outlined inputs |
-| `surface.subtle` | `rgba(15, 23, 42, 0.04)` | Learner answer bubbles and subtle inset regions |
-| `text.primary` | `#0F172A` | Headings, body copy, primary labels |
-| `text.secondary` | `#475569` | Helper text, metadata captions, secondary labels |
-| `divider` | `#E2E8F0` | Card borders, header bottom rule, list dividers |
-
-### Dark Mode
-
-| Token | Value | Usage |
-| --- | --- | --- |
-| `primary.main` | `#60A5FA` | Primary actions, active navigation state, focus rings |
-| `primary.dark` | `#3B82F6` | Hover/active state for primary controls |
-| `primary.light` | `#93C5FD` | Subtle primary accents |
-| `secondary.main` | `#94A3B8` | Secondary actions, sign out, muted controls |
-| `background.default` | `#0B1120` | Page canvas and inset neutral panels |
-| `background.paper` | `#111827` | Sticky header, cards, outlined inputs |
-| `surface.subtle` | `rgba(255, 255, 255, 0.05)` | Learner answer bubbles and subtle inset regions |
-| `text.primary` | `#F8FAFC` | Headings, body copy, primary labels |
-| `text.secondary` | `#94A3B8` | Helper text, metadata captions, secondary labels |
-| `divider` | `rgba(148, 163, 184, 0.2)` | Card borders, header bottom rule, list dividers |
-
-Use MUI semantic palette colors (`error`, `warning`, `info`, `success`) only for genuine status alerts and overdue badges.
-
-## Typography Scale
-
-Font stack: `"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`.
-
-| Variant | Size | Weight | Line Height | Tracking | Usage |
-| --- | --- | --- | --- | --- | --- |
-| `h4` | `1.5rem` | `650` | `1.3` | `-0.02em` | Major view headings |
-| `h5` | `1.15rem` | `600` | `1.35` | `-0.015em` | Section titles (capture, sources, auth, settings) |
-| `h6` | `1rem` | `600` | `1.4` | — | App bar title, sub-section headings |
-| `body1` | `0.95rem` | `400` | `1.6` | — | Primary reading text, notes, prompts |
-| `body2` | `0.875rem` | `400` | `1.5` | — | Helper text, descriptions, feedback |
-| `button` | — | `550` | — | — | `textTransform: 'none'` on all buttons |
-
-Keep all interactive and content-bearing text at or above `11px` (`0.7rem` minimum for keyboard shortcut chips).
-
-## Shape, Spacing, and Layout
-
-- **Theme base radius:** `shape.borderRadius: 10` (`10px`).
-- **Component radii:**
-  - Buttons, toggle buttons, & outlined inputs: `8px` (`styleOverrides.root.borderRadius: 8`).
-  - Alerts: `10px`.
-  - Cards (`MuiCard`): `12px` with `divider` border.
-  - Primary workspace `Paper` containers: `sx={{ borderRadius: 3 }}` (with `p: { xs: 2.5, sm: 3.5 }`).
-- **Mobile-first shell direction:** Design for comfortable thumb reach and `>= 44px` touch targets on mobile viewports (including safe-area insets for installed PWAs) while keeping desktop layouts crisp and uncluttered (`Container maxWidth="md"`).
-- **Navigation & Sources direction:** Keep Capture uncluttered in the primary workspace, with a dedicated Sources view/page planned for browsing and managing saved sources without crowding note capture.
-- **Form defaults:** `MuiTextField` defaults to `variant="outlined"` and `size="small"`. `MuiButton` defaults to `disableElevation: true` and `paddingInline: 16`.
+<!-- impeccable:design-map -->
+Name: Personal Learning & Retention Platform
+Colors: primary: light.primary #1E40AF; secondary: light.secondary #475569; neutral: light.background-default #F8FAFC; primary: dark.primary #60A5FA; neutral: dark.background-default #0B1120
+Fonts: Inter (body, h4, h5, h6, body2, button, shortcut)
+Type sizes: body 0.95rem, h4 1.5rem, h5 1.15rem, h6 1rem, body2 0.875rem, shortcut 0.7rem
+Spacing: xs 4px, sm 8px, md 16px, lg 24px, xl 32px
+Radius: control 8px, base 10px, card 12px, section 24px
+North Star: "The Calm Study Desk"
+Rules:
+- The Semantic Token Rule. Every component surface, border, and label resolves through MUI semantic palette tokens (`background.default`, `background.paper`, `text.primary`, `text.secondary`, `divider`, `primary.main`, `alpha(...)`); never hardcode light-only hex values (`#FFF...
+- The Earned Status Rule. Reserve MUI semantic status colors (`error`, `warning`, `info`, `success`) strictly for genuine status alerts, validation feedback, and overdue recall badges.
+- The No Nested Cards Rule. Avoid placing outlined cards inside outlined cards; separate internal groups with `Divider` or subtle `alpha(...)` inset regions instead.
+Elevation:
+- Zero elevation: MuiPaper
+- Surface layering: Step from canvas (background.default) to primary surfaces (background.paper with 1px solid divider border) to subtle inset regions (surface.subtle / alpha(...)) for learner answer bubbles and secondary panels.
+Don't:
+- Don't hardcode light-only hex colors (`#FFFFFF`, `#F8FAFC`, `#F1F5F9`, `#E2E8F0`) in React components.
+- Don't nest outlined cards inside outlined cards; use `Divider` or `surface.subtle` / `alpha(...)` inset regions instead.
+- Don't use `error`, `warning`, `info`, or `success` palette colors decoratively outside genuine status alerts or overdue recall badges.
+- Don't render interactive or content-bearing text below `11px` (`0.7rem` floor for shortcut chips).
+Do:
+- Do use semantic MUI palette tokens (`background.default`, `background.paper`, `text.primary`, `text.secondary`, `divider`, `primary.main`, `alpha(...)`) for all surfaces and text so Light and Dark modes stay in parity.
+- Do enforce `>= 44px` minimum touch-target height on interactive mobile controls, auth actions, settings toggles, and clickable topic chips.
+- (+2 more)
+Components (9): Buttons (`MuiButton`, `MuiIconButton`), Chips (`MuiChip`), Alerts (`MuiAlert`), Primary Button, Secondary Outlined Button, Appearance Toggle Group, Outlined Text Input, Primary Navigation Bar, Due Review Strip
+Map: web/src/theme.ts
+Map: web/src/themeMode.tsx
+Map: web/src/App.tsx
+Map: web/src/fonts.css
+Full: .impeccable/design-full.md (read a section when you need its detail)
