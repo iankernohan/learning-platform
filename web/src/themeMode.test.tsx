@@ -140,25 +140,60 @@ describe('themeMode', () => {
     expect(contrast(dark.palette.interactiveBorder.main, dark.palette.surface.subtle)).toBeGreaterThanOrEqual(3.0)
     expect(contrast(dark.palette.interactiveBorder.hover, dark.palette.background.paper)).toBeGreaterThanOrEqual(3.4)
 
-    // WCAG 1.4.3 error contrast including verdict chip tints
-    expect(contrast(light.palette.error.main, light.palette.error.contrastText)).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(light.palette.error.main, light.palette.background.paper)).toBeGreaterThanOrEqual(4.5)
-    expect(
-      contrast(light.palette.error.main, blendHex(light.palette.error.main, light.palette.background.paper, 0.06)),
-    ).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(dark.palette.error.main, dark.palette.error.contrastText)).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(dark.palette.error.main, dark.palette.background.paper)).toBeGreaterThanOrEqual(4.5)
-    expect(
-      contrast(dark.palette.error.main, blendHex(dark.palette.error.main, dark.palette.background.paper, 0.12)),
-    ).toBeGreaterThanOrEqual(4.5)
+    // WCAG 1.4.3 semantic status text contrast on paper, surface.subtle, contrastText, and alert/verdict tints
+    for (const [modeTheme, tintAlpha] of [
+      [light, 0.06],
+      [dark, 0.12],
+    ] as const) {
+      for (const token of ['error', 'warning', 'info', 'success'] as const) {
+        const color = modeTheme.palette[token]
+        expect(contrast(color.main, color.contrastText)).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(color.main, modeTheme.palette.background.paper)).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(color.main, modeTheme.palette.surface.subtle)).toBeGreaterThanOrEqual(4.5)
+        expect(
+          contrast(color.main, blendHex(color.main, modeTheme.palette.background.paper, tintAlpha)),
+        ).toBeGreaterThanOrEqual(4.5)
+      }
+    }
   })
 
-  it('configures global focus-visible outlines and targeted reduced-motion overrides', () => {
+  it('enables MUI reducedMotion: system without blanking indeterminate LinearProgress bars, and configures focus-visible & scoped input hover overrides', () => {
     const theme = createAppTheme('light')
+    expect(theme.motion.reducedMotion).toBe('system')
+
+    const baselineOverride = theme.components?.MuiCssBaseline?.styleOverrides
+    const baselineStyles =
+      typeof baselineOverride === 'function' ? baselineOverride(theme) : baselineOverride
+    const reducedMotionStyles = (baselineStyles as Record<string, Record<string, unknown>>)?.[
+      '@media (prefers-reduced-motion: reduce)'
+    ]
+    expect(Object.keys(reducedMotionStyles ?? {}).join(' ')).not.toContain('MuiLinearProgress-bar')
+
     expect(theme.components?.MuiCheckbox?.styleOverrides?.root).toBeDefined()
     expect(theme.components?.MuiRadio?.styleOverrides?.root).toBeDefined()
     expect(theme.components?.MuiSwitch?.styleOverrides?.switchBase).toBeDefined()
-    expect(theme.components?.MuiMenuItem?.styleOverrides?.root).toBeDefined()
+
+    const menuItemOverride = theme.components?.MuiMenuItem?.styleOverrides?.root
+    const menuItemStyles =
+      typeof menuItemOverride === 'function'
+        ? menuItemOverride({ theme, ownerState: {} })
+        : menuItemOverride
+    expect(Object.keys(menuItemStyles as Record<string, unknown>)).toContain(
+      '&.Mui-focusVisible, &:focus-visible',
+    )
+
+    const inputOverride = theme.components?.MuiOutlinedInput?.styleOverrides?.root
+    const inputStyles =
+      typeof inputOverride === 'function'
+        ? inputOverride({ theme, ownerState: {} })
+        : inputOverride
+    const inputKeys = Object.keys(inputStyles as Record<string, unknown>)
+    expect(
+      inputKeys.some((k) =>
+        k.includes(':hover:not(.Mui-focused):not(.Mui-error):not(.Mui-disabled)'),
+      ),
+    ).toBe(true)
+
     expect(theme.components?.MuiSkeleton?.styleOverrides?.root).toEqual(
       expect.objectContaining({
         '@media (prefers-reduced-motion: reduce)': expect.objectContaining({

@@ -124,7 +124,7 @@ export function createAppTheme(mode: ThemeMode) {
           contrastText: '#FFFFFF',
         },
         warning: {
-          main: '#B45309',
+          main: '#A14908',
           dark: '#92400E',
           light: '#D97706',
           contrastText: '#FFFFFF',
@@ -161,6 +161,9 @@ export function createAppTheme(mode: ThemeMode) {
 
   return createTheme({
     palette,
+    motion: {
+      reducedMotion: 'system',
+    },
     shape: {
       // Base 4px unit keeps numeric sx borderRadius concentric:
       // 1 = 4px (inline), 2 = 8px (controls/insets/BrandMark), 3 = 12px (cards), 4 = 16px (sections).
@@ -213,9 +216,6 @@ export function createAppTheme(mode: ThemeMode) {
               scrollBehavior: 'auto',
             },
             '.MuiSkeleton-root, .MuiSkeleton-root::after': {
-              animation: 'none',
-            },
-            '.MuiLinearProgress-bar, .MuiCircularProgress-root, .MuiCircularProgress-svg, .MuiCircularProgress-circle': {
               animation: 'none',
             },
           },
@@ -290,7 +290,7 @@ export function createAppTheme(mode: ThemeMode) {
       MuiMenuItem: {
         styleOverrides: {
           root: ({ theme }) => ({
-            '&:focus-visible': {
+            '&.Mui-focusVisible, &:focus-visible': {
               ...focusVisibleOutline(theme),
               outlineOffset: -2,
             },
@@ -328,7 +328,7 @@ export function createAppTheme(mode: ThemeMode) {
             '& .MuiOutlinedInput-notchedOutline': {
               borderColor: theme.palette.interactiveBorder.main,
             },
-            '&:hover .MuiOutlinedInput-notchedOutline': {
+            '&:hover:not(.Mui-focused):not(.Mui-error):not(.Mui-disabled) .MuiOutlinedInput-notchedOutline': {
               borderColor: theme.palette.interactiveBorder.hover,
             },
           }),

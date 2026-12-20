@@ -10,7 +10,7 @@ colors:
     error: "#B91C1C"
     error-dark: "#991B1B"
     error-light: "#DC2626"
-    warning: "#B45309"
+    warning: "#A14908"
     warning-dark: "#92400E"
     warning-light: "#D97706"
     info: "#1E40AF"
@@ -184,7 +184,7 @@ Warm paper and stone neutrals frame reading content while a refined indigo accen
 | `error.main` | `#B91C1C` | Error alerts, validation, `Incorrect` verdict (`>= 5.79:1` on 6% tint) |
 | `error.dark` | `#991B1B` | Pressed/dark error state |
 | `error.light` | `#DC2626` | Light error accent |
-| `warning.main` | `#B45309` | Overdue badges, warning alerts (`>= 4.56:1` on 6% tint) |
+| `warning.main` | `#A14908` | Overdue badges, warning alerts (`5.09:1` on `surface.subtle`, `5.45:1` on 6% tint) |
 | `warning.dark` | `#92400E` | Pressed/dark warning state |
 | `warning.light` | `#D97706` | Light warning accent |
 | `info.main` | `#1E40AF` | Informational notices (`>= 7.81:1` on 6% tint) |
@@ -298,7 +298,7 @@ Global `:focus-visible` (`&.Mui-focusVisible, &:focus-visible`) renders a `2px s
 ### Outlined Inputs (`MuiTextField`, `MuiOutlinedInput`)
 Quiet, bordered form fields defaulting to `variant="outlined"` and `size="small"`.
 - **Anatomy:** `background.paper` fill, `8px` radius, `1px solid interactiveBorder.main` resting outline, `primary.main` text caret.
-- **States:** Hover shifts outline to `interactiveBorder.hover`; focus activates `primary.main` border; error uses semantic `error.main` border and helper text.
+- **States:** Resting hover (when not focused, errored, or disabled) shifts outline to `interactiveBorder.hover`; focus activates `primary.main` border; error uses semantic `error.main` border and helper text.
 
 ### Chips (`MuiChip`)
 Compact metadata tags, topic filters, and status indicators.
@@ -309,7 +309,7 @@ Calm, bordered containers that separate major tasks without shadow clutter.
 - **Anatomy:** `background.paper` fill, `elevation: 0`, `1px solid divider` border. `MuiCard` uses `12px` radius; primary workspace `SectionPaper` containers use `borderRadius: 4` (`16px`) and `p: { xs: 2.5, sm: 3.5 }`.
 
 ### Reduced Motion
-Targeted `@media (prefers-reduced-motion: reduce)` rules disable `Skeleton` pulse/wave and progress-spinner animations and collapse decorative button/icon/collapse transitions to `0ms` while preserving instant state feedback.
+MUI v9 `motion: { reducedMotion: 'system' }` handles `LinearProgress` static indeterminate geometry (`left: 30%, width: 40%`), `CircularProgress`, and `Skeleton` animations natively without collapsing indeterminate bars to `0px`. Targeted overrides in `MuiCssBaseline`, `MuiSkeleton`, `MuiCollapse`, and button/toggle components disable pulse/wave and collapse decorative transitions to `0ms` while preserving instant state feedback.
 
 ### Navigation (Sticky Header & `MobileBottomNav`)
 Consistent 5-view workspace navigation (`Capture`, `Sources`, `Review`, `Progress`, `Settings`) with live FSRS due count.

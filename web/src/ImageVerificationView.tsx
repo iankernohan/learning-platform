@@ -413,8 +413,13 @@ export function ImageVerificationView({
                         px: 1.25,
                         gap: 0.5,
                         fontVariantNumeric: 'tabular-nums',
-                        borderColor: isActive ? 'primary.main' : 'divider',
+                        borderColor: isActive ? 'primary.main' : 'interactiveBorder.main',
                         color: isActive ? 'primary.contrastText' : 'text.primary',
+                        '&:hover': isActive
+                          ? undefined
+                          : {
+                              borderColor: 'interactiveBorder.hover',
+                            },
                       }}
                     >
                       <span>{index + 1}</span>

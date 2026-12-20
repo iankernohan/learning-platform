@@ -10,7 +10,7 @@ colors:
     error: "#B91C1C"
     error-dark: "#991B1B"
     error-light: "#DC2626"
-    warning: "#B45309"
+    warning: "#A14908"
     warning-dark: "#92400E"
     warning-light: "#D97706"
     info: "#1E40AF"
