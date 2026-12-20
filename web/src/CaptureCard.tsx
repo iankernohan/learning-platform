@@ -12,7 +12,6 @@ import {
   DialogContent,
   IconButton,
   LinearProgress,
-  Paper,
   Popover,
   Stack,
   TextField,
@@ -33,6 +32,7 @@ import type { MergeNotesMode } from './ImageVerificationView'
 import { getImageTextExtractionStatus } from './imageTextExtraction'
 import type { ImageTextExtractionStatus } from './imageTextExtraction'
 import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
+import { SectionPaper } from './SectionPaper'
 import { SourceMarkdownPreview } from './SourceMarkdownPreview'
 import { captureAndProcessSource } from './sources'
 import type { LearningSource } from './sources'
@@ -433,7 +433,7 @@ export function CaptureCard({
   const howItWorksOpen = Boolean(howItWorksAnchor)
 
   return (
-    <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+    <SectionPaper>
       <Box
         component="form"
         autoComplete="off"
@@ -536,7 +536,7 @@ export function CaptureCard({
               aria-live="polite"
               sx={{
                 p: 2,
-                borderRadius: 2.5,
+                borderRadius: 3,
                 border: 1,
                 borderColor: (t) => alpha(t.palette.success.main, 0.4),
                 bgcolor: (t) => alpha(t.palette.success.main, t.palette.mode === 'dark' ? 0.1 : 0.06),
@@ -700,7 +700,7 @@ export function CaptureCard({
                 border: 1,
                 borderColor: 'divider',
                 borderRadius: 2,
-                bgcolor: 'background.default',
+                bgcolor: 'surface.subtle',
               }}
             >
               {originalText.trim() ? (
@@ -828,7 +828,7 @@ export function CaptureCard({
                 borderRadius: 2,
                 border: 1,
                 borderColor: 'divider',
-                bgcolor: 'background.default',
+                bgcolor: 'surface.subtle',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -863,7 +863,7 @@ export function CaptureCard({
                 borderRadius: 2,
                 border: 1,
                 borderColor: 'divider',
-                bgcolor: 'background.default',
+                bgcolor: 'surface.subtle',
               }}
             >
               <Stack spacing={1.25}>
@@ -975,6 +975,6 @@ export function CaptureCard({
           </DialogContent>
         </Dialog>
       )}
-    </Paper>
+    </SectionPaper>
   )
 }

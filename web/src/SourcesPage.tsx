@@ -24,6 +24,7 @@ import {
 } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import { KnowledgeReview } from './KnowledgeReview'
+import { SectionPaper } from './SectionPaper'
 import { SourceMarkdownPreview } from './SourceMarkdownPreview'
 import { deleteSource, listSources } from './sources'
 import type { LearningSource, SourceStatusFilter } from './sources'
@@ -548,7 +549,7 @@ export function SourcesPage({
             </Typography>
           )}
           {singleTarget && (
-            <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: 'background.default' }}>
+            <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: 'surface.subtle' }}>
               {(singleTargetMetadata.length > 0 || formatSourceDate(singleTarget.createdAt)) && (
                 <Stack direction="row" spacing={0.75} useFlexGap sx={{ mb: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
                   {singleTargetMetadata.map((label, index) => (
@@ -583,7 +584,7 @@ export function SourcesPage({
             </Paper>
           )}
           {sourcesToDelete.length > 1 && (
-            <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: 'background.default' }}>
+            <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: 'surface.subtle' }}>
               <Stack component="ul" spacing={0.75} sx={{ m: 0, pl: 2 }}>
                 {sourcesToDelete.slice(0, 5).map((source) => (
                   <Typography component="li" variant="body2" key={source.id} sx={{ overflowWrap: 'anywhere' }}>
@@ -628,7 +629,7 @@ export function SourcesPage({
   return (
     <>
       {activeSelectedSource && (
-        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+        <SectionPaper>
           <KnowledgeReview
             key={activeSelectedSource.id}
             token={token}
@@ -636,7 +637,7 @@ export function SourcesPage({
             onClose={() => selectSource(null)}
             onDelete={() => openDeleteDialog([activeSelectedSource])}
           />
-        </Paper>
+        </SectionPaper>
       )}
 
       <Box
@@ -777,13 +778,13 @@ export function SourcesPage({
               sx={{
                 px: 2,
                 py: 1.25,
-                borderRadius: 2.5,
+                borderRadius: 3,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 1.5,
                 flexWrap: 'wrap',
-                bgcolor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.05 : 0.03),
+                bgcolor: 'surface.subtle',
               }}
             >
               <Typography variant="body2" sx={{ fontWeight: 550, fontVariantNumeric: 'tabular-nums' }}>
@@ -838,7 +839,7 @@ export function SourcesPage({
           )}
 
           {loading && (
-            <Paper variant="outlined" sx={{ borderRadius: 3, overflow: 'hidden' }}>
+            <Paper variant="outlined" sx={{ borderRadius: 4, overflow: 'hidden' }}>
               <Stack spacing={0} role="status" aria-label="Loading sources">
                 <Typography
                   variant="body2"
@@ -868,7 +869,7 @@ export function SourcesPage({
           )}
 
           {!loading && !initialError && items.length === 0 && !isFilterActive && (
-            <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+            <SectionPaper>
               <Stack spacing={1.5} sx={{ alignItems: 'flex-start', maxWidth: '56ch' }}>
                 <Typography component="h3" variant="h6">
                   No sources yet.
@@ -888,11 +889,11 @@ export function SourcesPage({
                   </Button>
                 )}
               </Stack>
-            </Paper>
+            </SectionPaper>
           )}
 
           {!loading && !initialError && items.length === 0 && isFilterActive && (
-            <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3 }}>
+            <SectionPaper>
               <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
                 <Typography component="h3" variant="h6">
                   No matching sources
@@ -904,11 +905,11 @@ export function SourcesPage({
                   Clear filters
                 </Button>
               </Stack>
-            </Paper>
+            </SectionPaper>
           )}
 
           {!loading && items.length > 0 && (
-            <Paper variant="outlined" sx={{ borderRadius: 3, overflow: 'hidden' }}>
+            <Paper variant="outlined" sx={{ borderRadius: 4, overflow: 'hidden' }}>
               <Stack component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
                 {items.map((item) => {
                   const rowTitle = getSourceTitle(item)

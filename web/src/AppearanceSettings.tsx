@@ -1,13 +1,16 @@
 import { Box, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import { useThemeMode } from './themeModeContext'
-import type { ThemeMode } from './theme'
+import type { ThemePreference } from './theme'
 
 export function AppearanceSettings() {
-  const { mode, setMode } = useThemeMode()
+  const { mode, preference, setPreference } = useThemeMode()
 
-  function handleModeChange(_event: React.MouseEvent<HTMLElement>, nextMode: ThemeMode | null) {
-    if (nextMode === 'light' || nextMode === 'dark') {
-      setMode(nextMode)
+  function handlePreferenceChange(
+    _event: React.MouseEvent<HTMLElement>,
+    nextPreference: ThemePreference | null,
+  ) {
+    if (nextPreference === 'light' || nextPreference === 'dark' || nextPreference === 'system') {
+      setPreference(nextPreference)
     }
   }
 
@@ -24,15 +27,15 @@ export function AppearanceSettings() {
         </Box>
         <ToggleButtonGroup
           exclusive
-          value={mode}
-          onChange={handleModeChange}
+          value={preference}
+          onChange={handlePreferenceChange}
           aria-label="Color mode"
           color="primary"
           sx={{
             alignSelf: 'flex-start',
             '& .MuiToggleButton-root': {
               px: 2.5,
-              minWidth: 100,
+              minWidth: 92,
               minHeight: 44,
             },
           }}
@@ -43,7 +46,15 @@ export function AppearanceSettings() {
           <ToggleButton value="dark" aria-label="Dark mode">
             Dark
           </ToggleButton>
+          <ToggleButton value="system" aria-label="System mode">
+            System
+          </ToggleButton>
         </ToggleButtonGroup>
+        {preference === 'system' && (
+          <Typography variant="caption" color="text.secondary">
+            Following system setting (currently {mode === 'dark' ? 'Dark' : 'Light'}).
+          </Typography>
+        )}
       </Stack>
     </Box>
   )

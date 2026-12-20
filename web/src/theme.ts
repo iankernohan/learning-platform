@@ -1,12 +1,51 @@
 import { alpha, createTheme } from '@mui/material/styles'
+import type { Theme } from '@mui/material/styles'
 
 export type ThemeMode = 'light' | 'dark'
+export type ThemePreference = ThemeMode | 'system'
 
-export const LIGHT_THEME_COLOR = '#FFFFFF'
-export const DARK_THEME_COLOR = '#111827'
+declare module '@mui/material/styles' {
+  interface Palette {
+    surface: {
+      subtle: string
+    }
+    interactiveBorder: {
+      main: string
+      hover: string
+    }
+  }
+  interface PaletteOptions {
+    surface?: {
+      subtle: string
+    }
+    interactiveBorder?: {
+      main: string
+      hover: string
+    }
+  }
+}
+
+export const LIGHT_THEME_COLOR = '#FFFDF9'
+export const DARK_THEME_COLOR = '#1C1917'
+export const LIGHT_CANVAS_COLOR = '#F7F4EE'
+export const DARK_CANVAS_COLOR = '#141210'
+
+export const WORKSPACE_FONT_FAMILY =
+  '"Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
 
 export function getThemeColor(mode: ThemeMode): string {
   return mode === 'dark' ? DARK_THEME_COLOR : LIGHT_THEME_COLOR
+}
+
+export function getCanvasColor(mode: ThemeMode): string {
+  return mode === 'dark' ? DARK_CANVAS_COLOR : LIGHT_CANVAS_COLOR
+}
+
+function focusVisibleOutline(theme: Theme) {
+  return {
+    outline: `2px solid ${theme.palette.primary.main}`,
+    outlineOffset: 2,
+  }
 }
 
 export function createAppTheme(mode: ThemeMode) {
@@ -16,65 +55,72 @@ export function createAppTheme(mode: ThemeMode) {
     ? {
         mode: 'dark' as const,
         primary: {
-          main: '#60A5FA',
-          dark: '#3B82F6',
-          light: '#93C5FD',
-          contrastText: '#0B1120',
+          main: '#93A8FF',
+          dark: '#758DF8',
+          light: '#B4C2FF',
+          contrastText: '#141210',
         },
         secondary: {
-          main: '#94A3B8',
-          contrastText: '#0B1120',
+          main: '#A8A29E',
+          contrastText: '#141210',
         },
         error: {
           main: '#F87171',
           dark: '#EF4444',
           light: '#FCA5A5',
-          contrastText: '#0B1120',
+          contrastText: '#141210',
         },
         warning: {
           main: '#FBBF24',
           dark: '#F59E0B',
           light: '#FCD34D',
-          contrastText: '#0B1120',
+          contrastText: '#141210',
         },
         info: {
-          main: '#60A5FA',
-          dark: '#3B82F6',
-          light: '#93C5FD',
-          contrastText: '#0B1120',
+          main: '#7FA8F8',
+          dark: '#5A8DF4',
+          light: '#A8C5FA',
+          contrastText: '#141210',
         },
         success: {
           main: '#4ADE80',
           dark: '#22C55E',
           light: '#86EFAC',
-          contrastText: '#0B1120',
+          contrastText: '#141210',
         },
         background: {
-          default: '#0B1120',
-          paper: '#111827',
+          default: DARK_CANVAS_COLOR,
+          paper: DARK_THEME_COLOR,
+        },
+        surface: {
+          subtle: '#26221E',
+        },
+        interactiveBorder: {
+          main: '#7A7267',
+          hover: '#A8A29E',
         },
         text: {
-          primary: '#F8FAFC',
-          secondary: '#94A3B8',
+          primary: '#F5F2EB',
+          secondary: '#B5ADA3',
         },
-        divider: 'rgba(148, 163, 184, 0.2)',
+        divider: 'rgba(214, 206, 194, 0.16)',
       }
     : {
         mode: 'light' as const,
         primary: {
-          main: '#1E40AF',
-          dark: '#1E3A8A',
-          light: '#3B82F6',
+          main: '#3730A3',
+          dark: '#312E81',
+          light: '#4F46E5',
           contrastText: '#FFFFFF',
         },
         secondary: {
-          main: '#475569',
+          main: '#57534E',
           contrastText: '#FFFFFF',
         },
         error: {
-          main: '#DC2626',
-          dark: '#B91C1C',
-          light: '#EF4444',
+          main: '#B91C1C',
+          dark: '#991B1B',
+          light: '#DC2626',
           contrastText: '#FFFFFF',
         },
         warning: {
@@ -84,35 +130,44 @@ export function createAppTheme(mode: ThemeMode) {
           contrastText: '#FFFFFF',
         },
         info: {
-          main: '#1D4ED8',
-          dark: '#1E40AF',
+          main: '#1E40AF',
+          dark: '#1E3A8A',
           light: '#3B82F6',
           contrastText: '#FFFFFF',
         },
         success: {
-          main: '#15803D',
-          dark: '#166534',
-          light: '#16A34A',
+          main: '#166534',
+          dark: '#14532D',
+          light: '#15803D',
           contrastText: '#FFFFFF',
         },
         background: {
-          default: '#F8FAFC',
-          paper: '#FFFFFF',
+          default: LIGHT_CANVAS_COLOR,
+          paper: LIGHT_THEME_COLOR,
+        },
+        surface: {
+          subtle: '#F0EBE2',
+        },
+        interactiveBorder: {
+          main: '#857B6E',
+          hover: '#57534E',
         },
         text: {
-          primary: '#0F172A',
-          secondary: '#475569',
+          primary: '#1C1917',
+          secondary: '#57534E',
         },
-        divider: '#E2E8F0',
+        divider: '#E4DDD2',
       }
 
   return createTheme({
     palette,
     shape: {
-      borderRadius: 10,
+      // Base 4px unit keeps numeric sx borderRadius concentric:
+      // 1 = 4px (inline), 2 = 8px (controls/insets/BrandMark), 3 = 12px (cards), 4 = 16px (sections).
+      borderRadius: 4,
     },
     typography: {
-      fontFamily: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+      fontFamily: WORKSPACE_FONT_FAMILY,
       h4: {
         fontSize: '1.5rem',
         fontWeight: 650,
@@ -153,6 +208,17 @@ export function createAppTheme(mode: ThemeMode) {
           'input, textarea': {
             caretColor: theme.palette.primary.main,
           },
+          '@media (prefers-reduced-motion: reduce)': {
+            html: {
+              scrollBehavior: 'auto',
+            },
+            '.MuiSkeleton-root, .MuiSkeleton-root::after': {
+              animation: 'none',
+            },
+            '.MuiLinearProgress-bar, .MuiCircularProgress-root, .MuiCircularProgress-svg, .MuiCircularProgress-circle': {
+              animation: 'none',
+            },
+          },
         }),
       },
       MuiButton: {
@@ -163,9 +229,9 @@ export function createAppTheme(mode: ThemeMode) {
           root: ({ theme }) => ({
             borderRadius: 8,
             paddingInline: 16,
-            '&:focus-visible': {
-              outline: `2px solid ${theme.palette.primary.main}`,
-              outlineOffset: 2,
+            '&:focus-visible': focusVisibleOutline(theme),
+            '@media (prefers-reduced-motion: reduce)': {
+              transitionDuration: '0ms',
             },
           }),
         },
@@ -174,9 +240,9 @@ export function createAppTheme(mode: ThemeMode) {
         styleOverrides: {
           root: ({ theme }) => ({
             borderRadius: 8,
-            '&:focus-visible': {
-              outline: `2px solid ${theme.palette.primary.main}`,
-              outlineOffset: 2,
+            '&:focus-visible': focusVisibleOutline(theme),
+            '@media (prefers-reduced-motion: reduce)': {
+              transitionDuration: '0ms',
             },
           }),
         },
@@ -188,10 +254,45 @@ export function createAppTheme(mode: ThemeMode) {
             textTransform: 'none',
             fontWeight: 550,
             minHeight: 44,
-            borderColor: theme.palette.divider,
+            borderColor: theme.palette.interactiveBorder.main,
+            '&:hover': {
+              borderColor: theme.palette.interactiveBorder.hover,
+            },
+            '&:focus-visible': focusVisibleOutline(theme),
+            '@media (prefers-reduced-motion: reduce)': {
+              transitionDuration: '0ms',
+            },
+          }),
+        },
+      },
+      MuiCheckbox: {
+        styleOverrides: {
+          root: ({ theme }) => ({
+            borderRadius: 8,
+            '&.Mui-focusVisible, &:focus-visible': focusVisibleOutline(theme),
+          }),
+        },
+      },
+      MuiRadio: {
+        styleOverrides: {
+          root: ({ theme }) => ({
+            '&.Mui-focusVisible, &:focus-visible': focusVisibleOutline(theme),
+          }),
+        },
+      },
+      MuiSwitch: {
+        styleOverrides: {
+          switchBase: ({ theme }) => ({
+            '&.Mui-focusVisible, &:focus-visible': focusVisibleOutline(theme),
+          }),
+        },
+      },
+      MuiMenuItem: {
+        styleOverrides: {
+          root: ({ theme }) => ({
             '&:focus-visible': {
-              outline: `2px solid ${theme.palette.primary.main}`,
-              outlineOffset: 2,
+              ...focusVisibleOutline(theme),
+              outlineOffset: -2,
             },
           }),
         },
@@ -225,10 +326,10 @@ export function createAppTheme(mode: ThemeMode) {
             backgroundColor: theme.palette.background.paper,
             borderRadius: 8,
             '& .MuiOutlinedInput-notchedOutline': {
-              borderColor: theme.palette.divider,
+              borderColor: theme.palette.interactiveBorder.main,
             },
             '&:hover .MuiOutlinedInput-notchedOutline': {
-              borderColor: alpha(theme.palette.text.primary, 0.35),
+              borderColor: theme.palette.interactiveBorder.hover,
             },
           }),
         },
@@ -237,17 +338,35 @@ export function createAppTheme(mode: ThemeMode) {
         styleOverrides: {
           root: ({ theme }) => ({
             borderRadius: 8,
-            '&:focus-visible': {
-              outline: `2px solid ${theme.palette.primary.main}`,
-              outlineOffset: 2,
-            },
+            '&:focus-visible': focusVisibleOutline(theme),
           }),
         },
       },
       MuiAlert: {
         styleOverrides: {
           root: {
-            borderRadius: 10,
+            borderRadius: 8,
+          },
+        },
+      },
+      MuiSkeleton: {
+        styleOverrides: {
+          root: {
+            '@media (prefers-reduced-motion: reduce)': {
+              animation: 'none',
+              '&::after': {
+                animation: 'none',
+              },
+            },
+          },
+        },
+      },
+      MuiCollapse: {
+        styleOverrides: {
+          root: {
+            '@media (prefers-reduced-motion: reduce)': {
+              transitionDuration: '0ms !important',
+            },
           },
         },
       },

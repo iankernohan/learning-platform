@@ -908,7 +908,7 @@ export function ImageExtractionFlow({
               border: 1,
               borderColor: 'divider',
               borderRadius: 2,
-              bgcolor: 'background.default',
+              bgcolor: 'surface.subtle',
             }
       }
     >
@@ -1081,10 +1081,10 @@ export function ImageExtractionFlow({
                         width: 64,
                         height: 64,
                         flexShrink: 0,
-                        borderRadius: 1.5,
+                        borderRadius: 2,
                         border: 1,
                         borderColor: 'divider',
-                        bgcolor: 'background.default',
+                        bgcolor: 'surface.subtle',
                         overflow: 'hidden',
                         display: 'flex',
                         alignItems: 'center',
@@ -1158,7 +1158,7 @@ export function ImageExtractionFlow({
                               color="default"
                               disabled={extracting || index === 0}
                               aria-label={`Move Page ${index + 1} up`}
-                              sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'divider' }}
+                              sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'interactiveBorder.main', '&:hover': { borderColor: 'interactiveBorder.hover' } }}
                               onClick={() => movePage(index, -1)}
                             >
                               <ActionIcon kind="up" />
@@ -1173,7 +1173,7 @@ export function ImageExtractionFlow({
                               color="default"
                               disabled={extracting || index === pages.length - 1}
                               aria-label={`Move Page ${index + 1} down`}
-                              sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'divider' }}
+                              sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'interactiveBorder.main', '&:hover': { borderColor: 'interactiveBorder.hover' } }}
                               onClick={() => movePage(index, 1)}
                             >
                               <ActionIcon kind="down" />
@@ -1190,7 +1190,7 @@ export function ImageExtractionFlow({
                           color="default"
                           disabled={extracting}
                           aria-label={`Rotate Page ${index + 1} 90 degrees`}
-                          sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'divider' }}
+                          sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'interactiveBorder.main', '&:hover': { borderColor: 'interactiveBorder.hover' } }}
                           onClick={() => rotatePage(index)}
                         >
                           <ActionIcon kind="rotate" />
@@ -1205,7 +1205,7 @@ export function ImageExtractionFlow({
                           color="error"
                           disabled={extracting}
                           aria-label={`Remove Page ${index + 1}`}
-                          sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'divider' }}
+                          sx={{ minHeight: 44, minWidth: 44, border: 1, borderColor: 'interactiveBorder.main', '&:hover': { borderColor: 'interactiveBorder.hover' } }}
                           onClick={() => removePage(index)}
                         >
                           <ActionIcon kind="remove" />

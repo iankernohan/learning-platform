@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@supabase/supabase-js'
 import App from './App'
+import { DARK_THEME_COLOR, LIGHT_THEME_COLOR } from './theme'
 
 const mocks = vi.hoisted(() => ({
   callback: undefined as ((event: string, session: Session | null) => void) | undefined,
@@ -92,7 +93,7 @@ beforeEach(() => {
   window.sessionStorage.clear()
   const meta = document.querySelector('meta[name="theme-color"]')
   if (meta) {
-    meta.setAttribute('content', '#FFFFFF')
+    meta.setAttribute('content', LIGHT_THEME_COLOR)
   }
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockImplementation((url: string) => {
@@ -597,14 +598,14 @@ describe('authenticated source capture and navigation shell', () => {
     expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeTruthy()
 
     const meta = document.querySelector('meta[name="theme-color"]')
-    expect(meta?.getAttribute('content')).toBe('#FFFFFF')
+    expect(meta?.getAttribute('content')).toBe(LIGHT_THEME_COLOR)
 
     fireEvent.click(screen.getByRole('button', { name: 'Dark mode' }))
-    expect(meta?.getAttribute('content')).toBe('#111827')
+    expect(meta?.getAttribute('content')).toBe(DARK_THEME_COLOR)
     expect(window.localStorage.getItem('learning-platform.theme-mode')).toBe('dark')
 
     fireEvent.click(screen.getByRole('button', { name: 'Light mode' }))
-    expect(meta?.getAttribute('content')).toBe('#FFFFFF')
+    expect(meta?.getAttribute('content')).toBe(LIGHT_THEME_COLOR)
     expect(window.localStorage.getItem('learning-platform.theme-mode')).toBe('light')
   })
 
