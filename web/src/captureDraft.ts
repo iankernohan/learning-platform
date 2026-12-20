@@ -44,6 +44,10 @@ export function readCaptureDraft(userId?: string | null): CaptureDraft | null {
   }
 }
 
+export function hasCaptureDraft(userId?: string | null): boolean {
+  return readCaptureDraft(userId) !== null
+}
+
 export function writeCaptureDraft(draft: CaptureDraft, userId?: string | null): void {
   if (typeof window === 'undefined') return
   try {

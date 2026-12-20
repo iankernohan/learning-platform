@@ -202,18 +202,24 @@ export function SourcesPage({
   selectedSource: controlledSelectedSource,
   onSelectSource,
   initialSelectedSource = null,
+  initialSourceId = null,
+  onDeepLinkResolved,
   onClearInitialSelectedSource,
   onNavigateToCapture,
   onSourceDeleted,
+  onKnowledgeChanged,
 }: {
   token: string
   recentlyCaptured?: LearningSource[]
   selectedSource?: LearningSource | null
   onSelectSource?: (source: LearningSource | null) => void
   initialSelectedSource?: LearningSource | null
+  initialSourceId?: string | null
+  onDeepLinkResolved?: () => void
   onClearInitialSelectedSource?: () => void
   onNavigateToCapture?: () => void
   onSourceDeleted?: (sourceId: string) => void
+  onKnowledgeChanged?: () => void
 }) {
   const [fetchedItems, setFetchedItems] = useState<LearningSource[]>([])
   const [total, setTotal] = useState(0)
@@ -222,6 +228,7 @@ export function SourcesPage({
   const [loadingMore, setLoadingMore] = useState(false)
   const [initialError, setInitialError] = useState('')
   const [loadMoreError, setLoadMoreError] = useState('')
+  const [deepLinkNotice, setDeepLinkNotice] = useState('')
   const [internalSelectedSource, setInternalSelectedSource] = useState<LearningSource | null>(null)
   const [sourcesToDelete, setSourcesToDelete] = useState<LearningSource[]>([])
   const [deleting, setDeleting] = useState(false)
@@ -360,6 +367,104 @@ export function SourcesPage({
     ? Math.max(total, items.length)
     : Math.max(total, mergedItems.length)
   const remainingCount = Math.max(0, total - fetchedItems.length)
+
+  const deepLinkAttemptedRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!initialSourceId || activeSelectedSource) {
+      if (!initialSourceId) {
+        deepLinkAttemptedRef.current = null
+      }
+      return
+    }
+    const existing = mergedItems.find((item) => item.id === initialSourceId)
+    if (existing) {
+      deepLinkAttemptedRef.current = initialSourceId
+      const timer = window.setTimeout(() => {
+        setDeepLinkNotice('')
+        selectSource(existing)
+        onDeepLinkResolved?.()
+      }, 0)
+      return () => window.clearTimeout(timer)
+    }
+    if (loadedFilterKey !== activeFilterKey || retrying || initialError) return
+    if (deepLinkAttemptedRef.current === initialSourceId) return
+    deepLinkAttemptedRef.current = initialSourceId
+
+    let cancelled = false
+    const MAX_EXTRA_PAGES = 5
+    const startOffset = fetchedItems.length
+    const startTotal = total
+    async function findAcrossPages() {
+      if (startOffset >= startTotal) {
+        if (!cancelled) {
+          setDeepLinkNotice('The linked source could not be found.')
+          onDeepLinkResolved?.()
+        }
+        return
+      }
+      const collected: LearningSource[] = []
+      let nextOffset = startOffset
+      let currentTotal = startTotal
+      let matched: LearningSource | null = null
+      let failed = false
+
+      for (let pageIndex = 0; pageIndex < MAX_EXTRA_PAGES && nextOffset < currentTotal; pageIndex += 1) {
+        try {
+          const extraPage = await listSources(latestTokenRef.current, nextOffset)
+          if (cancelled) return
+          currentTotal = extraPage.totalCount
+          collected.push(...extraPage.items)
+          const match = extraPage.items.find((item) => item.id === initialSourceId)
+          if (match) {
+            matched = match
+            break
+          }
+          if (extraPage.items.length === 0) break
+          nextOffset += extraPage.items.length
+        } catch {
+          failed = true
+          break
+        }
+      }
+
+      if (cancelled) return
+      if (collected.length > 0) {
+        setTotal(currentTotal)
+        setFetchedItems((current) => {
+          const additions = collected.filter((item) => !current.some((e) => e.id === item.id))
+          return additions.length > 0 ? [...current, ...additions] : current
+        })
+      }
+
+      if (matched) {
+        setDeepLinkNotice('')
+        selectSource(matched)
+        onDeepLinkResolved?.()
+      } else if (failed) {
+        setDeepLinkNotice('Could not look up the linked source right now.')
+        onDeepLinkResolved?.()
+      } else {
+        setDeepLinkNotice('The linked source could not be found in recent pages.')
+        onDeepLinkResolved?.()
+      }
+    }
+    void findAcrossPages()
+    return () => {
+      cancelled = true
+    }
+  }, [
+    activeFilterKey,
+    activeSelectedSource,
+    fetchedItems.length,
+    initialError,
+    initialSourceId,
+    loadedFilterKey,
+    mergedItems,
+    onDeepLinkResolved,
+    retrying,
+    selectSource,
+    total,
+  ])
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -636,6 +741,7 @@ export function SourcesPage({
             source={activeSelectedSource}
             onClose={() => selectSource(null)}
             onDelete={() => openDeleteDialog([activeSelectedSource])}
+            onKnowledgeChanged={onKnowledgeChanged}
           />
         </SectionPaper>
       )}
@@ -652,8 +758,8 @@ export function SourcesPage({
                 id="sources-heading"
                 ref={headingRef}
                 tabIndex={-1}
-                component="h2"
-                variant="h5"
+                component="h1"
+                variant="h4"
                 sx={{ '&:focus': { outline: 'none' } }}
               >
                 Your sources
@@ -684,6 +790,12 @@ export function SourcesPage({
               )}
             </Stack>
           </Box>
+
+          {deepLinkNotice && (
+            <Alert severity="warning" onClose={() => setDeepLinkNotice('')}>
+              {deepLinkNotice}
+            </Alert>
+          )}
 
           {deleteNotice && (
             <Alert severity="success" role="status" onClose={() => setDeleteNotice('')}>

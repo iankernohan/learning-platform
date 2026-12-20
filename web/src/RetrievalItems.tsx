@@ -21,10 +21,12 @@ export function RetrievalItems({
   token,
   sourceId,
   approvedConceptCount,
+  onKnowledgeChanged,
 }: {
   token: string
   sourceId: string
   approvedConceptCount: number
+  onKnowledgeChanged?: () => void
 }) {
   const [items, setItems] = useState<RetrievalItem[]>([])
   const [loadedSourceId, setLoadedSourceId] = useState<string | null>(null)
@@ -87,6 +89,7 @@ export function RetrievalItems({
       setItems(await generateRetrievalItems(token, sourceId))
       setLoadedSourceId(sourceId)
       setNotice('Retrieval items generated.')
+      onKnowledgeChanged?.()
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -136,6 +139,7 @@ export function RetrievalItems({
     setDraft(null)
     await refreshAfterChange()
     setNotice('Retrieval item updated.')
+    onKnowledgeChanged?.()
     setBusyItemId(null)
   }
 
@@ -148,6 +152,7 @@ export function RetrievalItems({
       else await deactivateRetrievalItem(token, item.id)
       await refreshAfterChange()
       setNotice(isActive ? 'Retrieval item reactivated.' : 'Retrieval item deactivated.')
+      onKnowledgeChanged?.()
     } catch (reason) {
       setError(message(reason))
     } finally {

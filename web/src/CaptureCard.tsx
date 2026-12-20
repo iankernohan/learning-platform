@@ -448,7 +448,7 @@ export function CaptureCard({
             sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1 }}
           >
             <Box sx={{ flex: 1, minWidth: 220 }}>
-              <Typography component="h2" variant="h5">Capture learning notes</Typography>
+              <Typography component="h1" variant="h4">Capture learning notes</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: '68ch' }}>
                 Write or paste study notes (Markdown supported). Your original notes stay untouched while key concepts are extracted for first recall in 24 hours.
               </Typography>

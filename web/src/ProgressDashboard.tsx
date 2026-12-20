@@ -91,7 +91,7 @@ export function ProgressDashboard({ token }: { token: string }) {
     <Box component="section" aria-label="Learning progress">
       <Stack spacing={3}>
         <Box>
-          <Typography component="h2" variant="h5">Learning progress</Typography>
+          <Typography component="h1" variant="h4">Learning progress</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             Overview of your captured knowledge, due workload, and recent recall accuracy.
           </Typography>
