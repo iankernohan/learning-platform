@@ -107,10 +107,12 @@ async function request<T>(
   path: string,
   method = 'GET',
   body?: unknown,
+  options?: { keepalive?: boolean },
 ): Promise<T> {
   const response = await fetch(apiUrl(path), {
     method,
     cache: 'no-store',
+    ...(options?.keepalive ? { keepalive: true } : {}),
     headers: {
       Authorization: 'Bearer ' + token,
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -202,11 +204,18 @@ export function confirmReviewRating(
   sessionId: string,
   sessionItemId: string,
   rating: ReviewRating,
+  options?: { keepalive?: boolean },
 ): Promise<ReviewSession> {
-  return request(token, `/api/v1/review-sessions/${sessionId}/confirm`, 'POST', {
-    sessionItemId,
-    rating,
-  })
+  return request(
+    token,
+    `/api/v1/review-sessions/${sessionId}/confirm`,
+    'POST',
+    {
+      sessionItemId,
+      rating,
+    },
+    options,
+  )
 }
 
 export function getReviewHistory(token: string): Promise<{ items: ReviewHistoryItem[] }> {

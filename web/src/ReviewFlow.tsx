@@ -13,6 +13,7 @@ import {
   Divider,
   FormControl,
   LinearProgress,
+  MenuItem,
   Paper,
   Radio,
   RadioGroup,
@@ -58,6 +59,29 @@ import {
   updateRetrievalItem,
 } from './retrievalItems'
 import type { RetrievalItem } from './retrievalItems'
+import { useSingleKeyShortcutsEnabled } from './keyboardShortcuts'
+
+const RATING_COMMIT_DELAY_MS = 5000
+const exerciseTypes = ['Recall', 'Explanation', 'Application']
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  } catch {
+    return false
+  }
+}
+
+interface PendingRatingCommit {
+  sessionId: string
+  sessionItemId: string
+  rating: ReviewRating
+  intervalLabel: string
+  timerId: number | null
+}
 
 function formatFutureNextRecall(nextDueAt: string | null | undefined): string {
   if (!nextDueAt) return ''
@@ -129,7 +153,7 @@ function formatRelevanceLabel(value: AnswerRelevance): string {
 
 function getVerdictPresentation(correctness: AnswerCorrectness): {
   label: string
-  tone: 'success' | 'warning' | 'error'
+  tone: 'success' | 'warning'
 } {
   switch (correctness) {
     case 'Correct':
@@ -137,7 +161,7 @@ function getVerdictPresentation(correctness: AnswerCorrectness): {
     case 'PartiallyCorrect':
       return { label: 'Partially recalled', tone: 'warning' }
     case 'Incorrect':
-      return { label: 'Needs another pass', tone: 'error' }
+      return { label: 'Needs another pass', tone: 'warning' }
   }
 }
 
@@ -173,8 +197,8 @@ function formatScheduleContext(schedule: CurrentItemSchedule | null | undefined,
   return parts.join(' · ')
 }
 
-function formatSessionRatingSummary(ratings: ReviewRating[]): string {
-  if (ratings.length === 0) return ''
+function getSessionRatingBreakdown(ratings: ReviewRating[]): Array<{ rating: ReviewRating; count: number }> {
+  if (ratings.length === 0) return []
   const order: ReviewRating[] = ['Easy', 'Good', 'Hard', 'Again']
   const counts = new Map<ReviewRating, number>()
   for (const r of ratings) {
@@ -182,8 +206,7 @@ function formatSessionRatingSummary(ratings: ReviewRating[]): string {
   }
   return order
     .filter((r) => (counts.get(r) ?? 0) > 0)
-    .map((r) => `${counts.get(r)} ${r}`)
-    .join(', ')
+    .map((r) => ({ rating: r, count: counts.get(r)! }))
 }
 
 function getEmptyStateMessage(
@@ -225,7 +248,7 @@ interface RatingOption {
 }
 
 const ratingOptions: RatingOption[] = [
-  { value: 'Again', shortcut: '1', description: 'Failed recall' },
+  { value: 'Again', shortcut: '1', description: "Couldn't recall — review again soon" },
   { value: 'Hard', shortcut: '2', description: 'Recalled with significant difficulty' },
   { value: 'Good', shortcut: '3', description: 'Recalled with reasonable effort' },
   { value: 'Easy', shortcut: '4', description: 'Recalled effortlessly' },
@@ -272,6 +295,7 @@ export function ReviewFlow({
 }) {
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
+  const singleKeyShortcutsEnabled = useSingleKeyShortcutsEnabled()
   const [initialToken] = useState(token)
   const [session, setSession] = useState<ReviewSession | null>(null)
   const [fellBackToAllDue, setFellBackToAllDue] = useState(false)
@@ -284,6 +308,7 @@ export function ReviewFlow({
   const [ratingHelpOpen, setRatingHelpOpen] = useState(false)
   const [followUpSkipped, setFollowUpSkipped] = useState(false)
   const [lastConfirmedNotice, setLastConfirmedNotice] = useState('')
+  const [pendingCommit, setPendingCommit] = useState<PendingRatingCommit | null>(null)
   const [sessionRatings, setSessionRatings] = useState<ReviewRating[]>([])
   const [history, setHistory] = useState<ReviewHistoryItem[]>([])
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -302,6 +327,7 @@ export function ReviewFlow({
   const [editingContext, setEditingContext] = useState<'active' | 'history'>('active')
   const [spoilersRevealed, setSpoilersRevealed] = useState(false)
   const [deactivateConfirmOpen, setDeactivateConfirmOpen] = useState(false)
+  const [discardEditConfirmOpen, setDiscardEditConfirmOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<RetrievalItem | null>(null)
   const [itemDraft, setItemDraft] = useState({
     prompt: '',
@@ -318,12 +344,38 @@ export function ReviewFlow({
   const onActiveSessionChangeRef = useRef(onActiveSessionChange)
   const currentSessionItemIdRef = useRef<string | null>(null)
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null)
+  const evaluationHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const ratingGroupRef = useRef<HTMLDivElement | null>(null)
   const summaryHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const composerErrorRef = useRef<HTMLDivElement | null>(null)
   const confirmErrorRef = useRef<HTMLDivElement | null>(null)
+  const pendingCommitRef = useRef<PendingRatingCommit | null>(null)
+  const flushingCommitRef = useRef<Promise<{ ok: true; session: ReviewSession } | { ok: false } | null> | null>(null)
+  const tokenRef = useRef(token)
+  const userIdRef = useRef(userId)
+  const historyLoadedRef = useRef(historyLoaded)
+  const mountedRef = useRef(true)
   const hasInteractedRef = useRef(false)
   const prevPhaseRef = useRef<string>('')
+
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
+
+  useEffect(() => {
+    userIdRef.current = userId
+  }, [userId])
+
+  useEffect(() => {
+    historyLoadedRef.current = historyLoaded
+  }, [historyLoaded])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     onSessionCompleteRef.current = onSessionComplete
@@ -362,6 +414,7 @@ export function ReviewFlow({
       setItemEditorOpen(false)
       setEditingItem(null)
       setDeactivateConfirmOpen(false)
+      setDiscardEditConfirmOpen(false)
       setSpoilersRevealed(false)
       setItemError('')
       setItemNotice('')
@@ -392,7 +445,113 @@ export function ReviewFlow({
     }
   }, [userId])
 
+  const clearPendingTimer = useCallback((pending: PendingRatingCommit | null) => {
+    if (pending?.timerId !== null && pending?.timerId !== undefined) {
+      window.clearTimeout(pending.timerId)
+    }
+  }, [])
+
+  const flushPendingCommit = useCallback(async (options?: { keepalive?: boolean }): Promise<{ ok: true; session: ReviewSession } | { ok: false } | null> => {
+    if (flushingCommitRef.current) {
+      return flushingCommitRef.current
+    }
+    const pending = pendingCommitRef.current
+    if (!pending) return null
+
+    clearPendingTimer(pending)
+    pendingCommitRef.current = null
+    if (mountedRef.current) {
+      setPendingCommit(null)
+      setBusy(true)
+      setBusyAction('confirm')
+      setConfirmError('')
+    }
+
+    const activeToken = tokenRef.current
+    const activeUserId = userIdRef.current
+    const promise = (async (): Promise<{ ok: true; session: ReviewSession } | { ok: false }> => {
+      try {
+        const next = await confirmReviewRating(
+          activeToken,
+          pending.sessionId,
+          pending.sessionItemId,
+          pending.rating,
+          options?.keepalive ? { keepalive: true } : undefined,
+        )
+        removeReviewDraft(pending.sessionItemId, undefined, activeUserId)
+        if (mountedRef.current) {
+          setSessionRatings((prev) => [...prev, pending.rating])
+          setLastConfirmedNotice(
+            next.lastConfirmedSchedule
+              ? formatConfirmedScheduleMessage(next.lastConfirmedSchedule)
+              : '',
+          )
+          applySession(next)
+          if (historyLoadedRef.current) {
+            getReviewHistory(activeToken)
+              .then((res) => {
+                if (mountedRef.current) setHistory(res.items)
+              })
+              .catch(() => {
+                // Keep existing history if silent background refresh fails
+              })
+          }
+        }
+        return { ok: true, session: next }
+      } catch (reason) {
+        if (mountedRef.current) {
+          setConfirmError(message(reason))
+        }
+        return { ok: false }
+      } finally {
+        flushingCommitRef.current = null
+        if (mountedRef.current) {
+          setBusy(false)
+          setBusyAction(null)
+        }
+      }
+    })()
+
+    flushingCommitRef.current = promise
+    return promise
+  }, [applySession, clearPendingTimer])
+
+  const undoPendingCommit = useCallback(() => {
+    const pending = pendingCommitRef.current
+    if (!pending) return
+    clearPendingTimer(pending)
+    pendingCommitRef.current = null
+    setPendingCommit(null)
+    setRating(pending.rating)
+    setConfirmError('')
+    setRatingAnnouncement(`Rating undone. ${pending.rating} is still selected.`)
+  }, [clearPendingTimer])
+
+  useEffect(() => {
+    function handleUnload() {
+      if (pendingCommitRef.current) {
+        void flushPendingCommit({ keepalive: true })
+      }
+    }
+    window.addEventListener('pagehide', handleUnload)
+    window.addEventListener('beforeunload', handleUnload)
+    return () => {
+      window.removeEventListener('pagehide', handleUnload)
+      window.removeEventListener('beforeunload', handleUnload)
+    }
+  }, [flushPendingCommit])
+
+  useEffect(() => () => {
+    if (pendingCommitRef.current) {
+      void flushPendingCommit({ keepalive: true })
+    }
+  }, [flushPendingCommit])
+
   const loadSession = useCallback(async (fallbackToAllDue = false) => {
+    if (pendingCommitRef.current || flushingCommitRef.current) {
+      const flushed = await flushPendingCommit()
+      if (flushed && !flushed.ok) return
+    }
     hasInteractedRef.current = true
     setLoading(true)
     setSessionError('')
@@ -422,7 +581,7 @@ export function ReviewFlow({
     } finally {
       setLoading(false)
     }
-  }, [applySession, conceptId, fellBackToAllDue, includeEarlyNew, token])
+  }, [applySession, conceptId, fellBackToAllDue, flushPendingCommit, includeEarlyNew, token])
 
   useEffect(() => {
     if (!autoStart) return
@@ -449,7 +608,7 @@ export function ReviewFlow({
     return () => { active = false }
   }, [autoStart, applySession, conceptId, includeEarlyNew, initialToken])
 
-  // Manage focus smoothly across review phase transitions (F3)
+  // Manage focus smoothly across review phase transitions (F3, F12)
   useEffect(() => {
     if (!isVisible || anyDialogOpen) return
     const phase = !session
@@ -469,9 +628,9 @@ export function ReviewFlow({
     if (phase.startsWith('compose:')) {
       composerInputRef.current?.focus()
     } else if (phase.startsWith('confirm:')) {
-      const checkedRadio = ratingGroupRef.current?.querySelector<HTMLInputElement>('input[type="radio"]:checked')
-      if (checkedRadio) {
-        checkedRadio.focus()
+      // Focus the top of the evaluation feedback so screen-reader & mobile users read it before rating (F12)
+      if (evaluationHeadingRef.current) {
+        evaluationHeadingRef.current.focus()
       } else {
         ratingGroupRef.current?.focus()
       }
@@ -480,51 +639,60 @@ export function ReviewFlow({
     }
   }, [anyDialogOpen, awaitingFollowUp, current, isVisible, readyToConfirm, session])
 
-  // Scroll inline error alerts into view when submit/confirm fails (F5)
+  // Scroll inline error alerts into view when submit/confirm fails (F5, A3)
   useEffect(() => {
     if (composerError) {
-      composerErrorRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+      composerErrorRef.current?.scrollIntoView?.({
+        block: 'nearest',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      })
     }
   }, [composerError])
 
   useEffect(() => {
     if (confirmError) {
-      confirmErrorRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+      confirmErrorRef.current?.scrollIntoView?.({
+        block: 'nearest',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      })
     }
   }, [confirmError])
 
-  const confirmRating = useCallback(async (selectedRating = rating) => {
+  const confirmRating = useCallback((selectedRating = rating, options?: { immediate?: boolean }) => {
     if (!session || !current || !selectedRating) return
+    if (pendingCommitRef.current || flushingCommitRef.current) return
     hasInteractedRef.current = true
-    setBusy(true)
-    setBusyAction('confirm')
     setConfirmError('')
-    try {
-      const next = await confirmReviewRating(token, session.id, current.sessionItemId, selectedRating)
-      removeReviewDraft(current.sessionItemId, undefined, userId)
-      setSessionRatings((prev) => [...prev, selectedRating])
-      setLastConfirmedNotice(
-        next.lastConfirmedSchedule
-          ? formatConfirmedScheduleMessage(next.lastConfirmedSchedule)
-          : '',
-      )
-      applySession(next)
-      if (historyLoaded) {
-        getReviewHistory(token)
-          .then((res) => setHistory(res.items))
-          .catch(() => {
-            // Keep existing history if silent background refresh fails
-          })
-      }
-    } catch (reason) {
-      setConfirmError(message(reason))
-    } finally {
-      setBusy(false)
-      setBusyAction(null)
-    }
-  }, [applySession, current, historyLoaded, rating, session, token, userId])
+    setLastConfirmedNotice('')
 
-  // Keyboard shortcuts for rating selection (1-4) and confirmation (Enter / Ctrl+Enter) (F3)
+    const preview = current.ratingPreviews?.[selectedRating]
+    const intervalLabel = preview ? formatIntervalShort(preview.intervalDays, preview.intervalHours) : ''
+    const timerId = options?.immediate
+      ? null
+      : window.setTimeout(() => {
+          void flushPendingCommit()
+        }, RATING_COMMIT_DELAY_MS)
+    const pending: PendingRatingCommit = {
+      sessionId: session.id,
+      sessionItemId: current.sessionItemId,
+      rating: selectedRating,
+      intervalLabel,
+      timerId,
+    }
+    pendingCommitRef.current = pending
+    if (options?.immediate) {
+      void flushPendingCommit()
+      return
+    }
+    setPendingCommit(pending)
+    setRatingAnnouncement(
+      intervalLabel
+        ? `Rated ${selectedRating}. Next recall in ${intervalLabel}. Saving shortly — press Control+Z or choose Undo to revert.`
+        : `Rated ${selectedRating}. Saving shortly — press Control+Z or choose Undo to revert.`,
+    )
+  }, [current, flushPendingCommit, rating, session])
+
+  // Keyboard shortcuts for rating selection (1-4), Undo (Ctrl/Cmd+Z), and confirmation (Enter / Ctrl+Enter) (F3, A9)
   useEffect(() => {
     if (!isVisible || !readyToConfirm || busy || anyDialogOpen) return
 
@@ -538,10 +706,23 @@ export function ReviewFlow({
         (tag === 'INPUT' && !isRadio) ||
         Boolean(target?.isContentEditable)
 
-      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-        if (!isTextField && rating) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+        if (!isTextField && pendingCommitRef.current) {
           event.preventDefault()
-          void confirmRating(rating)
+          undoPendingCommit()
+        }
+        return
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+        if (!isTextField) {
+          if (pendingCommitRef.current) {
+            event.preventDefault()
+            void flushPendingCommit()
+          } else if (rating) {
+            event.preventDefault()
+            confirmRating(rating)
+          }
         }
         return
       }
@@ -550,14 +731,17 @@ export function ReviewFlow({
 
       if (event.key === 'Enter') {
         if (isTextField || tag === 'BUTTON' || tag === 'A') return
-        if (rating) {
+        if (pendingCommitRef.current) {
           event.preventDefault()
-          void confirmRating(rating)
+          void flushPendingCommit()
+        } else if (rating) {
+          event.preventDefault()
+          confirmRating(rating)
         }
         return
       }
 
-      if (isTextField) return
+      if (isTextField || pendingCommitRef.current || !singleKeyShortcutsEnabled) return
 
       const matched = ratingOptions.find((option) => option.shortcut === event.key)
       if (matched) {
@@ -575,7 +759,7 @@ export function ReviewFlow({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [anyDialogOpen, busy, confirmRating, current, isVisible, rating, readyToConfirm])
+  }, [anyDialogOpen, busy, confirmRating, current, flushPendingCommit, isVisible, rating, readyToConfirm, singleKeyShortcutsEnabled, undoPendingCommit])
 
   function handleAnswerChange(nextValue: string) {
     setAnswer(nextValue)
@@ -589,6 +773,10 @@ export function ReviewFlow({
     if (!session || !current || !submittedAnswer.trim()) {
       setComposerError('Enter an answer before submitting.')
       return
+    }
+    if (pendingCommitRef.current || flushingCommitRef.current) {
+      const flushed = await flushPendingCommit()
+      if (flushed && !flushed.ok) return
     }
     hasInteractedRef.current = true
     setBusy(true)
@@ -631,6 +819,13 @@ export function ReviewFlow({
     if (!session) return
     hasInteractedRef.current = true
     setEndDialogOpen(false)
+    if (pendingCommitRef.current || flushingCommitRef.current) {
+      const flushed = await flushPendingCommit()
+      if (flushed && !flushed.ok) return
+      if (flushed && flushed.ok && !flushed.session.currentItem) {
+        return
+      }
+    }
     setBusy(true)
     setBusyAction('end')
     setSessionError('')
@@ -670,10 +865,19 @@ export function ReviewFlow({
     await loadHistory()
   }
 
+  const isItemDirty = Boolean(
+    editingItem &&
+      (itemDraft.prompt !== editingItem.prompt ||
+        itemDraft.exerciseType !== editingItem.exerciseType ||
+        itemDraft.referenceAnswer !== editingItem.referenceAnswer ||
+        itemDraft.evaluationRubric !== editingItem.evaluationRubric),
+  )
+
   async function openItemEditor(retrievalItemId: string, context: 'active' | 'history') {
     setEditingContext(context)
     setSpoilersRevealed(context === 'history' || Boolean(evaluation))
     setDeactivateConfirmOpen(false)
+    setDiscardEditConfirmOpen(false)
     setItemEditorOpen(true)
     setItemLoading(true)
     setItemError('')
@@ -695,13 +899,25 @@ export function ReviewFlow({
     }
   }
 
-  function closeItemEditor() {
+  function requestCloseItemEditor() {
+    if (itemBusy) return
+    if (editingContext !== 'active' && isItemDirty) {
+      setDiscardEditConfirmOpen(true)
+      return
+    }
     setItemEditorOpen(false)
     setDeactivateConfirmOpen(false)
+    setDiscardEditConfirmOpen(false)
+  }
+
+  function confirmDiscardItemEditor() {
+    setItemEditorOpen(false)
+    setDeactivateConfirmOpen(false)
+    setDiscardEditConfirmOpen(false)
   }
 
   async function saveItemEdit() {
-    if (!editingItem) return
+    if (!editingItem || editingContext === 'active') return
     setItemBusy(true)
     setItemError('')
     setItemNotice('')
@@ -735,7 +951,7 @@ export function ReviewFlow({
   }
 
   async function toggleItemActive() {
-    if (!editingItem) return
+    if (!editingItem || editingContext === 'active') return
     setItemBusy(true)
     setItemError('')
     setItemNotice('')
@@ -765,13 +981,16 @@ export function ReviewFlow({
   const selectedIntervalLabel = selectedPreview
     ? formatIntervalShort(selectedPreview.intervalDays, selectedPreview.intervalHours)
     : ''
+  const isPendingCurrent = Boolean(pendingCommit && current && pendingCommit.sessionItemId === current.sessionItemId)
   const confirmButtonLabel = busy && busyAction === 'confirm'
     ? 'Saving review…'
-    : rating
-      ? selectedIntervalLabel
-        ? `Confirm ${rating} · next in ${selectedIntervalLabel}`
-        : `Confirm ${rating}`
-      : 'Confirm rating'
+    : isPendingCurrent
+      ? 'Saving shortly…'
+      : rating
+        ? selectedIntervalLabel
+          ? `Confirm ${rating} · next in ${selectedIntervalLabel}`
+          : `Confirm ${rating}`
+        : 'Confirm rating'
 
   const activeConceptId = fellBackToAllDue ? null : conceptId
   const scopeLabel = includeEarlyNew
@@ -852,8 +1071,50 @@ export function ReviewFlow({
           {sessionError}
         </Alert>
       )}
-      {lastConfirmedNotice && (
-        <Alert severity="success" role="status">
+      {pendingCommit && (
+        <Alert
+          severity="success"
+          role="status"
+          action={
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <Button
+                color="inherit"
+                size="small"
+                disabled={busy}
+                onClick={undoPendingCommit}
+                sx={{ minHeight: 44, fontWeight: 600 }}
+              >
+                Undo
+              </Button>
+              <Button
+                color="inherit"
+                size="small"
+                disabled={busy}
+                onClick={() => void flushPendingCommit()}
+                sx={{ minHeight: 44 }}
+              >
+                Continue now
+              </Button>
+            </Stack>
+          }
+          sx={{ alignItems: { xs: 'flex-start', sm: 'center' } }}
+        >
+          {pendingCommit.intervalLabel
+            ? `Saving ${pendingCommit.rating} rating · next recall in ${pendingCommit.intervalLabel}…`
+            : `Saving ${pendingCommit.rating} rating…`}
+          {!isMobile && (
+            <Typography component="span" variant="caption" sx={{ display: 'block', opacity: 0.85 }}>
+              Press Ctrl+Z or Cmd+Z to undo before it saves.
+            </Typography>
+          )}
+        </Alert>
+      )}
+      {!pendingCommit && lastConfirmedNotice && (
+        <Alert
+          severity="success"
+          role="status"
+          onClose={() => setLastConfirmedNotice('')}
+        >
           {lastConfirmedNotice}
         </Alert>
       )}
@@ -872,13 +1133,14 @@ export function ReviewFlow({
         </SectionPaper>
       )}
 
-      {/* Pre-session / Caught-up landing state (F10, F21) */}
+      {/* Pre-session / Caught-up landing state (F10, F21, F24) */}
       {!session && !loading && (() => {
         const hasDueItems = dueCount !== null && dueCount > 0
         const isKnownCaughtUp = !sessionError && !hasDueItems && (noDueItems || dueCount === 0)
         const emptyState = isKnownCaughtUp
           ? getEmptyStateMessage(activeRetrievalItems, nextDueAt)
           : null
+        const hasEarlyPractice = Boolean(emptyState && !emptyState.isNoItemsYet && upcomingNewCount > 0 && onStartEarlyPractice)
 
         return (
           <SectionPaper>
@@ -928,7 +1190,7 @@ export function ReviewFlow({
                     Open Sources
                   </Button>
                 )}
-                {emptyState && !emptyState.isNoItemsYet && upcomingNewCount > 0 && onStartEarlyPractice && (
+                {hasEarlyPractice && (
                   <Button
                     variant="contained"
                     onClick={onStartEarlyPractice}
@@ -937,14 +1199,25 @@ export function ReviewFlow({
                     Practice new items ({upcomingNewCount})
                   </Button>
                 )}
-                <Button
-                  variant={emptyState ? 'outlined' : 'contained'}
-                  onClick={() => void loadSession()}
-                  disabled={loading}
-                  sx={{ minHeight: 44 }}
-                >
-                  Start or resume review
-                </Button>
+                {emptyState && !emptyState.isNoItemsYet && onOpenCapture && (
+                  <Button
+                    variant={hasEarlyPractice ? 'outlined' : 'contained'}
+                    onClick={onOpenCapture}
+                    sx={{ minHeight: 44 }}
+                  >
+                    Capture notes
+                  </Button>
+                )}
+                {!isKnownCaughtUp && (
+                  <Button
+                    variant="contained"
+                    onClick={() => void loadSession()}
+                    disabled={loading}
+                    sx={{ minHeight: 44 }}
+                  >
+                    Start or resume review
+                  </Button>
+                )}
               </Stack>
             </Stack>
           </SectionPaper>
@@ -955,38 +1228,111 @@ export function ReviewFlow({
       {session && !current && (() => {
         const remainingDue = session.remainingDueCount ?? 0
         const endedEarly = session.progress.completedItems < session.progress.totalItems
-        const ratingSummary = sessionRatings.length === session.progress.completedItems
-          ? formatSessionRatingSummary(sessionRatings)
-          : ''
+        const ratingBreakdown = sessionRatings.length === session.progress.completedItems
+          ? getSessionRatingBreakdown(sessionRatings)
+          : []
         const nextRecallLine = formatFutureNextRecall(nextDueAt)
 
         return (
           <SectionPaper>
-            <Stack spacing={1.75} sx={{ alignItems: 'flex-start' }}>
-              <Typography
-                ref={summaryHeadingRef}
-                tabIndex={-1}
-                component="h3"
-                variant="h6"
-                sx={{ '&:focus': { outline: 'none' } }}
-              >
-                {endedEarly ? 'Session ended' : 'Session complete'}
-              </Typography>
-              <Typography variant="body1" color="text.secondary">
-                {remainingDue > 0
-                  ? `${remainingDue} due ${remainingDue === 1 ? 'item remains' : 'items remain'} for recall.`
-                  : 'All caught up. No due items remain.'}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {endedEarly
-                  ? `Completed ${session.progress.completedItems} of ${session.progress.totalItems} ${session.progress.totalItems === 1 ? 'item' : 'items'} in this session${ratingSummary ? ` · ${ratingSummary}` : ''}.`
-                  : `Completed ${session.progress.completedItems} ${session.progress.completedItems === 1 ? 'item' : 'items'} in this session${ratingSummary ? ` · ${ratingSummary}` : ''}.`}
-              </Typography>
-              {remainingDue === 0 && nextRecallLine && (
-                <Typography variant="body2" sx={{ fontWeight: 500, color: 'text.primary' }}>
-                  {nextRecallLine}
+            <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+                <Box
+                  aria-hidden="true"
+                  sx={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: '50%',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    bgcolor: (t) =>
+                      endedEarly
+                        ? (t.palette.surface?.subtle ?? t.palette.action.hover)
+                        : alpha(t.palette.success.main, t.palette.mode === 'dark' ? 0.18 : 0.12),
+                    color: endedEarly ? 'text.secondary' : 'success.main',
+                  }}
+                >
+                  <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    {endedEarly ? (
+                      <>
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M9.5 9.5v5" />
+                        <path d="M14.5 9.5v5" />
+                      </>
+                    ) : (
+                      <path d="M5 13l4.5 4.5L19 7.5" />
+                    )}
+                  </svg>
+                </Box>
+                <Stack spacing={0.25}>
+                  <Typography
+                    ref={summaryHeadingRef}
+                    tabIndex={-1}
+                    component="h2"
+                    variant="h5"
+                    sx={{ '&:focus': { outline: 'none' } }}
+                  >
+                    {endedEarly ? 'Session ended' : 'Session complete'}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {remainingDue > 0
+                      ? `${remainingDue} due ${remainingDue === 1 ? 'item remains' : 'items remain'} for recall.`
+                      : 'All caught up. No due items remain.'}
+                  </Typography>
+                </Stack>
+              </Stack>
+
+              <Stack spacing={1.25} sx={{ width: '100%' }}>
+                <Typography variant="body2" color="text.secondary">
+                  {endedEarly
+                    ? `Completed ${session.progress.completedItems} of ${session.progress.totalItems} ${session.progress.totalItems === 1 ? 'item' : 'items'} in this session.`
+                    : `Completed ${session.progress.completedItems} ${session.progress.completedItems === 1 ? 'item' : 'items'} in this session.`}
                 </Typography>
+                {ratingBreakdown.length > 0 && (
+                  <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }} aria-label="Session rating breakdown">
+                    {ratingBreakdown.map(({ rating: r, count }) => (
+                      <Chip
+                        key={r}
+                        size="small"
+                        variant="outlined"
+                        color={getRatingChipColor(r)}
+                        label={`${count} ${r}`}
+                        sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
+                      />
+                    ))}
+                  </Stack>
+                )}
+              </Stack>
+
+              {remainingDue === 0 && nextRecallLine && (
+                <Box
+                  sx={{
+                    width: '100%',
+                    px: 1.75,
+                    py: 1.25,
+                    borderRadius: '0 8px 8px 0',
+                    bgcolor: 'surface.subtle',
+                    borderLeft: 3,
+                    borderColor: 'primary.main',
+                  }}
+                >
+                  <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                    {nextRecallLine}
+                  </Typography>
+                </Box>
               )}
+
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} useFlexGap sx={{ width: { xs: '100%', sm: 'auto' }, pt: 0.5, flexWrap: 'wrap' }}>
                 {remainingDue > 0 && (
                   <Button
@@ -1003,12 +1349,21 @@ export function ReviewFlow({
                   </Button>
                 )}
                 {onOpenCapture && (
-                  <Button variant="outlined" onClick={onOpenCapture} sx={{ minHeight: 44 }}>
+                  <Button
+                    variant={remainingDue === 0 ? 'contained' : 'outlined'}
+                    onClick={onOpenCapture}
+                    sx={{ minHeight: 44 }}
+                  >
                     Capture notes
                   </Button>
                 )}
                 {onOpenProgress && (
-                  <Button variant="outlined" color="secondary" onClick={onOpenProgress} sx={{ minHeight: 44 }}>
+                  <Button
+                    variant={remainingDue === 0 && !onOpenCapture ? 'contained' : 'outlined'}
+                    color={remainingDue === 0 && !onOpenCapture ? 'primary' : 'secondary'}
+                    onClick={onOpenProgress}
+                    sx={{ minHeight: 44 }}
+                  >
                     View progress
                   </Button>
                 )}
@@ -1018,11 +1373,11 @@ export function ReviewFlow({
         )
       })()}
 
-      {/* Active recall item */}
+      {/* Active recall item — single cohesive sheet (F11, F26, A13) */}
       {session && current && (
-        <Stack spacing={2}>
-          {/* Tutor question card (F11, F15, F17, F23) */}
-          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
+        <SectionPaper sx={{ p: { xs: 2, sm: 3 } }}>
+          <Stack spacing={2.5} divider={<Divider />}>
+            {/* Tutor question header & prompt (F11, F15, F17, F23, F26) */}
             <Stack spacing={1.25}>
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
                 <Stack spacing={0.25}>
@@ -1041,294 +1396,318 @@ export function ReviewFlow({
                 <Button
                   size="small"
                   variant="text"
-                  disabled={busy || itemLoading}
+                  disabled={busy || itemLoading || isPendingCurrent}
                   onClick={() => void openItemEditor(current.retrievalItemId, 'active')}
                   sx={{ minHeight: 44, flexShrink: 0 }}
                 >
                   Edit item
                 </Button>
               </Stack>
-              <Typography component="h3" variant="h6" sx={{ lineHeight: 1.45, overflowWrap: 'anywhere' }}>
+              <Typography
+                component="h2"
+                sx={{
+                  fontSize: { xs: '1.2rem', sm: '1.25rem' },
+                  fontWeight: 600,
+                  lineHeight: 1.45,
+                  maxWidth: '62ch',
+                  overflowWrap: 'anywhere',
+                }}
+              >
                 {current.prompt}
               </Typography>
             </Stack>
-          </Paper>
 
-          {/* Learner initial answer bubble */}
-          {evaluation && current.answer && (
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <Paper
-                variant="outlined"
-                sx={{
-                  p: { xs: 1.75, sm: 2 },
-                  borderRadius: 3,
-                  maxWidth: { xs: '94%', sm: '85%' },
-                  bgcolor: 'surface.subtle',
-                  borderColor: 'divider',
-                }}
-              >
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
-                  Your answer
-                </Typography>
-                <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                  {current.answer}
-                </Typography>
-              </Paper>
-            </Box>
-          )}
+            {/* Conversational transcript & grounded evaluation (F1, F7, F8, F11, F12, F25) */}
+            {evaluation && (() => {
+              const verdict = getVerdictPresentation(evaluation.correctness)
+              const hasRubricDetails = Boolean(
+                evaluation.completeness && evaluation.conceptualUnderstanding && evaluation.relevance,
+              )
 
-          {/* Completed follow-up turns rendered chronologically BEFORE the latest evaluation (F1) */}
-          {evaluation && current.followUpTurns && current.followUpTurns.length > 0 ? (
-            current.followUpTurns.map((turn, index) => (
-              <Stack key={`follow-up-turn-${index}`} spacing={1.5}>
-                {turn.question && (
-                  <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
-                      Follow-up question {current.followUpTurns!.length > 1 || evaluation.followUpQuestion ? index + 1 : ''}
-                    </Typography>
-                    <Typography variant="body1" sx={{ overflowWrap: 'anywhere' }}>{turn.question}</Typography>
-                  </Paper>
-                )}
-                <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <Paper
-                    variant="outlined"
-                    sx={{
-                      p: { xs: 1.75, sm: 2 },
-                      borderRadius: 3,
-                      maxWidth: { xs: '94%', sm: '85%' },
-                      bgcolor: 'surface.subtle',
-                      borderColor: 'divider',
-                    }}
-                  >
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
-                      Your follow-up
-                    </Typography>
-                    <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                      {turn.answer}
-                    </Typography>
-                  </Paper>
-                </Box>
-              </Stack>
-            ))
-          ) : (
-            evaluation && current.followUpAnswer && (
-              <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <Paper
-                  variant="outlined"
-                  sx={{
-                    p: { xs: 1.75, sm: 2 },
-                    borderRadius: 3,
-                    maxWidth: { xs: '94%', sm: '85%' },
-                    bgcolor: 'surface.subtle',
-                    borderColor: 'divider',
-                  }}
-                >
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
-                    Your follow-up
-                  </Typography>
-                  <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                    {current.followUpAnswer}
-                  </Typography>
-                </Paper>
-              </Box>
-            )
-          )}
-
-          {/* Latest tutor grounded evaluation card (F1, F7, F8, F11, F25) */}
-          {evaluation && (() => {
-            const verdict = getVerdictPresentation(evaluation.correctness)
-            const hasRubricDetails = Boolean(
-              evaluation.completeness && evaluation.conceptualUnderstanding && evaluation.relevance,
-            )
-
-            return (
-              <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
-                <Stack spacing={1.5}>
-                  <Box
-                    sx={{
-                      p: 1.5,
-                      borderRadius: 2,
-                      border: 1,
-                      borderColor: (t) => alpha(t.palette[verdict.tone].main, t.palette.mode === 'dark' ? 0.35 : 0.25),
-                      bgcolor: (t) => alpha(t.palette[verdict.tone].main, t.palette.mode === 'dark' ? 0.12 : 0.06),
-                    }}
-                  >
-                    <Stack spacing={0.75}>
-                      <Box>
-                        <Chip
-                          size="small"
-                          color={verdict.tone}
-                          variant="outlined"
-                          label={verdict.label}
-                          sx={{ fontWeight: 600 }}
-                        />
+              return (
+                <Stack spacing={2}>
+                  {/* Learner initial answer inset */}
+                  {current.answer && (
+                    <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <Box
+                        sx={{
+                          p: { xs: 1.5, sm: 2 },
+                          borderRadius: 2,
+                          maxWidth: { xs: '94%', sm: '85%' },
+                          bgcolor: 'surface.subtle',
+                        }}
+                      >
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                          Your answer
+                        </Typography>
+                        <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                          {current.answer}
+                        </Typography>
                       </Box>
-                      <Typography variant="body1" sx={{ overflowWrap: 'anywhere' }}>
-                        {evaluation.feedback}
-                      </Typography>
-                    </Stack>
-                  </Box>
-
-                  {evaluation.omissions.length > 0 && (
-                    <Stack spacing={1}>
-                      {evaluation.omissions.map((finding, index) => (
-                        <Box
-                          key={`omission-${index}`}
-                          sx={{
-                            p: 1.25,
-                            borderRadius: 2,
-                            border: 1,
-                            borderColor: (t) => alpha(t.palette.warning.main, t.palette.mode === 'dark' ? 0.35 : 0.28),
-                            bgcolor: (t) => alpha(t.palette.warning.main, t.palette.mode === 'dark' ? 0.08 : 0.05),
-                          }}
-                        >
-                          <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                            <strong>Missing detail:</strong> {finding.description}
-                          </Typography>
-                          {finding.evidence && (
-                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, overflowWrap: 'anywhere' }}>
-                              From your notes: “{finding.evidence}”
-                            </Typography>
-                          )}
-                        </Box>
-                      ))}
-                    </Stack>
+                    </Box>
                   )}
 
-                  {evaluation.misconceptions.length > 0 && (
-                    <Stack spacing={1}>
-                      {evaluation.misconceptions.map((finding, index) => (
-                        <Box
-                          key={`misconception-${index}`}
-                          sx={{
-                            p: 1.25,
-                            borderRadius: 2,
-                            border: 1,
-                            borderColor: (t) => alpha(t.palette.error.main, t.palette.mode === 'dark' ? 0.35 : 0.28),
-                            bgcolor: (t) => alpha(t.palette.error.main, t.palette.mode === 'dark' ? 0.08 : 0.05),
-                          }}
-                        >
-                          {finding.learnerAnswerQuote && (
-                            <Typography variant="body2" color="text.secondary" sx={{ mb: 0.25, overflowWrap: 'anywhere' }}>
-                              You wrote: “{finding.learnerAnswerQuote}”.
-                            </Typography>
-                          )}
-                          <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                            <strong>From your notes:</strong> {finding.description}
-                          </Typography>
-                          {finding.evidence && (
-                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, overflowWrap: 'anywhere' }}>
-                              Source excerpt: “{finding.evidence}”
-                            </Typography>
-                          )}
-                        </Box>
-                      ))}
-                    </Stack>
-                  )}
-
-                  {(hasRubricDetails || evaluation.evidenceUsed.length > 0) && (
-                    <Stack spacing={1}>
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                        {evaluation.evidenceUsed.length > 0 && (
-                          <Button
-                            size="small"
-                            variant="text"
-                            aria-expanded={evidenceOpen}
-                            onClick={() => setEvidenceOpen((open) => !open)}
-                            sx={{ px: 1, minHeight: 44 }}
-                          >
-                            {evidenceOpen
-                              ? 'Hide source evidence'
-                              : `Source evidence (${evaluation.evidenceUsed.length})`}
-                          </Button>
-                        )}
-                        {hasRubricDetails && (
-                          <Button
-                            size="small"
-                            variant="text"
-                            color="secondary"
-                            aria-expanded={rubricDetailsOpen}
-                            onClick={() => setRubricDetailsOpen((open) => !open)}
-                            sx={{ px: 1, minHeight: 44 }}
-                          >
-                            {rubricDetailsOpen ? 'Hide evaluation details' : 'Evaluation details'}
-                          </Button>
-                        )}
-                      </Stack>
-
-                      {hasRubricDetails && (
-                        <Collapse in={rubricDetailsOpen}>
-                          <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', pt: 0.5 }}>
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              label={`Correctness: ${formatCorrectnessLabel(evaluation.correctness)}`}
-                            />
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              label={`Completeness: ${formatCompletenessLabel(evaluation.completeness!)}`}
-                            />
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              label={`Conceptual understanding: ${formatUnderstandingLabel(evaluation.conceptualUnderstanding!)}`}
-                            />
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              label={`Relevance: ${formatRelevanceLabel(evaluation.relevance!)}`}
-                            />
-                          </Stack>
-                        </Collapse>
-                      )}
-
-                      {evaluation.evidenceUsed.length > 0 && (
-                        <Collapse in={evidenceOpen}>
-                          <Stack
-                            spacing={0.75}
+                  {/* Completed follow-up turns rendered chronologically BEFORE the latest evaluation (F1) */}
+                  {current.followUpTurns && current.followUpTurns.length > 0 ? (
+                    current.followUpTurns.map((turn, index) => (
+                      <Stack key={`follow-up-turn-${index}`} spacing={1.5}>
+                        {turn.question && (
+                          <Box
                             sx={{
-                              p: 1.5,
-                              borderRadius: 2,
-                              bgcolor: 'surface.subtle',
-                              border: 1,
+                              pl: 1.75,
+                              py: 0.5,
+                              borderLeft: 3,
                               borderColor: 'divider',
                             }}
                           >
-                            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                              From your saved notes
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                              Follow-up question {current.followUpTurns!.length > 1 || evaluation.followUpQuestion ? index + 1 : ''}
                             </Typography>
-                            {evaluation.evidenceUsed.map((excerpt, index) => (
-                              <Typography key={`evidence-${index}`} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                                “{excerpt}”
-                              </Typography>
-                            ))}
-                          </Stack>
-                        </Collapse>
-                      )}
-                    </Stack>
+                            <Typography variant="body1" sx={{ overflowWrap: 'anywhere', maxWidth: '65ch' }}>
+                              {turn.question}
+                            </Typography>
+                          </Box>
+                        )}
+                        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <Box
+                            sx={{
+                              p: { xs: 1.5, sm: 2 },
+                              borderRadius: 2,
+                              maxWidth: { xs: '94%', sm: '85%' },
+                              bgcolor: 'surface.subtle',
+                            }}
+                          >
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                              Your follow-up
+                            </Typography>
+                            <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                              {turn.answer}
+                            </Typography>
+                          </Box>
+                        </Box>
+                      </Stack>
+                    ))
+                  ) : (
+                    current.followUpAnswer && (
+                      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <Box
+                          sx={{
+                            p: { xs: 1.5, sm: 2 },
+                            borderRadius: 2,
+                            maxWidth: { xs: '94%', sm: '85%' },
+                            bgcolor: 'surface.subtle',
+                          }}
+                        >
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                            Your follow-up
+                          </Typography>
+                          <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                            {current.followUpAnswer}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    )
                   )}
+
+                  {/* Evaluation feedback block with top programmatic focus target (F12) */}
+                  <Stack spacing={1.5}>
+                    <Box
+                      ref={evaluationHeadingRef}
+                      tabIndex={-1}
+                      sx={{
+                        px: 1.75,
+                        py: 1.5,
+                        borderRadius: '0 8px 8px 0',
+                        borderLeft: 3,
+                        borderColor: (t) => t.palette[verdict.tone].main,
+                        bgcolor: (t) => alpha(t.palette[verdict.tone].main, t.palette.mode === 'dark' ? 0.1 : 0.05),
+                        '&:focus': { outline: 'none' },
+                      }}
+                    >
+                      <Stack spacing={0.75}>
+                        <Box>
+                          <Chip
+                            size="small"
+                            color={verdict.tone}
+                            variant="outlined"
+                            label={verdict.label}
+                            sx={{ fontWeight: 600 }}
+                          />
+                        </Box>
+                        <Typography variant="body1" sx={{ overflowWrap: 'anywhere', maxWidth: '68ch' }}>
+                          {evaluation.feedback}
+                        </Typography>
+                      </Stack>
+                    </Box>
+
+                    {evaluation.omissions.length > 0 && (
+                      <Stack spacing={1}>
+                        {evaluation.omissions.map((finding, index) => (
+                          <Box
+                            key={`omission-${index}`}
+                            sx={{
+                              px: 1.5,
+                              py: 1,
+                              borderRadius: '0 8px 8px 0',
+                              borderLeft: 3,
+                              borderColor: 'warning.main',
+                              bgcolor: (t) => alpha(t.palette.warning.main, t.palette.mode === 'dark' ? 0.08 : 0.04),
+                            }}
+                          >
+                            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                              <strong>Missing detail:</strong> {finding.description}
+                            </Typography>
+                            {finding.evidence && (
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, overflowWrap: 'anywhere' }}>
+                                From your notes: “{finding.evidence}”
+                              </Typography>
+                            )}
+                          </Box>
+                        ))}
+                      </Stack>
+                    )}
+
+                    {evaluation.misconceptions.length > 0 && (
+                      <Stack spacing={1}>
+                        {evaluation.misconceptions.map((finding, index) => (
+                          <Box
+                            key={`misconception-${index}`}
+                            sx={{
+                              px: 1.5,
+                              py: 1,
+                              borderRadius: '0 8px 8px 0',
+                              borderLeft: 3,
+                              borderColor: (t) => alpha(t.palette.error.main, t.palette.mode === 'dark' ? 0.8 : 0.72),
+                              bgcolor: (t) => alpha(t.palette.error.main, t.palette.mode === 'dark' ? 0.07 : 0.04),
+                            }}
+                          >
+                            {finding.learnerAnswerQuote && (
+                              <Typography variant="body2" color="text.secondary" sx={{ mb: 0.25, overflowWrap: 'anywhere' }}>
+                                You wrote: “{finding.learnerAnswerQuote}”.
+                              </Typography>
+                            )}
+                            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                              <strong>From your notes:</strong> {finding.description}
+                            </Typography>
+                            {finding.evidence && (
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, overflowWrap: 'anywhere' }}>
+                                Source excerpt: “{finding.evidence}”
+                              </Typography>
+                            )}
+                          </Box>
+                        ))}
+                      </Stack>
+                    )}
+
+                    {(hasRubricDetails || evaluation.evidenceUsed.length > 0) && (
+                      <Stack spacing={1}>
+                        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                          {evaluation.evidenceUsed.length > 0 && (
+                            <Button
+                              size="small"
+                              variant="text"
+                              aria-expanded={evidenceOpen}
+                              onClick={() => setEvidenceOpen((open) => !open)}
+                              sx={{ px: 1, minHeight: 44 }}
+                            >
+                              {evidenceOpen
+                                ? 'Hide source evidence'
+                                : `Source evidence (${evaluation.evidenceUsed.length})`}
+                            </Button>
+                          )}
+                          {hasRubricDetails && (
+                            <Button
+                              size="small"
+                              variant="text"
+                              color="secondary"
+                              aria-expanded={rubricDetailsOpen}
+                              onClick={() => setRubricDetailsOpen((open) => !open)}
+                              sx={{ px: 1, minHeight: 44 }}
+                            >
+                              {rubricDetailsOpen ? 'Hide evaluation details' : 'Evaluation details'}
+                            </Button>
+                          )}
+                        </Stack>
+
+                        {hasRubricDetails && (
+                          <Collapse in={rubricDetailsOpen}>
+                            <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', pt: 0.5 }}>
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                label={`Correctness: ${formatCorrectnessLabel(evaluation.correctness)}`}
+                              />
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                label={`Completeness: ${formatCompletenessLabel(evaluation.completeness!)}`}
+                              />
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                label={`Conceptual understanding: ${formatUnderstandingLabel(evaluation.conceptualUnderstanding!)}`}
+                              />
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                label={`Relevance: ${formatRelevanceLabel(evaluation.relevance!)}`}
+                              />
+                            </Stack>
+                          </Collapse>
+                        )}
+
+                        {evaluation.evidenceUsed.length > 0 && (
+                          <Collapse in={evidenceOpen}>
+                            <Stack
+                              spacing={0.75}
+                              sx={{
+                                p: 1.5,
+                                borderRadius: 2,
+                                bgcolor: 'surface.subtle',
+                              }}
+                            >
+                              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                                From your saved notes
+                              </Typography>
+                              {evaluation.evidenceUsed.map((excerpt, index) => (
+                                <Typography key={`evidence-${index}`} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                                  “{excerpt}”
+                                </Typography>
+                              ))}
+                            </Stack>
+                          </Collapse>
+                        )}
+                      </Stack>
+                    )}
+
+                    {/* Current optional conversational follow-up question (F20) */}
+                    {evaluation.followUpQuestion && !followUpSkipped && (
+                      <Box
+                        sx={{
+                          pt: 1.5,
+                          pl: 1.75,
+                          borderLeft: 3,
+                          borderColor: 'primary.main',
+                        }}
+                      >
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+                          Optional follow-up · turn {(current.followUpTurns?.length ?? 0) + 1} of 2
+                        </Typography>
+                        <Typography variant="body1" sx={{ overflowWrap: 'anywhere', maxWidth: '65ch' }}>
+                          {evaluation.followUpQuestion}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                          Clarify your answer, or skip straight to rating with no penalty.
+                        </Typography>
+                      </Box>
+                    )}
+                  </Stack>
                 </Stack>
-              </Paper>
-            )
-          })()}
+              )
+            })()}
 
-          {/* Current optional conversational follow-up question (F20) */}
-          {evaluation?.followUpQuestion && !followUpSkipped && (
-            <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
-                Optional follow-up · turn {(current.followUpTurns?.length ?? 0) + 1} of 2
-              </Typography>
-              <Typography variant="body1" sx={{ overflowWrap: 'anywhere' }}>{evaluation.followUpQuestion}</Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
-                Clarify your answer, or skip straight to rating with no penalty.
-              </Typography>
-            </Paper>
-          )}
-
-          {/* Answer / follow-up composer (F3, F5, F9, F16, F19) */}
-          {!readyToConfirm && (
-            <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
+            {/* Answer / follow-up composer (F3, F5, F9, F16, F19) */}
+            {!readyToConfirm && (
               <Box component="form" onSubmit={(event: FormEvent) => void submitAnswer(event)}>
                 <Stack spacing={1.5}>
                   <TextField
@@ -1418,17 +1797,15 @@ export function ReviewFlow({
                   </Stack>
                 </Stack>
               </Box>
-            </Paper>
-          )}
+            )}
 
-          {/* FSRS recall rating confirmation (F2, F3, F5, F11, F12, F18, F19, F22, F24, F26) */}
-          {readyToConfirm && evaluation && (
-            <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, bgcolor: 'background.paper' }}>
+            {/* FSRS recall rating confirmation (F2, F3, F5, F11, F12, F18, F19, F22, F24, F26, A9, A13) */}
+            {readyToConfirm && evaluation && (
               <Box
                 component="form"
                 onSubmit={(event: FormEvent) => {
                   event.preventDefault()
-                  void confirmRating()
+                  confirmRating()
                 }}
               >
                 <Stack spacing={2}>
@@ -1439,7 +1816,8 @@ export function ReviewFlow({
                       sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', mb: 1 }}
                     >
                       <Typography component="legend" variant="subtitle2">
-                        Confirm or change your recall rating{!isMobile && ' (keys 1–4, Enter to confirm)'}
+                        Confirm or change your recall rating
+                        {!isMobile && (singleKeyShortcutsEnabled ? ' (keys 1–4, Enter to confirm)' : ' (Enter to confirm)')}
                       </Typography>
                       <Button
                         type="button"
@@ -1460,8 +1838,6 @@ export function ReviewFlow({
                           p: 1.25,
                           borderRadius: 2,
                           bgcolor: 'surface.subtle',
-                          border: 1,
-                          borderColor: 'divider',
                         }}
                       >
                         <Typography variant="body2" color="text.secondary">
@@ -1477,7 +1853,10 @@ export function ReviewFlow({
                       onChange={(event) => setRating(event.target.value as ReviewRating)}
                       sx={{
                         display: 'grid',
-                        gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' },
+                        gridTemplateColumns: {
+                          xs: 'repeat(2, minmax(0, 1fr))',
+                          sm: 'repeat(4, minmax(0, 1fr))',
+                        },
                         gap: 1.25,
                         '&:focus': { outline: 'none' },
                       }}
@@ -1499,12 +1878,14 @@ export function ReviewFlow({
                         ]
                           .filter(Boolean)
                           .join(' ')
+                        const controlDisabled = busy || isPendingCurrent
 
                         return (
                           <Box
                             key={option.value}
                             component="label"
                             sx={{
+                              minWidth: 0,
                               p: { xs: 1.25, sm: 1.5 },
                               minHeight: 44,
                               borderRadius: 2,
@@ -1513,7 +1894,8 @@ export function ReviewFlow({
                               flexDirection: 'column',
                               justifyContent: 'space-between',
                               gap: 0.75,
-                              cursor: busy ? 'default' : 'pointer',
+                              cursor: controlDisabled ? 'default' : 'pointer',
+                              opacity: controlDisabled && !selected ? 0.65 : 1,
                               borderColor: selected ? 'primary.main' : 'interactiveBorder.main',
                               boxShadow: selected
                                 ? (t) => `0 0 0 1px ${t.palette.primary.main}`
@@ -1526,7 +1908,7 @@ export function ReviewFlow({
                                     )
                                 : 'surface.subtle',
                               transition: 'border-color 150ms ease-out, background-color 150ms ease-out',
-                              '&:hover': busy
+                              '&:hover': controlDisabled
                                 ? undefined
                                 : {
                                     borderColor: selected
@@ -1539,13 +1921,13 @@ export function ReviewFlow({
                               },
                             }}
                           >
-                            <Stack spacing={0.5}>
-                              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                            <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+                              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'space-between', minWidth: 0 }}>
                                 <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
                                   <Radio
                                     size="small"
                                     value={option.value}
-                                    disabled={busy}
+                                    disabled={controlDisabled}
                                     sx={{ p: 0.25, flexShrink: 0 }}
                                     slotProps={{
                                       input: {
@@ -1554,17 +1936,17 @@ export function ReviewFlow({
                                       },
                                     }}
                                   />
-                                  <Typography component="span" sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                                  <Typography component="span" sx={{ fontWeight: 600, fontSize: '0.875rem', overflowWrap: 'anywhere' }}>
                                     {option.value}
                                   </Typography>
                                 </Stack>
-                                {!isMobile && (
+                                {!isMobile && singleKeyShortcutsEnabled && (
                                   <Chip
                                     aria-hidden="true"
                                     size="small"
                                     label={option.shortcut}
                                     variant="outlined"
-                                    sx={{ height: 22, fontSize: '0.72rem' }}
+                                    sx={{ height: 22, fontSize: '0.72rem', flexShrink: 0 }}
                                   />
                                 )}
                               </Stack>
@@ -1576,6 +1958,7 @@ export function ReviewFlow({
                                     fontWeight: 600,
                                     fontVariantNumeric: 'tabular-nums',
                                     color: selected ? 'primary.main' : 'text.primary',
+                                    overflowWrap: 'anywhere',
                                   }}
                                 >
                                   Next recall: {intervalLabel}
@@ -1586,6 +1969,7 @@ export function ReviewFlow({
                                 variant="caption"
                                 sx={{
                                   lineHeight: 1.35,
+                                  overflowWrap: 'anywhere',
                                   color: selected
                                     ? (t) => alpha(t.palette.text.primary, 0.88)
                                     : 'text.secondary',
@@ -1637,7 +2021,7 @@ export function ReviewFlow({
                               color="inherit"
                               size="small"
                               disabled={busy}
-                              onClick={() => void confirmRating(rating)}
+                              onClick={() => confirmRating(rating, { immediate: true })}
                               sx={{ minHeight: 44 }}
                             >
                               Retry
@@ -1654,12 +2038,12 @@ export function ReviewFlow({
                     <Button
                       type="submit"
                       variant="contained"
-                      disabled={busy || !rating}
+                      disabled={busy || !rating || isPendingCurrent}
                       sx={{ minHeight: 44 }}
                     >
                       {confirmButtonLabel}
                     </Button>
-                    {followUpSkipped && evaluation.followUpQuestion && (
+                    {followUpSkipped && evaluation.followUpQuestion && !isPendingCurrent && (
                       <Button
                         type="button"
                         variant="text"
@@ -1678,9 +2062,9 @@ export function ReviewFlow({
                   </Stack>
                 </Stack>
               </Box>
-            </Paper>
-          )}
-        </Stack>
+            )}
+          </Stack>
+        </SectionPaper>
       )}
 
       {/* Collapsible review history (hidden during active recall to preserve single focus — F14, F23) */}
@@ -1829,10 +2213,10 @@ export function ReviewFlow({
         </DialogActions>
       </Dialog>
 
-      {/* Spoiler-guarded item editor Dialog (F4, F6, F11) */}
+      {/* Spoiler-guarded item editor Dialog (F4, F6, F11, F14) */}
       <Dialog
         open={isVisible && itemEditorOpen}
-        onClose={closeItemEditor}
+        onClose={requestCloseItemEditor}
         aria-labelledby="item-editor-dialog-title"
         fullWidth
         maxWidth="sm"
@@ -1841,9 +2225,9 @@ export function ReviewFlow({
         <DialogContent>
           <Stack spacing={1.75} sx={{ pt: 0.75 }}>
             {editingContext === 'active' && (
-              <Typography variant="body2" color="text.secondary">
-                Note: items in an unfinished review session may need the session to finish before edits or deactivation can be saved.
-              </Typography>
+              <Alert severity="info">
+                This item is in an unfinished review session. Complete or end the session before editing or changing its status.
+              </Alert>
             )}
             {itemLoading && (
               <Stack spacing={1} role="status">
@@ -1854,102 +2238,150 @@ export function ReviewFlow({
             )}
             {itemError && <Alert severity="error">{itemError}</Alert>}
             {itemNotice && <Alert severity="success" role="status">{itemNotice}</Alert>}
-            {editingItem && !itemLoading && (
-              <>
-                <TextField
-                  label="Item prompt"
-                  size="small"
-                  fullWidth
-                  multiline
-                  minRows={2}
-                  disabled={itemBusy}
-                  value={itemDraft.prompt}
-                  onChange={(event) => setItemDraft((prev) => ({ ...prev, prompt: event.target.value }))}
-                />
-                {!spoilersRevealed ? (
-                  <Box
-                    sx={{
-                      p: 1.5,
-                      borderRadius: 2,
-                      bgcolor: 'surface.subtle',
-                      border: 1,
-                      borderColor: 'divider',
-                    }}
-                  >
-                    <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-                      <Typography variant="body2" color="text.secondary">
-                        Reference answer and rubric are hidden while this question is unanswered to protect active recall.
-                      </Typography>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={() => setSpoilersRevealed(true)}
-                        sx={{ minHeight: 44 }}
-                      >
-                        Reveal reference answer &amp; rubric
-                      </Button>
-                    </Stack>
-                  </Box>
-                ) : (
-                  <>
-                    <TextField
-                      label="Reference answer"
-                      size="small"
-                      fullWidth
-                      multiline
-                      minRows={2}
-                      disabled={itemBusy}
-                      value={itemDraft.referenceAnswer}
-                      onChange={(event) => setItemDraft((prev) => ({ ...prev, referenceAnswer: event.target.value }))}
-                    />
-                    <TextField
-                      label="Evaluation rubric"
-                      size="small"
-                      fullWidth
-                      multiline
-                      minRows={2}
-                      disabled={itemBusy}
-                      value={itemDraft.evaluationRubric}
-                      onChange={(event) => setItemDraft((prev) => ({ ...prev, evaluationRubric: event.target.value }))}
-                    />
-                  </>
-                )}
+            {editingItem && !itemLoading && (() => {
+              const fieldsDisabled = itemBusy || editingContext === 'active'
+              const allowedExerciseTypes = editingItem.relationship ? ['Connection'] : exerciseTypes
 
-                {deactivateConfirmOpen && editingItem.isActive && (
-                  <>
-                    <Divider />
-                    <Alert severity="warning">
-                      <Stack spacing={1}>
-                        <Typography variant="body2">
-                          Deactivating pauses future FSRS recalls for this question. Your past review history is preserved, and you can reactivate it anytime.
+              return (
+                <>
+                  <TextField
+                    label="Item prompt"
+                    size="small"
+                    fullWidth
+                    multiline
+                    minRows={2}
+                    disabled={fieldsDisabled}
+                    value={itemDraft.prompt}
+                    onChange={(event) => setItemDraft((prev) => ({ ...prev, prompt: event.target.value }))}
+                  />
+                  <TextField
+                    select
+                    label="Exercise type"
+                    size="small"
+                    fullWidth
+                    disabled={fieldsDisabled}
+                    value={itemDraft.exerciseType}
+                    onChange={(event) => setItemDraft((prev) => ({ ...prev, exerciseType: event.target.value }))}
+                  >
+                    {allowedExerciseTypes.map((type) => (
+                      <MenuItem key={type} value={type}>{type}</MenuItem>
+                    ))}
+                  </TextField>
+                  {!spoilersRevealed ? (
+                    <Box
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 2,
+                        bgcolor: 'surface.subtle',
+                      }}
+                    >
+                      <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+                        <Typography variant="body2" color="text.secondary">
+                          Reference answer and rubric are hidden while this question is unanswered to protect active recall.
                         </Typography>
-                        <Stack direction="row" spacing={1}>
-                          <Button
-                            size="small"
-                            variant="contained"
-                            color="warning"
-                            disabled={itemBusy}
-                            onClick={() => void toggleItemActive()}
-                            sx={{ minHeight: 44 }}
-                          >
-                            Confirm deactivate
-                          </Button>
-                          <Button
-                            size="small"
-                            variant="text"
-                            disabled={itemBusy}
-                            onClick={() => setDeactivateConfirmOpen(false)}
-                            sx={{ minHeight: 44 }}
-                          >
-                            Cancel
-                          </Button>
-                        </Stack>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => setSpoilersRevealed(true)}
+                          sx={{ minHeight: 44 }}
+                        >
+                          Reveal reference answer &amp; rubric
+                        </Button>
                       </Stack>
-                    </Alert>
-                  </>
-                )}
-              </>
-            )}
+                    </Box>
+                  ) : (
+                    <>
+                      <TextField
+                        label="Reference answer"
+                        size="small"
+                        fullWidth
+                        multiline
+                        minRows={2}
+                        disabled={fieldsDisabled}
+                        value={itemDraft.referenceAnswer}
+                        onChange={(event) => setItemDraft((prev) => ({ ...prev, referenceAnswer: event.target.value }))}
+                      />
+                      <TextField
+                        label="Evaluation rubric"
+                        size="small"
+                        fullWidth
+                        multiline
+                        minRows={2}
+                        disabled={fieldsDisabled}
+                        value={itemDraft.evaluationRubric}
+                        onChange={(event) => setItemDraft((prev) => ({ ...prev, evaluationRubric: event.target.value }))}
+                      />
+                    </>
+                  )}
+
+                  {discardEditConfirmOpen && isItemDirty && (
+                    <>
+                      <Divider />
+                      <Alert severity="warning">
+                        <Stack spacing={1}>
+                          <Typography variant="body2">
+                            You have unsaved changes to this retrieval item. Discard them and close?
+                          </Typography>
+                          <Stack direction="row" spacing={1}>
+                            <Button
+                              size="small"
+                              variant="contained"
+                              color="warning"
+                              onClick={confirmDiscardItemEditor}
+                              sx={{ minHeight: 44 }}
+                            >
+                              Discard changes
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="text"
+                              onClick={() => setDiscardEditConfirmOpen(false)}
+                              sx={{ minHeight: 44 }}
+                            >
+                              Keep editing
+                            </Button>
+                          </Stack>
+                        </Stack>
+                      </Alert>
+                    </>
+                  )}
+
+                  {deactivateConfirmOpen && editingItem.isActive && (
+                    <>
+                      <Divider />
+                      <Alert severity="warning">
+                        <Stack spacing={1}>
+                          <Typography variant="body2">
+                            Deactivating pauses future FSRS recalls for this question. Your past review history is preserved, and you can reactivate it anytime.
+                          </Typography>
+                          <Stack direction="row" spacing={1}>
+                            <Button
+                              size="small"
+                              variant="contained"
+                              color="warning"
+                              disabled={itemBusy}
+                              onClick={() => void toggleItemActive()}
+                              sx={{ minHeight: 44 }}
+                            >
+                              Confirm deactivate
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="text"
+                              disabled={itemBusy}
+                              onClick={() => setDeactivateConfirmOpen(false)}
+                              sx={{ minHeight: 44 }}
+                            >
+                              Cancel
+                            </Button>
+                          </Stack>
+                        </Stack>
+                      </Alert>
+                    </>
+                  )}
+                </>
+              )
+            })()}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, gap: 1, flexWrap: 'wrap', justifyContent: 'space-between' }}>
@@ -1958,7 +2390,7 @@ export function ReviewFlow({
               size="small"
               variant="outlined"
               color={editingItem.isActive ? 'warning' : 'primary'}
-              disabled={itemBusy || deactivateConfirmOpen}
+              disabled={itemBusy || deactivateConfirmOpen || editingContext === 'active'}
               onClick={() => {
                 if (editingItem.isActive) {
                   setDeactivateConfirmOpen(true)
@@ -1974,14 +2406,14 @@ export function ReviewFlow({
             <Box />
           )}
           <Stack direction="row" spacing={1}>
-            <Button size="small" onClick={closeItemEditor} sx={{ minHeight: 44 }}>
+            <Button size="small" disabled={itemBusy} onClick={requestCloseItemEditor} sx={{ minHeight: 44 }}>
               Close
             </Button>
             {editingItem && !itemLoading && (
               <Button
                 size="small"
                 variant="contained"
-                disabled={itemBusy}
+                disabled={itemBusy || !isItemDirty || editingContext === 'active'}
                 onClick={() => void saveItemEdit()}
                 sx={{ minHeight: 44 }}
               >
