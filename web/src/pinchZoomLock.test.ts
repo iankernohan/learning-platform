@@ -1,29 +1,28 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { installPinchZoomLock } from './pinchZoomLock'
 
 describe('installPinchZoomLock', () => {
-  it('prevents iOS Safari gesture events and multi-touch touchmove while allowing single-finger scroll', () => {
+  it('prevents cancelable iOS Safari gesture events without attaching a non-passive touchmove listener', () => {
+    const addSpy = vi.spyOn(document, 'addEventListener')
     const uninstall = installPinchZoomLock(document)
 
     try {
+      expect(addSpy.mock.calls.some(([type]) => type === 'touchmove')).toBe(false)
+
       for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
         const gestureEvent = new Event(type, { cancelable: true })
         document.dispatchEvent(gestureEvent)
         expect(gestureEvent.defaultPrevented).toBe(true)
       }
 
-      const singleTouchMove = new Event('touchmove', { cancelable: true })
-      Object.defineProperty(singleTouchMove, 'touches', { value: [{}] })
-      document.dispatchEvent(singleTouchMove)
-      expect(singleTouchMove.defaultPrevented).toBe(false)
-
-      const pinchTouchMove = new Event('touchmove', { cancelable: true })
-      Object.defineProperty(pinchTouchMove, 'touches', { value: [{}, {}] })
-      document.dispatchEvent(pinchTouchMove)
-      expect(pinchTouchMove.defaultPrevented).toBe(true)
+      const nonCancelableGesture = new Event('gesturestart', { cancelable: false })
+      const preventSpy = vi.spyOn(nonCancelableGesture, 'preventDefault')
+      document.dispatchEvent(nonCancelableGesture)
+      expect(preventSpy).not.toHaveBeenCalled()
     } finally {
       uninstall()
+      addSpy.mockRestore()
     }
 
     const afterUninstall = new Event('gesturestart', { cancelable: true })

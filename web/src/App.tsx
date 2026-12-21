@@ -460,7 +460,7 @@ function DueReviewStrip({
   onStartReview,
 }: {
   summary: DueSummary | null
-  onStartReview: (conceptId?: string, includeEarlyNew?: boolean, conceptName?: string | null) => void
+  onStartReview: (includeEarlyNew?: boolean) => void
 }) {
   if (!summary) return null
 
@@ -542,7 +542,7 @@ function DueReviewStrip({
             : 'All caught up · no recalls due right now.'}
         </Typography>
         {summary.upcomingNewCount > 0 && (
-          <Button size="small" sx={{ minHeight: 44, px: 1, mr: -1, flexShrink: 0 }} onClick={() => onStartReview(undefined, true)}>
+          <Button size="small" sx={{ minHeight: 44, px: 1, mr: -1, flexShrink: 0 }} onClick={() => onStartReview(true)}>
             {`Practice new items (${summary.upcomingNewCount})`}
           </Button>
         )}
@@ -1514,8 +1514,7 @@ function AppContent() {
               <Stack spacing={{ xs: 2, sm: 2.5 }}>
                 <DueReviewStrip
                   summary={dueSummary}
-                  onStartReview={(conceptId, earlyNew, conceptName) =>
-                    openReview(true, conceptId ?? null, earlyNew ?? false, conceptName ?? null)}
+                  onStartReview={(earlyNew) => openReview(true, null, earlyNew ?? false, null)}
                 />
                 <CaptureCard
                   key={`${session.user.id}-capture`}

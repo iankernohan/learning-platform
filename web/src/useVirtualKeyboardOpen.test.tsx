@@ -9,6 +9,9 @@ function KeyboardProbe({ enabled }: { enabled: boolean }) {
     <div>
       <span data-testid="kb-state">{open ? 'open' : 'closed'}</span>
       <textarea aria-label="Study note" />
+      <input type="text" readOnly aria-label="Read-only field" />
+      <input type="text" disabled aria-label="Disabled field" />
+      <input type="text" inputMode="none" aria-label="No keyboard field" />
       <input type="checkbox" aria-label="Agree" />
       <button type="button">Done</button>
     </div>
@@ -105,8 +108,11 @@ describe('useVirtualKeyboardOpen', () => {
     render(<KeyboardProbe enabled />)
     const textarea = screen.getByLabelText('Study note')
 
-    // Non-text inputs do not trigger keyboard hide
+    // Non-text, readOnly, disabled, and inputMode="none" inputs do not trigger keyboard hide
     fireEvent.focusIn(screen.getByLabelText('Agree'))
+    fireEvent.focusIn(screen.getByLabelText('Read-only field'))
+    fireEvent.focusIn(screen.getByLabelText('Disabled field'))
+    fireEvent.focusIn(screen.getByLabelText('No keyboard field'))
     expect(screen.getByTestId('kb-state').textContent).toBe('closed')
 
     // Focusing textarea immediately hides before keyboard animation finishes
@@ -134,6 +140,64 @@ describe('useVirtualKeyboardOpen', () => {
     act(() => {
       vi.advanceTimersByTime(100)
     })
+    expect(screen.getByTestId('kb-state').textContent).toBe('closed')
+  })
+
+  it('keeps keyboard state open across intermediate visualViewport resizes during the focusin grace window', () => {
+    vi.useFakeTimers()
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+    const vv = createMockVisualViewport(390, 844)
+    mockCoarseTouch(true)
+
+    render(<KeyboardProbe enabled />)
+    const textarea = screen.getByLabelText('Study note')
+
+    fireEvent.focusIn(textarea)
+    expect(screen.getByTestId('kb-state').textContent).toBe('open')
+
+    // Intermediate resize within threshold (e.g. toolbar shift or early animation frame) must not flash closed
+    act(() => {
+      vv.resizeTo(390, 780)
+    })
+    expect(screen.getByTestId('kb-state').textContent).toBe('open')
+
+    // If full shrink never arrives, grace timer restores closed
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(screen.getByTestId('kb-state').textContent).toBe('closed')
+
+    // If full shrink arrives after an intermediate resize, it remains open past the grace window
+    fireEvent.focusIn(textarea)
+    act(() => {
+      vv.resizeTo(390, 780)
+    })
+    expect(screen.getByTestId('kb-state').textContent).toBe('open')
+
+    act(() => {
+      vv.resizeTo(390, 500)
+      vi.advanceTimersByTime(500)
+    })
+    expect(screen.getByTestId('kb-state').textContent).toBe('open')
+  })
+
+  it('resets keyboard state when enabled toggles true -> false -> true without leaving nav stuck hidden', () => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+    const vv = createMockVisualViewport(390, 844)
+    mockCoarseTouch(false)
+
+    const { rerender } = render(<KeyboardProbe enabled />)
+    act(() => {
+      vv.resizeTo(390, 500)
+    })
+    expect(screen.getByTestId('kb-state').textContent).toBe('open')
+
+    rerender(<KeyboardProbe enabled={false} />)
+    expect(screen.getByTestId('kb-state').textContent).toBe('closed')
+
+    // Keyboard dismisses while disabled (e.g. sign-out or orientation breakpoint cross)
+    vv.height = 844
+    rerender(<KeyboardProbe enabled />)
     expect(screen.getByTestId('kb-state').textContent).toBe('closed')
   })
 

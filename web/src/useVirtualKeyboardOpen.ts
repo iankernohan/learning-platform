@@ -16,10 +16,16 @@ const NON_TEXT_INPUT_TYPES = new Set([
 
 function isTextEntryElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
+  if (target.inputMode === 'none') return false
   if (target.isContentEditable) return true
-  if (target.tagName === 'TEXTAREA') return true
+  if (target.tagName === 'TEXTAREA') {
+    const textarea = target as HTMLTextAreaElement
+    return !textarea.readOnly && !textarea.disabled
+  }
   if (target.tagName === 'INPUT') {
-    const type = (target as HTMLInputElement).type.toLowerCase()
+    const input = target as HTMLInputElement
+    if (input.readOnly || input.disabled) return false
+    const type = input.type.toLowerCase()
     return !NON_TEXT_INPUT_TYPES.has(type)
   }
   return false
@@ -85,7 +91,7 @@ export function useVirtualKeyboardOpen(enabled: boolean): boolean {
       if (isViewportShrunk()) {
         clearTimers()
         setKeyboardOpen(true)
-      } else {
+      } else if (focusVerifyTimer === null) {
         setKeyboardOpen(false)
       }
     }
@@ -142,6 +148,7 @@ export function useVirtualKeyboardOpen(enabled: boolean): boolean {
       vv?.removeEventListener('resize', handleViewportResize)
       document.removeEventListener('focusin', handleFocusIn)
       document.removeEventListener('focusout', handleFocusOut)
+      setKeyboardOpen(false)
     }
   }, [enabled])
 
