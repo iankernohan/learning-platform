@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   Alert,
@@ -27,12 +27,13 @@ import { alpha, useTheme } from '@mui/material/styles'
 import {
   confirmReviewRating,
   endReviewSession,
+  flushPendingReviewDraft,
   getReviewHistory,
   readReviewDraft,
   removeReviewDraft,
+  scheduleReviewDraftWrite,
   startOrResumeReview,
   submitReviewAnswer,
-  writeReviewDraft,
 } from './reviewSessions'
 import type {
   AnswerCompleteness,
@@ -254,7 +255,7 @@ const ratingOptions: RatingOption[] = [
   { value: 'Easy', shortcut: '4', description: 'Recalled effortlessly' },
 ]
 
-export function ReviewFlow({
+export const ReviewFlow = memo(function ReviewFlow({
   token,
   userId = null,
   autoStart = false,
@@ -529,14 +530,19 @@ export function ReviewFlow({
   }, [clearPendingTimer])
 
   useEffect(() => {
+    const scopedUserId = userId ?? null
     function handleUnload() {
+      flushPendingReviewDraft(scopedUserId)
       if (pendingCommitRef.current) {
         void flushPendingCommit({ keepalive: true })
       }
     }
     function handleVisibilityChange() {
-      if (document.visibilityState === 'hidden' && pendingCommitRef.current) {
-        void flushPendingCommit({ keepalive: true })
+      if (document.visibilityState === 'hidden') {
+        flushPendingReviewDraft(scopedUserId)
+        if (pendingCommitRef.current) {
+          void flushPendingCommit({ keepalive: true })
+        }
       }
     }
     window.addEventListener('pagehide', handleUnload)
@@ -546,14 +552,18 @@ export function ReviewFlow({
       window.removeEventListener('pagehide', handleUnload)
       window.removeEventListener('beforeunload', handleUnload)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
+      flushPendingReviewDraft(scopedUserId)
     }
-  }, [flushPendingCommit])
+  }, [flushPendingCommit, userId])
 
   useEffect(() => {
-    if (!isVisible && pendingCommitRef.current) {
-      void flushPendingCommit()
+    if (!isVisible) {
+      flushPendingReviewDraft(userId ?? null)
+      if (pendingCommitRef.current) {
+        void flushPendingCommit()
+      }
     }
-  }, [flushPendingCommit, isVisible])
+  }, [flushPendingCommit, isVisible, userId])
 
   useEffect(() => () => {
     if (pendingCommitRef.current) {
@@ -779,7 +789,7 @@ export function ReviewFlow({
     setAnswer(nextValue)
     if (composerError) setComposerError('')
     if (current) {
-      writeReviewDraft(current.sessionItemId, awaitingFollowUp, nextValue, userId)
+      scheduleReviewDraftWrite(current.sessionItemId, awaitingFollowUp, nextValue, userId)
     }
   }
 
@@ -2448,4 +2458,4 @@ export function ReviewFlow({
       </Dialog>
     </Stack>
   )
-}
+})

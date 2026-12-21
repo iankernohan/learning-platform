@@ -215,7 +215,7 @@ describe('authenticated source capture and navigation shell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
-    const preview = screen.getByText(/First line/)
+    const preview = await screen.findByText(/First line/)
     expect(preview.querySelector('br')).toBeTruthy()
     expect(preview.textContent).toContain('First line')
     expect(preview.textContent).toContain('Second line')
@@ -568,9 +568,22 @@ describe('authenticated source capture and navigation shell', () => {
     await act(async () => resolveUser2Progress(response(emptyProgress)))
     expect(screen.queryByText('2 items ready for recall')).toBeNull()
 
-    // Typing a draft for user-2 then signing out must leave sessionStorage completely clean
+    // Typing a draft for user-2 debounces sessionStorage writes, flushes on visibilitychange, and clears completely on sign-out
     fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'User 2 private draft' } })
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-2')).toBeNull()
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    try {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      fireEvent(document, new Event('visibilitychange'))
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility)
+      } else {
+        delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState
+      }
+    }
     expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-2')).toContain('User 2 private draft')
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'User 2 pending draft' } })
     authChange(null)
     expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-2')).toBeNull()
     expect(window.sessionStorage.getItem('learning-platform.capture-draft-owner')).toBeNull()
@@ -1654,6 +1667,25 @@ describe('authenticated source capture and navigation shell', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Progress' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Capture notes' }))
     expect(await screen.findByLabelText('Study note')).toBeTruthy()
+  })
+
+  it('resolves all lazy-loaded workspace views and Settings panels inside Suspense boundaries', async () => {
+    await signedIn()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your sources' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Recall review' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Progress' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Learning progress' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Appearance' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Review session' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 2, name: 'External AI & Privacy' })).toBeTruthy()
   })
 })
 

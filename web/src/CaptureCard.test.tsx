@@ -15,6 +15,7 @@ const jsonResponse = (data: unknown, status = 200) => ({
   json: async () => data,
 })
 
+const OriginalURL = globalThis.URL
 let urlCounter = 1
 const createObjectUrlSpy = vi.fn(() => `blob:capture-preview-${urlCounter++}`)
 const revokeObjectUrlSpy = vi.fn()
@@ -27,15 +28,18 @@ beforeEach(() => {
   createObjectUrlSpy.mockClear()
   revokeObjectUrlSpy.mockClear()
   vi.stubGlobal('fetch', fetchMock)
-  vi.stubGlobal('URL', {
-    createObjectURL: createObjectUrlSpy,
-    revokeObjectURL: revokeObjectUrlSpy,
-  })
+  class StubURL extends OriginalURL {
+    static override createObjectURL = createObjectUrlSpy
+    static override revokeObjectURL = revokeObjectUrlSpy
+  }
+  vi.stubGlobal('URL', StubURL)
 })
 
 afterEach(() => {
   cleanup()
   window.sessionStorage.clear()
+  clearCaptureDrafts()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -280,11 +284,13 @@ describe('CaptureCard image extraction and workspace improvements', () => {
     fireEvent.change(notes, { target: { value: '# Consensus\n\nRaft uses leader election.' } })
     expect(screen.getByText(/5 words/)).toBeTruthy()
 
-    // Markdown preview renders formatted content
+    // Markdown preview renders formatted content via lazy-loaded SourceMarkdownPreview
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
-    expect(screen.getByRole('region', { name: 'Study note Markdown preview' }).textContent).toContain(
-      'Raft uses leader election.',
-    )
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Study note Markdown preview' }).textContent).toContain(
+        'Raft uses leader election.',
+      )
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Write' }))
 
     // Optional details badge when collapsed + freeSolo Tags Autocomplete chips
@@ -526,5 +532,67 @@ describe('CaptureCard image extraction and workspace improvements', () => {
     })
     expect(await screen.findByRole('dialog')).toBeTruthy()
     expect(await screen.findByText('screenshot.png')).toBeTruthy()
+  })
+
+  it('debounces sessionStorage draft writes, flushes on pagehide/visibilitychange/unmount, and cancels pending writes on Clear', () => {
+    vi.useFakeTimers()
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem')
+    fetchMock.mockResolvedValue(jsonResponse({
+      enabled: false,
+      maxImageBytes: 4194304,
+      maxPagesPerBatch: 8,
+      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    }))
+
+    const { unmount } = render(<CaptureCard token="access-token" userId="user-debounce" />)
+    const notes = screen.getByLabelText('Study note')
+
+    // Rapid typing must not write synchronously on every keystroke
+    fireEvent.change(notes, { target: { value: 'a' } })
+    fireEvent.change(notes, { target: { value: 'ab' } })
+    fireEvent.change(notes, { target: { value: 'abc study notes' } })
+    expect(setItemSpy).not.toHaveBeenCalled()
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-debounce')).toBeNull()
+
+    // Debounced write fires after 400ms
+    vi.advanceTimersByTime(400)
+    expect(setItemSpy).toHaveBeenCalledTimes(2) // owner key + draft key
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-debounce')).toContain('abc study notes')
+
+    // pagehide flushes pending draft synchronously
+    setItemSpy.mockClear()
+    fireEvent.change(notes, { target: { value: 'pagehide draft' } })
+    expect(setItemSpy).not.toHaveBeenCalled()
+    fireEvent(window, new Event('pagehide'))
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-debounce')).toContain('pagehide draft')
+
+    // visibilitychange (hidden) flushes pending draft synchronously
+    setItemSpy.mockClear()
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    try {
+      fireEvent.change(notes, { target: { value: 'hidden draft' } })
+      expect(setItemSpy).not.toHaveBeenCalled()
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      fireEvent(document, new Event('visibilitychange'))
+      expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-debounce')).toContain('hidden draft')
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility)
+      } else {
+        delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState
+      }
+    }
+
+    // Clear cancels pending write so timer firing never resurrects cleared draft
+    fireEvent.change(notes, { target: { value: 'cleared draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    vi.advanceTimersByTime(400)
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-debounce')).toBeNull()
+
+    // Unmount flushes pending draft synchronously
+    fireEvent.change(notes, { target: { value: 'unmount draft' } })
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-debounce')).toBeNull()
+    unmount()
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-debounce')).toContain('unmount draft')
   })
 })

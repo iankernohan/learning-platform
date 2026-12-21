@@ -1230,6 +1230,69 @@ describe('review flow', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Discard changes' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
+
+  it('debounces sessionStorage draft writes and flushes synchronously on pagehide, visibilitychange (hidden), isVisible false, and unmount', async () => {
+    fetchMock.mockResolvedValueOnce(response(session()))
+    const { rerender, unmount } = render(<ReviewFlow token="access" userId="user-debounce" isVisible />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start or resume review' }))
+    const answerBox = await screen.findByLabelText('Your answer')
+
+    const key = 'learning-platform.review-draft:user-debounce:session-item-1:initial'
+    vi.useFakeTimers()
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem')
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    try {
+      // Rapid typing must not call sessionStorage.setItem on every keystroke
+      fireEvent.change(answerBox, { target: { value: 'a' } })
+      fireEvent.change(answerBox, { target: { value: 'ab' } })
+      fireEvent.change(answerBox, { target: { value: 'debounced answer' } })
+      expect(setItemSpy).not.toHaveBeenCalled()
+      expect(window.sessionStorage.getItem(key)).toBeNull()
+
+      // Debounced write fires after 400ms
+      vi.advanceTimersByTime(400)
+      expect(setItemSpy).toHaveBeenCalledTimes(2) // owner key + draft key
+      expect(window.sessionStorage.getItem(key)).toBe('debounced answer')
+
+      // pagehide flushes pending draft synchronously
+      setItemSpy.mockClear()
+      fireEvent.change(answerBox, { target: { value: 'pagehide answer' } })
+      expect(setItemSpy).not.toHaveBeenCalled()
+      fireEvent(window, new Event('pagehide'))
+      expect(window.sessionStorage.getItem(key)).toBe('pagehide answer')
+
+      // visibilitychange (hidden) flushes pending draft synchronously
+      setItemSpy.mockClear()
+      fireEvent.change(answerBox, { target: { value: 'hidden answer' } })
+      expect(setItemSpy).not.toHaveBeenCalled()
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      fireEvent(document, new Event('visibilitychange'))
+      expect(window.sessionStorage.getItem(key)).toBe('hidden answer')
+
+      // isVisible -> false flushes pending draft synchronously
+      setItemSpy.mockClear()
+      fireEvent.change(answerBox, { target: { value: 'tab switch answer' } })
+      expect(setItemSpy).not.toHaveBeenCalled()
+      rerender(<ReviewFlow token="access" userId="user-debounce" isVisible={false} />)
+      expect(window.sessionStorage.getItem(key)).toBe('tab switch answer')
+
+      // Unmount flushes pending draft synchronously
+      rerender(<ReviewFlow token="access" userId="user-debounce" isVisible />)
+      setItemSpy.mockClear()
+      fireEvent.change(answerBox, { target: { value: 'unmount answer' } })
+      expect(setItemSpy).not.toHaveBeenCalled()
+      unmount()
+      expect(window.sessionStorage.getItem(key)).toBe('unmount answer')
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility)
+      } else {
+        delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState
+      }
+      vi.useRealTimers()
+      setItemSpy.mockRestore()
+    }
+  })
 })
 
 

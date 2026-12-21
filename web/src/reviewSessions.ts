@@ -222,8 +222,118 @@ export function getReviewHistory(token: string): Promise<{ items: ReviewHistoryI
   return request(token, '/api/v1/review-sessions/history?limit=20')
 }
 
+export const REVIEW_DRAFT_DEBOUNCE_MS = 400
+
 const REVIEW_DRAFT_STORAGE_PREFIX = 'learning-platform.review-draft:'
 const REVIEW_DRAFT_OWNER_KEY = 'learning-platform.review-draft-owner'
+
+interface PendingReviewDraft {
+  key: string
+  sessionItemId: string
+  isFollowUp: boolean
+  value: string
+  userId: string | null
+  timerId: ReturnType<typeof setTimeout> | null
+}
+
+const pendingReviewDrafts = new Map<string, PendingReviewDraft>()
+
+function clearPendingReviewTimer(entry: PendingReviewDraft) {
+  if (entry.timerId !== null) {
+    clearTimeout(entry.timerId)
+    entry.timerId = null
+  }
+}
+
+export function cancelPendingReviewDraft(keyOrFilter?: {
+  sessionItemId?: string
+  isFollowUp?: boolean
+  userId?: string | null
+}): void {
+  if (!keyOrFilter) {
+    for (const entry of pendingReviewDrafts.values()) {
+      clearPendingReviewTimer(entry)
+    }
+    pendingReviewDrafts.clear()
+    return
+  }
+  const normalizedUserId = keyOrFilter.userId === undefined ? undefined : (keyOrFilter.userId ?? null)
+  for (const [key, entry] of pendingReviewDrafts.entries()) {
+    if (normalizedUserId !== undefined && entry.userId !== normalizedUserId) continue
+    if (keyOrFilter.sessionItemId !== undefined && entry.sessionItemId !== keyOrFilter.sessionItemId) continue
+    if (keyOrFilter.isFollowUp !== undefined && entry.isFollowUp !== keyOrFilter.isFollowUp) continue
+    clearPendingReviewTimer(entry)
+    pendingReviewDrafts.delete(key)
+  }
+}
+
+export function flushPendingReviewDraft(userId?: string | null): void {
+  if (pendingReviewDrafts.size === 0) return
+  const normalizedUserId = userId === undefined ? undefined : (userId ?? null)
+  const toFlush: PendingReviewDraft[] = []
+  for (const [key, entry] of pendingReviewDrafts.entries()) {
+    if (normalizedUserId !== undefined && entry.userId !== normalizedUserId) continue
+    clearPendingReviewTimer(entry)
+    pendingReviewDrafts.delete(key)
+    toFlush.push(entry)
+  }
+  for (const entry of toFlush) {
+    persistReviewDraftValue(entry.key, entry.value, entry.userId)
+  }
+}
+
+export function scheduleReviewDraftWrite(
+  sessionItemId: string,
+  isFollowUp: boolean,
+  value: string,
+  userId?: string | null,
+): void {
+  if (typeof window === 'undefined') return
+  const normalizedUserId = userId ?? null
+  const key = reviewDraftKey(sessionItemId, isFollowUp, normalizedUserId)
+  const existing = pendingReviewDrafts.get(key)
+  if (existing) {
+    clearPendingReviewTimer(existing)
+  }
+  const entry: PendingReviewDraft = {
+    key,
+    sessionItemId,
+    isFollowUp,
+    value,
+    userId: normalizedUserId,
+    timerId: null,
+  }
+  entry.timerId = setTimeout(() => {
+    const current = pendingReviewDrafts.get(key)
+    if (current !== entry) return
+    clearPendingReviewTimer(entry)
+    pendingReviewDrafts.delete(key)
+    persistReviewDraftValue(entry.key, entry.value, entry.userId)
+  }, REVIEW_DRAFT_DEBOUNCE_MS)
+  pendingReviewDrafts.set(key, entry)
+}
+
+function persistReviewDraftValue(key: string, value: string, userId?: string | null): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (userId) {
+      const storedOwner = window.sessionStorage.getItem(REVIEW_DRAFT_OWNER_KEY)
+      if (storedOwner && storedOwner !== userId) {
+        return
+      }
+    }
+    if (value) {
+      if (userId) {
+        window.sessionStorage.setItem(REVIEW_DRAFT_OWNER_KEY, userId)
+      }
+      window.sessionStorage.setItem(key, value)
+    } else {
+      window.sessionStorage.removeItem(key)
+    }
+  } catch {
+    // Ignore storage unavailability (private browsing / restricted environments)
+  }
+}
 
 function reviewDraftKey(sessionItemId: string, isFollowUp: boolean, userId?: string | null): string {
   const scope = userId ? `${userId}:` : ''
@@ -232,8 +342,13 @@ function reviewDraftKey(sessionItemId: string, isFollowUp: boolean, userId?: str
 
 export function readReviewDraft(sessionItemId: string, isFollowUp: boolean, userId?: string | null): string {
   if (typeof window === 'undefined') return ''
+  const key = reviewDraftKey(sessionItemId, isFollowUp, userId)
+  const pending = pendingReviewDrafts.get(key)
+  if (pending) {
+    return pending.value
+  }
   try {
-    return window.sessionStorage.getItem(reviewDraftKey(sessionItemId, isFollowUp, userId)) ?? ''
+    return window.sessionStorage.getItem(key) ?? ''
   } catch {
     return ''
   }
@@ -241,13 +356,20 @@ export function readReviewDraft(sessionItemId: string, isFollowUp: boolean, user
 
 export function hasReviewDraft(userId?: string | null): boolean {
   if (typeof window === 'undefined') return false
+  const normalizedUserId = userId ?? null
+  const pendingKeys = new Set<string>()
+  for (const [key, entry] of pendingReviewDrafts.entries()) {
+    if (normalizedUserId && entry.userId !== normalizedUserId) continue
+    pendingKeys.add(key)
+    if (entry.value.trim().length > 0) return true
+  }
   try {
     const expectedPrefix = userId
       ? `${REVIEW_DRAFT_STORAGE_PREFIX}${userId}:`
       : REVIEW_DRAFT_STORAGE_PREFIX
     for (let i = 0; i < window.sessionStorage.length; i += 1) {
       const key = window.sessionStorage.key(i)
-      if (!key || !key.startsWith(expectedPrefix)) continue
+      if (!key || !key.startsWith(expectedPrefix) || pendingKeys.has(key)) continue
       const value = window.sessionStorage.getItem(key)
       if (value && value.trim().length > 0) return true
     }
@@ -264,19 +386,10 @@ export function writeReviewDraft(
   userId?: string | null,
 ): void {
   if (typeof window === 'undefined') return
-  try {
-    const key = reviewDraftKey(sessionItemId, isFollowUp, userId)
-    if (value) {
-      if (userId) {
-        window.sessionStorage.setItem(REVIEW_DRAFT_OWNER_KEY, userId)
-      }
-      window.sessionStorage.setItem(key, value)
-    } else {
-      window.sessionStorage.removeItem(key)
-    }
-  } catch {
-    // Ignore storage unavailability (private browsing / restricted environments)
-  }
+  const normalizedUserId = userId ?? null
+  const key = reviewDraftKey(sessionItemId, isFollowUp, normalizedUserId)
+  cancelPendingReviewDraft({ sessionItemId, isFollowUp, userId: normalizedUserId })
+  persistReviewDraftValue(key, value, normalizedUserId)
 }
 
 export function removeReviewDraft(
@@ -285,6 +398,11 @@ export function removeReviewDraft(
   userId?: string | null,
 ): void {
   if (typeof window === 'undefined') return
+  cancelPendingReviewDraft({
+    sessionItemId,
+    isFollowUp,
+    userId: userId ?? null,
+  })
   try {
     if (isFollowUp === undefined) {
       window.sessionStorage.removeItem(reviewDraftKey(sessionItemId, false, userId))
@@ -299,6 +417,7 @@ export function removeReviewDraft(
 
 export function clearReviewDrafts(): void {
   if (typeof window === 'undefined') return
+  cancelPendingReviewDraft()
   try {
     const keys: string[] = []
     for (let i = 0; i < window.sessionStorage.length; i += 1) {
@@ -317,6 +436,12 @@ export function clearReviewDrafts(): void {
 
 export function syncReviewDraftOwner(userId: string | null): void {
   if (typeof window === 'undefined') return
+  for (const [key, entry] of pendingReviewDrafts.entries()) {
+    if (entry.userId !== userId) {
+      clearPendingReviewTimer(entry)
+      pendingReviewDrafts.delete(key)
+    }
+  }
   try {
     if (!userId) {
       clearReviewDrafts()
