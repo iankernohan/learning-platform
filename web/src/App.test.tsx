@@ -178,15 +178,17 @@ describe('authenticated source capture and navigation shell', () => {
     const text = '  First line\nSecond line  '
     let resolveSave!: (value: ReturnType<typeof response>) => void
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
-    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: text } })
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: text } })
     fireEvent.click(screen.getByRole('button', { name: 'Add optional details' }))
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Biology' } })
     fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'Cells' } })
-    fireEvent.change(screen.getByLabelText('Book, URL, or lecture'), { target: { value: 'Book' } })
-    fireEvent.change(screen.getByLabelText('Tags (comma-separated)'), { target: { value: 'one, two' } })
+    fireEvent.change(screen.getByLabelText('Reference'), { target: { value: 'Book' } })
+    const tagsInput = screen.getByLabelText('Tags')
+    fireEvent.change(tagsInput, { target: { value: 'one, two' } })
+    fireEvent.keyDown(tagsInput, { key: 'Enter' })
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(screen.queryByText(/Source saved/)).toBeNull()
-    expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe(text)
+    expect((screen.getByLabelText('Study note') as HTMLInputElement).value).toBe(text)
     expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sources/capture-and-process', {
       method: 'POST',
       cache: 'no-store',
@@ -205,11 +207,13 @@ describe('authenticated source capture and navigation shell', () => {
       processingError: null,
     }, 200)))
     expect(await screen.findByText('Source saved and knowledge extracted. Generated 2 recall items · first recall scheduled in 24 hours. 1 concept needs review.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Practice now' })).toBeTruthy()
-    expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe('')
+    expect(screen.getByRole('button', { name: 'Inspect extracted concepts' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Practice early' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'View in Sources' })).toBeNull()
+    expect((screen.getByLabelText('Study note') as HTMLInputElement).value).toBe('')
     expect(screen.queryByText('Your sources')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'View in Sources' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
     const preview = screen.getByText(/First line/)
     expect(preview.querySelector('br')).toBeTruthy()
@@ -219,7 +223,7 @@ describe('authenticated source capture and navigation shell', () => {
 
   it('shows graceful fallback notice when AI is unconsented or unavailable without losing the saved source', async () => {
     await signedIn()
-    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Unconsented notes' } })
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'Unconsented notes' } })
     fetchMock.mockResolvedValueOnce(response({
       source: source('src-1', 'Unconsented notes'),
       saved: true,
@@ -233,7 +237,7 @@ describe('authenticated source capture and navigation shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByText(/Automatic AI processing was skipped because external AI consent has not been granted/)).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Unavailable notes' } })
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'Unavailable notes' } })
     fetchMock.mockResolvedValueOnce(response({
       source: { ...source('src-2', 'Unavailable notes'), subject: null, topic: null },
       saved: true,
@@ -335,10 +339,10 @@ describe('authenticated source capture and navigation shell', () => {
     await signedIn()
     const initialRequestCount = fetchMock.mock.calls.length
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
-    expect(screen.getByText('Study notes must not be empty.')).toBeTruthy()
+    expect(screen.getByText('Study note must not be empty.')).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledTimes(initialRequestCount)
-    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Keep me' } })
-    expect(screen.queryByText('Study notes must not be empty.')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'Keep me' } })
+    expect(screen.queryByText('Study note must not be empty.')).toBeNull()
     fetchMock.mockResolvedValueOnce(response({}, 401))
       .mockResolvedValueOnce(response({ errors: { originalText: ['Invalid source.'] } }, 400))
       .mockRejectedValueOnce(new Error('Network unavailable'))
@@ -348,7 +352,7 @@ describe('authenticated source capture and navigation shell', () => {
     expect(await screen.findByText('Invalid source.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
     expect(await screen.findByText('Network unavailable')).toBeTruthy()
-    expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe('Keep me')
+    expect((screen.getByLabelText('Study note') as HTMLInputElement).value).toBe('Keep me')
     expect(screen.queryByText(/Source saved/)).toBeNull()
   })
 
@@ -546,26 +550,26 @@ describe('authenticated source capture and navigation shell', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
 
     // Unsaved draft in Study notes survives switching to Settings and back, and URL resets cleanly to Capture
-    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Unsaved multi-page draft' } })
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'Unsaved multi-page draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Review session' })).toBeTruthy()
     expect(window.location.search).toBe('?view=settings')
     fireEvent.click(screen.getByRole('button', { name: 'Capture' }))
     expect(window.location.search).toBe('')
-    expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe('Unsaved multi-page draft')
+    expect((screen.getByLabelText('Study note') as HTMLInputElement).value).toBe('Unsaved multi-page draft')
 
     // Direct user-to-user switch immediately clears previous user's due count, title, and capture draft without resurrecting it on unmount
     authChange(session('user-2', 'user2-token'))
     expect(screen.queryByText('2 items ready for recall')).toBeNull()
     expect(document.title).toBe('Personal Learning & Retention Platform')
-    expect((screen.getByLabelText('Study notes') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('Study note') as HTMLInputElement).value).toBe('')
     expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-1')).toBeNull()
     expect(window.sessionStorage.getItem('learning-platform.capture-draft-owner')).toBe('user-2')
     await act(async () => resolveUser2Progress(response(emptyProgress)))
     expect(screen.queryByText('2 items ready for recall')).toBeNull()
 
     // Typing a draft for user-2 then signing out must leave sessionStorage completely clean
-    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'User 2 private draft' } })
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'User 2 private draft' } })
     expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-2')).toContain('User 2 private draft')
     authChange(null)
     expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-2')).toBeNull()
@@ -703,7 +707,7 @@ describe('authenticated source capture and navigation shell', () => {
 
     fetchMock.mockClear()
     fireEvent.click(screen.getByRole('button', { name: 'Capture' }))
-    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Fresh capture notes' } })
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'Fresh capture notes' } })
     fetchMock.mockImplementationOnce(() => Promise.resolve(response({
       source: source('src-early', 'Fresh capture notes'),
       saved: true,
@@ -715,7 +719,7 @@ describe('authenticated source capture and navigation shell', () => {
       processingError: null,
     }, 200)))
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
-    const practiceNow = await screen.findByRole('button', { name: 'Practice now' })
+    const practiceNow = await screen.findByRole('button', { name: 'Practice early' })
     fireEvent.click(practiceNow)
     expect(await screen.findByText('Recall review')).toBeTruthy()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -782,9 +786,9 @@ describe('authenticated source capture and navigation shell', () => {
 
     await signedIn()
 
-    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Temporary captured note' } })
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'Temporary captured note' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
-    expect(await screen.findByRole('button', { name: 'Practice now' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Practice early' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: /Review \(2\)/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
@@ -1128,7 +1132,7 @@ describe('authenticated source capture and navigation shell', () => {
   it('prompts for confirmation before signing out when unsaved capture or review drafts exist', async () => {
     mocks.signOut.mockResolvedValue({ error: null })
     await signedIn()
-    fireEvent.change(screen.getByLabelText('Study notes'), { target: { value: 'Unsaved note draft' } })
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'Unsaved note draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
 
@@ -1333,7 +1337,7 @@ describe('authenticated source capture and navigation shell', () => {
 
   it('opens the keyboard shortcuts & FSRS guide on ? outside text inputs and ignores ? while typing', async () => {
     await signedIn()
-    const notesInput = screen.getByLabelText('Study notes')
+    const notesInput = screen.getByLabelText('Study note')
     fireEvent.keyDown(notesInput, { key: '?' })
     expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts & FSRS guide' })).toBeNull()
 

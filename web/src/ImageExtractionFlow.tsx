@@ -156,10 +156,12 @@ export function ImageExtractionFlow({
   const [isDragging, setIsDragging] = useState(false)
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
   const [confirmingRotateIndex, setConfirmingRotateIndex] = useState<number | null>(null)
+  const [confirmingRetryPageId, setConfirmingRetryPageId] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const pagesRef = useRef<StagedImagePage[]>([])
   const abortControllerRef = useRef<AbortController | null>(null)
+  const stoppedByUserRef = useRef(false)
   const retryControllersRef = useRef<Map<string, AbortController>>(new Map())
   const nextIdRef = useRef(1)
   const dragDepthRef = useRef(0)
@@ -324,6 +326,7 @@ export function ImageExtractionFlow({
     setPages([])
     setConfirmingDiscard(false)
     setConfirmingRotateIndex(null)
+    setConfirmingRetryPageId(null)
     onClose()
   }, [onClose])
 
@@ -415,6 +418,12 @@ export function ImageExtractionFlow({
     setPages((current) => current.filter((_, i) => i !== index))
   }
 
+  function handleStopExtracting() {
+    if (!extracting) return
+    stoppedByUserRef.current = true
+    abortControllerRef.current?.abort()
+  }
+
   async function runExtraction() {
     if (pages.length === 0 || extracting) return
 
@@ -430,9 +439,11 @@ export function ImageExtractionFlow({
     setConsentRequiredError(false)
     setConfirmingDiscard(false)
     setConfirmingRotateIndex(null)
+    setConfirmingRetryPageId(null)
     setExtractedHandoff(null)
     setExtracting(true)
 
+    stoppedByUserRef.current = false
     const controller = new AbortController()
     abortControllerRef.current = controller
 
@@ -593,6 +604,8 @@ export function ImageExtractionFlow({
       )
     } else if (fatalErrorMessage) {
       setBatchError(fatalErrorMessage)
+    } else if (stoppedByUserRef.current) {
+      setBatchNotice('Extraction stopped. Your staged and completed pages were kept.')
     }
 
     const handoff: ExtractedPageHandoff[] = snapshot
@@ -619,6 +632,7 @@ export function ImageExtractionFlow({
       setViewStep('verification')
     }
 
+    stoppedByUserRef.current = false
     abortControllerRef.current = null
     setExtracting(false)
   }
@@ -647,7 +661,21 @@ export function ImageExtractionFlow({
     )
   }
 
-  async function handleRetryHigherAccuracy(pageId: string) {
+  function requestRetryHigherAccuracy(pageId: string) {
+    const target = pagesRef.current.find((page) => page.id === pageId)
+    if (!target || target.retrying) return
+    const hasEditedExtractedText =
+      target.editedMarkdown !== undefined &&
+      target.editedMarkdown !== (target.result?.extractedMarkdown ?? '')
+    if (hasEditedExtractedText) {
+      setConfirmingRetryPageId(pageId)
+      return
+    }
+    void executeRetryHigherAccuracy(pageId)
+  }
+
+  async function executeRetryHigherAccuracy(pageId: string) {
+    setConfirmingRetryPageId(null)
     const target = pagesRef.current.find((page) => page.id === pageId)
     if (!target || target.retrying) return
 
@@ -761,6 +789,9 @@ export function ImageExtractionFlow({
   function handleRemoveVerificationPage(pageId: string) {
     retryControllersRef.current.get(pageId)?.abort()
     retryControllersRef.current.delete(pageId)
+    if (confirmingRetryPageId === pageId) {
+      setConfirmingRetryPageId(null)
+    }
 
     const targetIndex = pagesRef.current.findIndex((page) => page.id === pageId)
     if (targetIndex < 0) return
@@ -801,6 +832,7 @@ export function ImageExtractionFlow({
     setExtractedHandoff(null)
     setConfirmingDiscard(false)
     setConfirmingRotateIndex(null)
+    setConfirmingRetryPageId(null)
     setViewStep('staging')
     setActiveVerificationIndex(0)
 
@@ -837,25 +869,34 @@ export function ImageExtractionFlow({
   })
 
   const doneCount = pages.filter((p) => p.status === 'done').length
+  const failedCount = verificationPages.filter((p) => p.failed).length
   const pendingExtractionCount = pages.filter((p) => p.status !== 'done').length
   const verificationSummary =
-    extractedHandoff && doneCount > 0
-      ? `Extracted text from ${doneCount} of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}.`
-      : undefined
+    failedCount > 0
+      ? doneCount > 0
+        ? `Extracted text from ${doneCount} of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'} (${failedCount} ${failedCount === 1 ? 'page' : 'pages'} failed).`
+        : `Could not extract text from ${failedCount} of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}.`
+      : extractedHandoff && doneCount > 0
+        ? `Extracted text from ${doneCount} of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}.`
+        : undefined
 
   if (viewStep === 'verification' && verificationPages.length > 0) {
     return (
       <ImageVerificationView
         pages={verificationPages}
         currentIndex={activeVerificationIndex}
-        onSelectPage={setActiveVerificationIndex}
+        onSelectPage={(nextIndex) => {
+          setConfirmingRetryPageId(null)
+          setActiveVerificationIndex(nextIndex)
+        }}
         onChangeMarkdown={handleChangeMarkdown}
         onToggleReviewed={handleToggleReviewed}
-        onRetryHigherAccuracy={(pageId) => void handleRetryHigherAccuracy(pageId)}
+        onRetryHigherAccuracy={requestRetryHigherAccuracy}
         onRemovePage={handleRemoveVerificationPage}
         onMerge={handleMerge}
         onBackToStaging={() => {
           setConfirmingDiscard(false)
+          setConfirmingRetryPageId(null)
           setViewStep('staging')
         }}
         onCancel={requestClose}
@@ -872,6 +913,15 @@ export function ImageExtractionFlow({
                 message: `Discard extracted notes from ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}?`,
                 onConfirm: performCancel,
                 onCancel: () => setConfirmingDiscard(false),
+              }
+            : undefined
+        }
+        retryConfirmation={
+          confirmingRetryPageId
+            ? {
+                message: 'Retrying with higher accuracy will overwrite your manual edits on this page.',
+                onConfirm: () => void executeRetryHigherAccuracy(confirmingRetryPageId),
+                onCancel: () => setConfirmingRetryPageId(null),
               }
             : undefined
         }
@@ -1005,8 +1055,10 @@ export function ImageExtractionFlow({
           </Alert>
         )}
         {extractedHandoff && (
-          <Alert severity="success">
-            Extracted text from {extractedHandoff.length} of {pages.length} {pages.length === 1 ? 'page' : 'pages'}.
+          <Alert severity={failedCount > 0 ? 'warning' : 'success'}>
+            {failedCount > 0
+              ? `Extracted text from ${extractedHandoff.length} of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'} (${failedCount} ${failedCount === 1 ? 'page' : 'pages'} failed).`
+              : `Extracted text from ${extractedHandoff.length} of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}.`}
           </Alert>
         )}
 
@@ -1096,6 +1148,7 @@ export function ImageExtractionFlow({
                           component="img"
                           src={page.previewUrl}
                           alt={`Page ${index + 1}: ${page.file.name}`}
+                          decoding="async"
                           sx={{
                             width: '100%',
                             height: '100%',
@@ -1221,9 +1274,25 @@ export function ImageExtractionFlow({
 
         {extracting && (
           <Stack spacing={0.75} role="status" aria-live="polite">
-            <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-              {extractionLiveMessage}
-            </Typography>
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
+            >
+              <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {extractionLiveMessage}
+              </Typography>
+              <Button
+                type="button"
+                size="small"
+                variant="outlined"
+                color="secondary"
+                sx={{ minHeight: 44 }}
+                onClick={handleStopExtracting}
+              >
+                Stop extracting
+              </Button>
+            </Stack>
             <LinearProgress
               variant={processedCount > 0 ? 'determinate' : 'indeterminate'}
               value={processedCount > 0 ? progressValue : undefined}

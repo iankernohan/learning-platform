@@ -407,8 +407,9 @@ describe('ImageExtractionFlow', () => {
       }),
     )
 
-    // Remove page 2 (the last page) -> clamps back to Page 1 of 1 and revokes blob:preview-2
+    // Remove page 2 (the last page) -> confirms remove, clamps back to Page 1 of 1, and revokes blob:preview-2
     fireEvent.click(screen.getByRole('button', { name: 'Remove page' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm remove' }))
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:preview-2')
     expect(screen.getByText('Page 1 of 1')).toBeTruthy()
     expect((screen.getByLabelText('Page 1 extracted Markdown') as HTMLTextAreaElement).value).toBe(
@@ -477,7 +478,7 @@ describe('ImageExtractionFlow', () => {
     )
   })
 
-  it('preserves prior text on failed retry and allows merging manually typed text on a failed page', async () => {
+  it('preserves prior text on failed retry, shows warning severity on partial failure, confirms before overwriting manual edits, and allows merging manually typed text on a failed page', async () => {
     vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
       blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
       fileName: file.name,
@@ -517,11 +518,22 @@ describe('ImageExtractionFlow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
     expect(await screen.findByRole('region', { name: 'Verify extracted notes' })).toBeTruthy()
 
-    // Edit page 1, then trigger a retry that fails -> prior text is preserved and mergeable
+    // Partial failure summary uses warning severity with explicit failed-page count
+    const summaryAlert = screen.getByText('Extracted text from 1 of 2 pages (1 page failed).').closest('.MuiAlert-root')
+    expect(summaryAlert?.className).toContain('Warning')
+
+    // Edit page 1, then trigger a retry -> asks confirmation before overwriting manual edits
     fireEvent.change(screen.getByLabelText('Page 1 extracted Markdown'), {
       target: { value: 'Page 1 kept after failed retry' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Retry (higher accuracy)' }))
+    expect(screen.getByText(/overwrite your manual edits on this page/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my edits' }))
+    expect(screen.queryByText(/overwrite your manual edits/i)).toBeNull()
+
+    // Confirming overwrite proceeds with retry; when retry fails, prior text is still preserved
+    fireEvent.click(screen.getByRole('button', { name: 'Retry (higher accuracy)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Overwrite & retry' }))
     expect(await screen.findByText('Retry failed.')).toBeTruthy()
     expect((screen.getByLabelText('Page 1 extracted Markdown') as HTMLTextAreaElement).value).toBe(
       'Page 1 kept after failed retry',
@@ -604,6 +616,7 @@ describe('ImageExtractionFlow', () => {
 
     // Canceling mid-retry asks for confirmation before discarding and aborting the retry AbortSignal
     fireEvent.click(screen.getByRole('button', { name: 'Retry (higher accuracy)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Overwrite & retry' }))
     expect(await screen.findByText('Retrying…', { selector: '.MuiChip-label' })).toBeTruthy()
     expect(capturedRetrySignal).toBeDefined()
     expect(capturedRetrySignal?.aborted).toBe(false)
@@ -614,6 +627,68 @@ describe('ImageExtractionFlow', () => {
     expect(capturedRetrySignal?.aborted).toBe(true)
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it('provides Stop extracting next to progress bar, preserves staged and already-completed pages, and sets decoding="async" on thumbnails', async () => {
+    vi.spyOn(preprocessor, 'preprocessImageFile').mockImplementation(async (file) => ({
+      blob: new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }),
+      fileName: file.name,
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      originalWidth: 800,
+      originalHeight: 600,
+    }))
+
+    let secondAbortSignal: AbortSignal | undefined
+    vi.spyOn(extractionApi, 'extractTextFromImage')
+      .mockResolvedValueOnce({
+        extractedMarkdown: 'Page 1 done before stop',
+        warnings: [],
+        hasIllegibleText: false,
+      })
+      .mockImplementationOnce(async (_token, opts) => {
+        secondAbortSignal = opts.signal
+        return new Promise((_resolve, reject) => {
+          opts.signal?.addEventListener('abort', () => {
+            reject(new extractionApi.ImageTextExtractionError('Aborted', 0, 'aborted'))
+          })
+        })
+      })
+
+    const onClose = vi.fn()
+    render(
+      <ImageExtractionFlow
+        token="access-token"
+        status={defaultStatus}
+        onClose={onClose}
+      />,
+    )
+
+    fireEvent.change(screen.getByTestId('image-extraction-file-input'), {
+      target: { files: [makeImageFile('p1.jpg'), makeImageFile('p2.jpg')] },
+    })
+
+    // Thumbnails have decoding="async"
+    const thumbnails = screen.getAllByRole('img') as HTMLImageElement[]
+    expect(thumbnails).toHaveLength(2)
+    for (const thumb of thumbnails) {
+      expect(thumb.getAttribute('decoding')).toBe('async')
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Extract text' }))
+    const stopButton = await screen.findByRole('button', { name: 'Stop extracting' })
+    expect(await screen.findByText('Extracted')).toBeTruthy()
+
+    fireEvent.click(stopButton)
+    expect(await screen.findByText(/Extraction stopped\. Your staged and completed pages were kept\./)).toBeTruthy()
+    expect(secondAbortSignal?.aborted).toBe(true)
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByText('p1.jpg')).toBeTruthy()
+    expect(screen.getByText('p2.jpg')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Return to verification' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Extract 1 new page' })).toBeTruthy()
+  })
 })
+
 
 

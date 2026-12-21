@@ -6,7 +6,6 @@ import {
   Box,
   Button,
   Chip,
-  CircularProgress,
   Collapse,
   Dialog,
   DialogContent,
@@ -26,6 +25,7 @@ import {
   removeCaptureDraft,
   writeCaptureDraft,
 } from './captureDraft'
+import type { CaptureDraft } from './captureDraft'
 import { ImageExtractionFlow } from './ImageExtractionFlow'
 import { isSupportedImageFile } from './imagePreprocessor'
 import type { MergeNotesMode } from './ImageVerificationView'
@@ -36,6 +36,18 @@ import { SectionPaper } from './SectionPaper'
 import { SourceMarkdownPreview } from './SourceMarkdownPreview'
 import { captureAndProcessSource } from './sources'
 import type { LearningSource } from './sources'
+
+const INTERACTIVE_CHIP_SX = {
+  minHeight: { xs: 44, sm: 32 },
+  '& .MuiChip-deleteIcon': {
+    boxSizing: 'border-box',
+    fontSize: 18,
+    width: { xs: 44, sm: 24 },
+    height: { xs: 44, sm: 24 },
+    p: { xs: '13px', sm: '3px' },
+    mr: { xs: 0, sm: 0.25 },
+  },
+} as const
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
@@ -59,6 +71,20 @@ function parseTagList(raw: string): string[] {
     .split(',')
     .map((tag) => tag.trim())
     .filter(Boolean)
+}
+
+function mergeUniqueTags(existing: string[], incoming: string[]): string[] {
+  const seen = new Set<string>()
+  const merged: string[] = []
+  for (const raw of [...existing, ...incoming]) {
+    for (const part of parseTagList(raw)) {
+      if (!seen.has(part)) {
+        seen.add(part)
+        merged.push(part)
+      }
+    }
+  }
+  return merged
 }
 
 function CheckCircleIcon() {
@@ -142,26 +168,34 @@ export function CaptureCard({
   const [editorMode, setEditorMode] = useState<'write' | 'preview'>('write')
   const [draftRestored, setDraftRestored] = useState(() => Boolean(initialDraft))
   const [replacedPreviousText, setReplacedPreviousText] = useState<string | null>(null)
+  const [clearedDraft, setClearedDraft] = useState<CaptureDraft | null>(null)
   const [howItWorksAnchor, setHowItWorksAnchor] = useState<HTMLElement | null>(null)
 
   const [originalText, setOriginalText] = useState(() => initialDraft?.originalText ?? '')
   const [subject, setSubject] = useState(() => initialDraft?.subject ?? '')
   const [topic, setTopic] = useState(() => initialDraft?.topic ?? '')
   const [source, setSource] = useState(() => initialDraft?.source ?? '')
-  const [tags, setTags] = useState(() => initialDraft?.tags ?? '')
+  const [tagList, setTagList] = useState<string[]>(() => parseTagList(initialDraft?.tags ?? ''))
+  const [tagInputValue, setTagInputValue] = useState('')
 
   const originalTextInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   const submitAbortRef = useRef<AbortController | null>(null)
   const latestOriginalTextRef = useRef(originalText)
   const photoFlowRequestCloseRef = useRef<(() => void) | null>(null)
 
+  const effectiveTags = useMemo(
+    () => mergeUniqueTags(tagList, parseTagList(tagInputValue)),
+    [tagList, tagInputValue],
+  )
+  const serializedTags = useMemo(() => effectiveTags.join(', '), [effectiveTags])
+
   // Keep latest text ref up to date and persist user-scoped draft synchronously while mounted.
   // Never write back on unmount so sign-out or account switches cannot resurrect cleared drafts.
   useEffect(() => {
     latestOriginalTextRef.current = originalText
     if (!userId) return
-    writeCaptureDraft({ originalText, subject, topic, source, tags }, userId)
-  }, [originalText, subject, topic, source, tags, userId])
+    writeCaptureDraft({ originalText, subject, topic, source, tags: serializedTags }, userId)
+  }, [originalText, subject, topic, source, serializedTags, userId])
 
   useEffect(() => {
     return () => {
@@ -203,6 +237,10 @@ export function CaptureCard({
     }
   }, [token])
 
+  function clearUndoBanners() {
+    if (clearedDraft !== null) setClearedDraft(null)
+  }
+
   function handleNotesChange(nextValue: string) {
     setOriginalText(nextValue)
     if (textError && nextValue.trim()) {
@@ -216,6 +254,7 @@ export function CaptureCard({
         setFallbackMayBeSaved(false)
       }
       if (replacedPreviousText !== null) setReplacedPreviousText(null)
+      clearUndoBanners()
     }
     if (draftRestored) {
       setDraftRestored(false)
@@ -223,11 +262,27 @@ export function CaptureCard({
   }
 
   function handleClearDraft() {
+    const snapshot: CaptureDraft = {
+      originalText,
+      subject,
+      topic,
+      source,
+      tags: serializedTags,
+    }
+    const hadContent = Boolean(
+      snapshot.originalText.trim() ||
+      snapshot.subject.trim() ||
+      snapshot.topic.trim() ||
+      snapshot.source.trim() ||
+      snapshot.tags.trim(),
+    )
+    setClearedDraft(hadContent ? snapshot : null)
     setOriginalText('')
     setSubject('')
     setTopic('')
     setSource('')
-    setTags('')
+    setTagList([])
+    setTagInputValue('')
     setTextError('')
     setFormError('')
     setDraftRestored(false)
@@ -240,6 +295,28 @@ export function CaptureCard({
     })
   }
 
+  function handleUndoClearDraft() {
+    if (!clearedDraft) return
+    setOriginalText(clearedDraft.originalText)
+    setSubject(clearedDraft.subject)
+    setTopic(clearedDraft.topic)
+    setSource(clearedDraft.source)
+    setTagList(parseTagList(clearedDraft.tags))
+    setTagInputValue('')
+    setClearedDraft(null)
+    setTextError('')
+    requestAnimationFrame(() => {
+      originalTextInputRef.current?.focus()
+    })
+  }
+
+  function commitPendingTagInput() {
+    if (!tagInputValue.trim()) return
+    const next = mergeUniqueTags(tagList, parseTagList(tagInputValue))
+    setTagList(next)
+    setTagInputValue('')
+  }
+
   function handleMergeExtractedNotes(markdown: string, mode: MergeNotesMode) {
     const previousText = latestOriginalTextRef.current
     const hasPrevious = previousText.trim().length > 0
@@ -248,6 +325,7 @@ export function CaptureCard({
       : markdown
 
     setReplacedPreviousText(mode === 'replace' && hasPrevious ? previousText : null)
+    setClearedDraft(null)
     setOriginalText(nextText)
     setTextError('')
     setEditorMode('write')
@@ -301,9 +379,10 @@ export function CaptureCard({
     setGeneratedItemsCount(0)
     setSavedNeedsReviewCount(0)
     setReplacedPreviousText(null)
+    setClearedDraft(null)
 
     if (!originalText.trim()) {
-      setTextError('Study notes must not be empty.')
+      setTextError('Study note must not be empty.')
       setEditorMode('write')
       requestAnimationFrame(() => {
         originalTextInputRef.current?.focus()
@@ -315,7 +394,7 @@ export function CaptureCard({
     submitAbortRef.current = controller
     setSaving(true)
     try {
-      const parsedTags = parseTagList(tags)
+      const submittedTags = mergeUniqueTags(tagList, parseTagList(tagInputValue))
       const result = await captureAndProcessSource(
         token,
         {
@@ -323,7 +402,7 @@ export function CaptureCard({
           subject: subject || null,
           topic: topic || null,
           source: source || null,
-          tags: parsedTags.length > 0 ? parsedTags : null,
+          tags: submittedTags.length > 0 ? submittedTags : null,
         },
         { signal: controller.signal },
       )
@@ -333,7 +412,8 @@ export function CaptureCard({
       setSubject('')
       setTopic('')
       setSource('')
-      setTags('')
+      setTagList([])
+      setTagInputValue('')
       setDraftRestored(false)
       setEditorMode('write')
       if (userId) {
@@ -355,7 +435,7 @@ export function CaptureCard({
         }
         setSuccess(parts.join(' '))
         if (result.aiUnavailable) {
-          setFallbackNotice('Retrieval item generation is currently unavailable; you can generate items later from Review knowledge.')
+          setFallbackNotice('Retrieval item generation is currently unavailable; you can generate items later from Inspect extracted concepts.')
         } else if (result.consentRequired) {
           setFallbackConsentRequired(true)
           setFallbackNotice('Retrieval item generation was skipped because external AI consent has not been granted.')
@@ -401,30 +481,44 @@ export function CaptureCard({
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && isVisible && !saving && !showImageExtraction) {
       event.preventDefault()
       void runSubmit()
+      return
+    }
+    if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) {
+      const target = event.target as HTMLElement | null
+      if (target?.tagName === 'INPUT') {
+        event.preventDefault()
+      }
     }
   }
 
-  const parsedTags = useMemo(() => parseTagList(tags), [tags])
+  const hasDraftContent = Boolean(
+    originalText.trim() ||
+    subject.trim() ||
+    topic.trim() ||
+    source.trim() ||
+    effectiveTags.length > 0,
+  )
+
   const filledMetadataEntries = useMemo(() => {
     const entries: Array<{ label: string; value: string }> = []
     if (subject.trim()) entries.push({ label: 'Subject', value: subject.trim() })
     if (topic.trim()) entries.push({ label: 'Topic', value: topic.trim() })
     if (source.trim()) entries.push({ label: 'Reference', value: source.trim() })
-    if (parsedTags.length > 0) {
+    if (effectiveTags.length > 0) {
       entries.push({
         label: 'Tags',
-        value: parsedTags.length === 1 ? parsedTags[0] : `${parsedTags.length} tags`,
+        value: effectiveTags.length === 1 ? effectiveTags[0] : `${effectiveTags.length} tags`,
       })
     }
     return entries
-  }, [subject, topic, source, parsedTags])
+  }, [subject, topic, source, effectiveTags])
 
   const wordCount = useMemo(() => countWords(originalText), [originalText])
   const charCount = originalText.length
   const aiPausedByConsent = consentGranted === false
   const submitLabel = aiPausedByConsent
     ? saving
-      ? 'Saving notes…'
+      ? 'Saving note…'
       : 'Save notes'
     : saving
       ? 'Saving & processing…'
@@ -528,6 +622,24 @@ export function CaptureCard({
             </Alert>
           )}
 
+          {clearedDraft !== null && (
+            <Alert
+              severity="info"
+              action={(
+                <Button
+                  size="small"
+                  color="inherit"
+                  sx={{ minHeight: 44 }}
+                  onClick={handleUndoClearDraft}
+                >
+                  Undo
+                </Button>
+              )}
+            >
+              Cleared your study note draft.
+            </Alert>
+          )}
+
           {formError && <Alert severity="error">{formError}</Alert>}
 
           {success && (
@@ -562,7 +674,7 @@ export function CaptureCard({
                     <CloseIcon />
                   </IconButton>
                 </Stack>
-                {((generatedItemsCount > 0 && onPracticeNow) || (lastSavedSource && (onReviewSource || onOpenSources))) && (
+                {((generatedItemsCount > 0 && onPracticeNow) || (lastSavedSource && onReviewSource)) && (
                   <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
                     {lastSavedSource && onReviewSource && (
                       <Button
@@ -573,19 +685,7 @@ export function CaptureCard({
                         sx={{ minHeight: 44 }}
                         onClick={() => onReviewSource(lastSavedSource)}
                       >
-                        Review knowledge
-                      </Button>
-                    )}
-                    {lastSavedSource && onOpenSources && (
-                      <Button
-                        type="button"
-                        size="small"
-                        variant="outlined"
-                        color="secondary"
-                        sx={{ minHeight: 44 }}
-                        onClick={onOpenSources}
-                      >
-                        View in Sources
+                        Inspect extracted concepts
                       </Button>
                     )}
                     {generatedItemsCount > 0 && onPracticeNow && (
@@ -597,7 +697,7 @@ export function CaptureCard({
                         sx={{ minHeight: 44 }}
                         onClick={onPracticeNow}
                       >
-                        Practice now
+                        Practice early
                       </Button>
                     )}
                   </Stack>
@@ -619,7 +719,7 @@ export function CaptureCard({
                     )}
                     {(lastSavedSource || fallbackMayBeSaved) && onOpenSources && (
                       <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={onOpenSources}>
-                        View in Sources
+                        {fallbackMayBeSaved ? 'Check Sources' : 'View in Sources'}
                       </Button>
                     )}
                   </Stack>
@@ -639,7 +739,7 @@ export function CaptureCard({
               exclusive
               size="small"
               value={editorMode}
-              aria-label="Study notes editor mode"
+              aria-label="Study note editor mode"
               onChange={(_event, nextMode: 'write' | 'preview' | null) => {
                 if (nextMode) setEditorMode(nextMode)
               }}
@@ -675,8 +775,8 @@ export function CaptureCard({
 
           {editorMode === 'write' ? (
             <TextField
-              label="Study notes"
-              placeholder="Paste or write your study notes here (Markdown supported)…"
+              label="Study note"
+              placeholder="Paste or write your study note here (Markdown supported)…"
               multiline
               minRows={6}
               maxRows={18}
@@ -691,7 +791,7 @@ export function CaptureCard({
           ) : (
             <Box
               role="region"
-              aria-label="Study notes Markdown preview"
+              aria-label="Study note Markdown preview"
               sx={{
                 minHeight: 164,
                 maxHeight: 440,
@@ -712,7 +812,7 @@ export function CaptureCard({
                 />
               ) : (
                 <Typography variant="body2" color="text.secondary">
-                  Nothing to preview yet. Switch to Write to enter your study notes.
+                  Nothing to preview yet. Switch to Write to enter your study note.
                 </Typography>
               )}
             </Box>
@@ -744,7 +844,10 @@ export function CaptureCard({
                   freeSolo
                   options={subjectSuggestions}
                   inputValue={subject}
-                  onInputChange={(_event, nextValue) => setSubject(nextValue)}
+                  onInputChange={(_event, nextValue) => {
+                    setSubject(nextValue)
+                    clearUndoBanners()
+                  }}
                   disabled={saving}
                   renderInput={(params) => (
                     <TextField
@@ -758,7 +861,10 @@ export function CaptureCard({
                   freeSolo
                   options={topicSuggestions}
                   inputValue={topic}
-                  onInputChange={(_event, nextValue) => setTopic(nextValue)}
+                  onInputChange={(_event, nextValue) => {
+                    setTopic(nextValue)
+                    clearUndoBanners()
+                  }}
                   disabled={saving}
                   renderInput={(params) => (
                     <TextField
@@ -769,40 +875,61 @@ export function CaptureCard({
                   )}
                 />
                 <TextField
-                  label="Book, URL, or lecture"
-                  placeholder="e.g., DDIA Ch. 9 or lecture link"
+                  label="Reference"
+                  placeholder="Book, URL, or lecture (e.g., DDIA Ch. 9)"
                   disabled={saving}
                   value={source}
-                  onChange={(event) => setSource(event.target.value)}
+                  onChange={(event) => {
+                    setSource(event.target.value)
+                    clearUndoBanners()
+                  }}
                 />
-                <TextField
-                  label="Tags (comma-separated)"
-                  placeholder="e.g., consensus, exam-1"
+                <Autocomplete<string, true, false, true>
+                  multiple
+                  freeSolo
+                  options={[]}
+                  value={tagList}
+                  inputValue={tagInputValue}
                   disabled={saving}
-                  value={tags}
-                  onChange={(event) => setTags(event.target.value)}
+                  onChange={(_event, nextValue) => {
+                    setTagList(mergeUniqueTags([], nextValue))
+                    setTagInputValue('')
+                    clearUndoBanners()
+                  }}
+                  onInputChange={(_event, nextInput, reason) => {
+                    if (reason === 'reset') {
+                      setTagInputValue('')
+                      return
+                    }
+                    setTagInputValue(nextInput)
+                    clearUndoBanners()
+                  }}
+                  renderValue={(values, getItemProps) =>
+                    values.map((option, index) => {
+                      const { key, ...itemProps } = getItemProps({ index })
+                      return (
+                        <Chip
+                          key={key}
+                          size="small"
+                          variant="outlined"
+                          label={option}
+                          data-touch-target="interactive-chip"
+                          sx={INTERACTIVE_CHIP_SX}
+                          {...itemProps}
+                        />
+                      )
+                    })
+                  }
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Tags"
+                      placeholder={tagList.length === 0 ? 'e.g., consensus, exam-1 (press Enter)' : 'Add tag…'}
+                      onBlur={commitPendingTagInput}
+                    />
+                  )}
                 />
               </Box>
-              {parsedTags.length > 0 && (
-                <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', gap: 0.75 }} aria-label="Parsed tags">
-                  {parsedTags.map((tag, index) => (
-                    <Chip
-                      key={`${tag}-${index}`}
-                      size="small"
-                      variant="outlined"
-                      label={tag}
-                      onDelete={
-                        saving
-                          ? undefined
-                          : () => {
-                              const remaining = parsedTags.filter((_, i) => i !== index)
-                              setTags(remaining.join(', '))
-                            }
-                      }
-                    />
-                  ))}
-                </Stack>
-              )}
             </Stack>
           </Collapse>
 
@@ -814,6 +941,8 @@ export function CaptureCard({
                   size="small"
                   variant="outlined"
                   label={`${entry.label}: ${entry.value}`}
+                  data-touch-target="interactive-chip"
+                  sx={INTERACTIVE_CHIP_SX}
                   onClick={() => setShowOptionalDetails(true)}
                 />
               ))}
@@ -870,8 +999,8 @@ export function CaptureCard({
                 <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
                   <Typography variant="body2" color="text.primary" sx={{ fontWeight: 500 }}>
                     {aiPausedByConsent
-                      ? 'Saving your study notes…'
-                      : 'Saving your notes and extracting concepts… This can take up to 20 seconds.'}
+                      ? 'Saving your study note…'
+                      : 'Saving your study note, extracting concepts, and scheduling recall items… Usually takes 5–20 seconds.'}
                   </Typography>
                   <Button
                     type="button"
@@ -911,6 +1040,19 @@ export function CaptureCard({
                     ? `Optional details (${filledMetadataEntries.length} set)`
                     : 'Add optional details'}
               </Button>
+              {hasDraftContent && (
+                <Button
+                  type="button"
+                  size="small"
+                  variant="text"
+                  color="secondary"
+                  disabled={saving}
+                  sx={{ minHeight: 44 }}
+                  onClick={handleClearDraft}
+                >
+                  Clear
+                </Button>
+              )}
             </Stack>
 
             <Stack
@@ -929,7 +1071,6 @@ export function CaptureCard({
                 type="submit"
                 variant="contained"
                 disabled={saving}
-                startIcon={saving ? <CircularProgress size={16} color="inherit" /> : undefined}
                 sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
               >
                 {submitLabel}
@@ -937,7 +1078,11 @@ export function CaptureCard({
             </Stack>
           </Stack>
 
-          <ProviderTransmissionNotice workflow="extraction" />
+          <ProviderTransmissionNotice
+            workflow="extraction"
+            compact={consentGranted === true}
+            onOpenSettings={onOpenConsent}
+          />
         </Stack>
       </Box>
 
