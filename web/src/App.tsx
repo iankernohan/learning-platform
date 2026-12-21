@@ -42,7 +42,7 @@ import type { ProviderConsent } from './providerConsent'
 import { clearReviewDrafts, getDueSummary, hasReviewDraft, syncReviewDraftOwner } from './reviewSessions'
 import type { DueTopicSummary } from './reviewSessions'
 import { clearCaptureDrafts, hasCaptureDraft, syncCaptureDraftOwner } from './captureDraft'
-import type { LearningSource } from './sources'
+import type { LearningSource, SourceStatusFilter } from './sources'
 import { formatRelativeRecallTime, formatScheduleDateAutoYear } from './fsrsScheduleFormat'
 
 type WorkspaceView = 'workspace' | 'sources' | 'review' | 'progress' | 'settings'
@@ -722,6 +722,7 @@ function AppContent() {
   const [capturedSources, setCapturedSources] = useState<LearningSource[]>([])
   const [selectedSource, setSelectedSource] = useState<LearningSource | null>(null)
   const [deepLinkSourceId, setDeepLinkSourceId] = useState<string | null>(() => initialSourceIdFromUrl())
+  const [sourcesInitialStatusFilter, setSourcesInitialStatusFilter] = useState<SourceStatusFilter>('all')
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [signOutConfirm, setSignOutConfirm] = useState<{ hasCapture: boolean; hasReview: boolean } | null>(null)
   const [viewAnnouncement, setViewAnnouncement] = useState('')
@@ -833,6 +834,7 @@ function AppContent() {
         setShortcutsOpen(false)
         setHasActiveReviewSession(false)
         clearCompletedReviewSummary()
+        setSourcesInitialStatusFilter('all')
         if (previousUserId !== null) {
           setDeepLinkSourceId(null)
           setView('workspace')
@@ -852,6 +854,7 @@ function AppContent() {
     function handlePopState() {
       const params = new URLSearchParams(window.location.search)
       const nextView = initialViewFromUrl()
+      setSourcesInitialStatusFilter('all')
       setView(nextView)
       if (nextView === 'review') {
         setHasOpenedReview(true)
@@ -985,14 +988,16 @@ function AppContent() {
     }
     setDeepLinkSourceId(null)
     setSelectedSource(null)
+    setSourcesInitialStatusFilter('all')
     setView('workspace')
     syncViewHistory('workspace')
     announceViewSwitch('workspace')
   }
 
-  function openSources(sourceToReview: LearningSource | null = null) {
+  function openSources(sourceToReview: LearningSource | null = null, statusFilter: SourceStatusFilter = 'all') {
     setDeepLinkSourceId(null)
     setSelectedSource(sourceToReview)
+    setSourcesInitialStatusFilter(statusFilter)
     setView('sources')
     syncViewHistory('sources', sourceToReview)
     announceViewSwitch('sources')
@@ -1006,6 +1011,7 @@ function AppContent() {
   ) {
     setDeepLinkSourceId(null)
     setSelectedSource(null)
+    setSourcesInitialStatusFilter('all')
     setSelectedConceptId(conceptId)
     setSelectedConceptName(conceptName)
     setIncludeEarlyNew(earlyNew)
@@ -1029,6 +1035,7 @@ function AppContent() {
       if (hasActiveReviewSession || hasCompletedReviewSession) {
         setDeepLinkSourceId(null)
         setSelectedSource(null)
+        setSourcesInitialStatusFilter('all')
         setView('review')
         syncViewHistory('review')
         announceViewSwitch('review')
@@ -1038,6 +1045,7 @@ function AppContent() {
     } else {
       setDeepLinkSourceId(null)
       setSelectedSource(null)
+      setSourcesInitialStatusFilter('all')
       setView(nextView)
       syncViewHistory(nextView)
       announceViewSwitch(nextView)
@@ -1377,6 +1385,7 @@ function AppContent() {
                 recentlyCaptured={capturedSources}
                 selectedSource={selectedSource}
                 initialSourceId={deepLinkSourceId}
+                initialStatusFilter={sourcesInitialStatusFilter}
                 onDeepLinkResolved={handleDeepLinkResolved}
                 onSelectSource={(next) => openSources(next)}
                 onNavigateToCapture={openCapture}
@@ -1429,9 +1438,14 @@ function AppContent() {
             )}
 
             {view === 'progress' && (
-              <SectionPaper>
-                <ProgressDashboard key={`${session.user.id}-progress`} token={session.access_token} />
-              </SectionPaper>
+              <ProgressDashboard
+                key={`${session.user.id}-progress`}
+                token={session.access_token}
+                onStartReview={() => openReview(true)}
+                onStartConceptReview={(conceptId, conceptName) => openReview(true, conceptId, false, conceptName)}
+                onOpenSourcesNeedsReview={() => openSources(null, 'needs-review')}
+                onOpenCapture={openCapture}
+              />
             )}
 
             {view === 'settings' && (

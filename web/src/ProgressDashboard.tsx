@@ -3,6 +3,7 @@ import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Chip,
   Divider,
   LinearProgress,
@@ -24,19 +25,20 @@ interface StatCardProps {
   label: string
   value: number
   detail?: React.ReactNode
+  action?: React.ReactNode
   highlight?: boolean
 }
 
-function StatCard({ label, value, detail, highlight = false }: StatCardProps) {
+function StatCard({ label, value, detail, action, highlight = false }: StatCardProps) {
   return (
     <Box
       sx={{
         p: 2,
         border: 1,
         borderColor: highlight ? 'warning.main' : 'divider',
-        borderRadius: 2,
+        borderRadius: 3,
         bgcolor: (theme) =>
-          highlight ? alpha(theme.palette.warning.main, 0.06) : 'surface.subtle',
+          highlight ? alpha(theme.palette.warning.main, 0.06) : 'background.paper',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
@@ -54,12 +56,27 @@ function StatCard({ label, value, detail, highlight = false }: StatCardProps) {
       >
         {value}
       </Typography>
-      {detail && <Box sx={{ minWidth: 0 }}>{detail}</Box>}
+      {detail && <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{detail}</Box>}
+      {action && <Box sx={{ mt: 0.25, minWidth: 0 }}>{action}</Box>}
     </Box>
   )
 }
 
-export function ProgressDashboard({ token }: { token: string }) {
+export interface ProgressDashboardProps {
+  token: string
+  onStartReview?: () => void
+  onStartConceptReview?: (conceptId: string, conceptName: string) => void
+  onOpenSourcesNeedsReview?: () => void
+  onOpenCapture?: () => void
+}
+
+export function ProgressDashboard({
+  token,
+  onStartReview,
+  onStartConceptReview,
+  onOpenSourcesNeedsReview,
+  onOpenCapture,
+}: ProgressDashboardProps) {
   const [progress, setProgress] = useState<Progress | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -108,10 +125,10 @@ export function ProgressDashboard({ token }: { token: string }) {
               }}
             >
               {[0, 1, 2, 3].map((idx) => (
-                <Skeleton key={idx} variant="rounded" height={104} sx={{ borderRadius: 2 }} />
+                <Skeleton key={idx} variant="rounded" height={104} sx={{ borderRadius: 3 }} />
               ))}
             </Box>
-            <Skeleton variant="rounded" height={140} sx={{ borderRadius: 2 }} />
+            <Skeleton variant="rounded" height={140} sx={{ borderRadius: 3 }} />
           </Stack>
         )}
 
@@ -141,16 +158,30 @@ export function ProgressDashboard({ token }: { token: string }) {
               p: 3,
               border: 1,
               borderColor: 'divider',
-              borderRadius: 2,
-              bgcolor: 'surface.subtle',
+              borderRadius: 3,
+              bgcolor: 'background.paper',
             }}
           >
-            <Typography variant="body1" sx={{ fontWeight: 550 }}>
-              No learning activity yet.
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              Capture a source to start building concepts, retrieval items, and review history.
-            </Typography>
+            <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+              <Box>
+                <Typography variant="body1" sx={{ fontWeight: 550 }}>
+                  No learning activity yet.
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                  Capture a source to start building concepts, retrieval items, and review history.
+                </Typography>
+              </Box>
+              {onOpenCapture && (
+                <Button
+                  type="button"
+                  variant="contained"
+                  sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+                  onClick={onOpenCapture}
+                >
+                  Capture notes
+                </Button>
+              )}
+            </Stack>
           </Box>
         ) : (
           <Stack spacing={3}>
@@ -177,6 +208,19 @@ export function ProgressDashboard({ token }: { token: string }) {
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                     {progress.counts.concepts.accepted} accepted · {progress.counts.concepts.needsReview} need review
                   </Typography>
+                }
+                action={
+                  progress.counts.concepts.needsReview > 0 && onOpenSourcesNeedsReview ? (
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="text"
+                      sx={{ minHeight: 44, px: 1, ml: -1 }}
+                      onClick={onOpenSourcesNeedsReview}
+                    >
+                      Review {progress.counts.concepts.needsReview} flagged
+                    </Button>
+                  ) : undefined
                 }
               />
               <StatCard
@@ -206,13 +250,26 @@ export function ProgressDashboard({ token }: { token: string }) {
                     </Typography>
                   )
                 }
+                action={
+                  progress.counts.due.due > 0 && onStartReview ? (
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="text"
+                      sx={{ minHeight: 44, px: 1, ml: -1 }}
+                      onClick={onStartReview}
+                    >
+                      Start review
+                    </Button>
+                  ) : undefined
+                }
               />
             </Box>
 
             {progress.upcomingSchedule && (() => {
               const upcoming = progress.upcomingSchedule
               const daily = upcoming.dailyForecast ?? []
-              const maxDayCount = Math.max(1, ...daily.map((day) => day.count))
+              const maxDayCount = Math.max(5, ...daily.map((day) => day.count))
               const hasUpcoming = Boolean(upcoming.nextDueAt) || daily.some((day) => day.count > 0)
               const nextDateLabel = upcoming.nextDueAt
                 ? formatScheduleDateAutoYear(upcoming.nextDueAt)
@@ -220,12 +277,12 @@ export function ProgressDashboard({ token }: { token: string }) {
               return (
                 <Stack spacing={1.25}>
                   <Box>
-                    <Typography component="h3" variant="h6">
+                    <Typography component="h2" variant="h6">
                       Upcoming recalls
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
                       {upcoming.nextDueAt
-                        ? `Next recall ${formatRelativeRecallTime(upcoming.nextDueAt)} (${nextDateLabel}) · 7-day UTC forecast`
+                        ? `Next recall ${formatRelativeRecallTime(upcoming.nextDueAt)} (${nextDateLabel}) · 7-day forecast (UTC dates)`
                         : 'No upcoming recalls scheduled yet.'}
                     </Typography>
                   </Box>
@@ -256,8 +313,8 @@ export function ProgressDashboard({ token }: { token: string }) {
                         py: 1.75,
                         border: 1,
                         borderColor: 'divider',
-                        borderRadius: 2,
-                        bgcolor: 'surface.subtle',
+                        borderRadius: 3,
+                        bgcolor: 'background.paper',
                       }}
                     >
                       <Typography variant="body2" color="text.secondary">
@@ -270,34 +327,45 @@ export function ProgressDashboard({ token }: { token: string }) {
                       sx={{
                         border: 1,
                         borderColor: 'divider',
-                        borderRadius: 2,
-                        bgcolor: 'surface.subtle',
+                        borderRadius: 3,
+                        bgcolor: 'background.paper',
                       }}
                     >
-                      {daily.map((day, index) => {
-                        const dayLabel =
-                          index === 0
-                            ? 'Today'
-                            : index === 1
-                              ? 'Tomorrow'
-                              : formatScheduleDate(`${day.date}T00:00:00Z`, { timeZone: 'UTC' })
+                      {daily.map((day) => {
+                        const dayLabel = formatScheduleDate(`${day.date}T00:00:00Z`, { timeZone: 'UTC' })
                         const barValue = day.count === 0 ? 0 : Math.round((day.count / maxDayCount) * 100)
                         return (
                           <Stack
                             key={day.date}
                             direction="row"
-                            spacing={1.5}
-                            sx={{ px: 2, py: 1.25, alignItems: 'center' }}
+                            useFlexGap
+                            sx={{
+                              px: 2,
+                              py: 1.25,
+                              alignItems: 'center',
+                              flexWrap: 'wrap',
+                              rowGap: 0.75,
+                              columnGap: 1.5,
+                            }}
                           >
-                            <Typography variant="body2" sx={{ fontWeight: 550, minWidth: 88, flexShrink: 0 }}>
+                            <Typography
+                              variant="body2"
+                              sx={{
+                                fontWeight: 550,
+                                minWidth: 68,
+                                flexShrink: 0,
+                                overflowWrap: 'anywhere',
+                              }}
+                            >
                               {dayLabel}
                             </Typography>
                             <LinearProgress
                               variant="determinate"
                               value={barValue}
-                              aria-label={`${day.date} upcoming recalls`}
+                              aria-label={`${dayLabel} upcoming recalls`}
                               sx={{
-                                flex: 1,
+                                flex: '1 1 80px',
+                                minWidth: 64,
                                 height: 6,
                                 borderRadius: 999,
                                 bgcolor: (theme) => alpha(theme.palette.text.primary, 0.08),
@@ -306,7 +374,13 @@ export function ProgressDashboard({ token }: { token: string }) {
                             <Typography
                               variant="body2"
                               color={day.count === 0 ? 'text.secondary' : 'text.primary'}
-                              sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', minWidth: 56, textAlign: 'right' }}
+                              sx={{
+                                fontWeight: 600,
+                                fontVariantNumeric: 'tabular-nums',
+                                minWidth: 56,
+                                textAlign: 'right',
+                                overflowWrap: 'anywhere',
+                              }}
                             >
                               {day.count} {day.count === 1 ? 'item' : 'items'}
                             </Typography>
@@ -321,7 +395,7 @@ export function ProgressDashboard({ token }: { token: string }) {
 
             <Stack spacing={1.25}>
               <Box>
-                <Typography component="h3" variant="h6">
+                <Typography component="h2" variant="h6">
                   Review accuracy by week
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
@@ -333,26 +407,33 @@ export function ProgressDashboard({ token }: { token: string }) {
                 sx={{
                   border: 1,
                   borderColor: 'divider',
-                  borderRadius: 2,
-                  bgcolor: 'surface.subtle',
+                  borderRadius: 3,
+                  bgcolor: 'background.paper',
                 }}
               >
                 {progress.weeklyAccuracy.map((week) => {
                   const percent = week.accuracy === null ? null : Math.round(week.accuracy * 100)
+                  const weekLabel = formatScheduleDateAutoYear(`${week.weekStart}T00:00:00Z`, { timeZone: 'UTC' })
                   return (
                     <Stack key={week.weekStart} spacing={1} sx={{ px: 2, py: 1.5 }}>
                       <Stack
                         direction="row"
-                        spacing={1.5}
-                        sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
+                        useFlexGap
+                        sx={{
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          rowGap: 0.5,
+                          columnGap: 1.5,
+                        }}
                       >
-                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                          Week of {week.weekStart}
+                        <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+                          Week of {weekLabel}
                         </Typography>
                         <Typography
                           variant="body2"
                           color={percent === null ? 'text.secondary' : 'text.primary'}
-                          sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
+                          sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}
                         >
                           {percent === null ? 'No evaluated reviews' : `${percent}%`}
                         </Typography>
@@ -360,14 +441,14 @@ export function ProgressDashboard({ token }: { token: string }) {
                       <LinearProgress
                         variant="determinate"
                         value={percent ?? 0}
-                        aria-label={`Week of ${week.weekStart} accuracy`}
+                        aria-label={`Week of ${weekLabel} accuracy`}
                         sx={{
                           height: 6,
                           borderRadius: 999,
                           bgcolor: (theme) => alpha(theme.palette.text.primary, 0.08),
                         }}
                       />
-                      <Typography variant="caption" color="text.secondary">
+                      <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                         {percent === null
                           ? `${week.reviewedCount} reviewed`
                           : `${week.correctCount} of ${week.evaluatedCount} evaluated · ${week.reviewedCount} reviewed`}
@@ -380,7 +461,7 @@ export function ProgressDashboard({ token }: { token: string }) {
 
             <Stack spacing={1.25}>
               <Box>
-                <Typography component="h3" variant="h6">
+                <Typography component="h2" variant="h6">
                   Frequently missed concepts
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
@@ -394,8 +475,8 @@ export function ProgressDashboard({ token }: { token: string }) {
                     py: 1.75,
                     border: 1,
                     borderColor: 'divider',
-                    borderRadius: 2,
-                    bgcolor: 'surface.subtle',
+                    borderRadius: 3,
+                    bgcolor: 'background.paper',
                   }}
                 >
                   <Typography variant="body2" color="text.secondary">
@@ -408,34 +489,94 @@ export function ProgressDashboard({ token }: { token: string }) {
                   sx={{
                     border: 1,
                     borderColor: 'divider',
-                    borderRadius: 2,
-                    bgcolor: 'surface.subtle',
+                    borderRadius: 3,
+                    bgcolor: 'background.paper',
+                    overflow: 'hidden',
                   }}
                 >
-                  {progress.missedConcepts.map((concept) => (
-                    <Stack
-                      key={concept.conceptId}
-                      direction="row"
-                      spacing={1.5}
-                      sx={{
-                        px: 2,
-                        py: 1.5,
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Typography variant="body2" sx={{ fontWeight: 550, minWidth: 0 }}>
-                        {concept.name}
-                      </Typography>
-                      <Chip
-                        size="small"
-                        color="warning"
-                        variant="outlined"
-                        label={`Again ×${concept.againCount}`}
-                        sx={{ flexShrink: 0 }}
-                      />
-                    </Stack>
-                  ))}
+                  {progress.missedConcepts.map((concept) => {
+                    const rowContent = (
+                      <>
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            fontWeight: 550,
+                            minWidth: 0,
+                            flex: '1 1 160px',
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
+                          {concept.name}
+                        </Typography>
+                        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
+                          <Chip
+                            size="small"
+                            color="warning"
+                            variant="outlined"
+                            label={`Again ×${concept.againCount}`}
+                          />
+                          {onStartConceptReview && (
+                            <Typography variant="caption" color="primary.main" sx={{ fontWeight: 600 }}>
+                              Practice
+                            </Typography>
+                          )}
+                        </Stack>
+                      </>
+                    )
+
+                    if (onStartConceptReview) {
+                      return (
+                        <ButtonBase
+                          key={concept.conceptId}
+                          type="button"
+                          onClick={() => onStartConceptReview(concept.conceptId, concept.name)}
+                          sx={{
+                            width: '100%',
+                            minHeight: 44,
+                            px: 2,
+                            py: 1.5,
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            rowGap: 0.75,
+                            columnGap: 1.5,
+                            textAlign: 'left',
+                            transition: (theme) =>
+                              theme.transitions.create('background-color', { duration: theme.transitions.duration.shortest }),
+                            '&:hover': {
+                              bgcolor: (theme) => alpha(theme.palette.text.primary, 0.04),
+                            },
+                            '&:focus-visible': {
+                              outline: (theme) => `2px solid ${theme.palette.primary.main}`,
+                              outlineOffset: -2,
+                            },
+                          }}
+                        >
+                          {rowContent}
+                        </ButtonBase>
+                      )
+                    }
+
+                    return (
+                      <Stack
+                        key={concept.conceptId}
+                        direction="row"
+                        useFlexGap
+                        sx={{
+                          px: 2,
+                          py: 1.5,
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          rowGap: 0.75,
+                          columnGap: 1.5,
+                        }}
+                      >
+                        {rowContent}
+                      </Stack>
+                    )
+                  })}
                 </Stack>
               )}
             </Stack>

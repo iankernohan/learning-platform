@@ -247,6 +247,21 @@ describe('SourcesPage', () => {
     }
   })
 
+  it('applies initialStatusFilter on mount when deep-linking from Progress', async () => {
+    const flagged = makeSource('s-flagged', 'Flagged cell notes', { needsReviewCount: 2, conceptCount: 3 })
+    fetchMock.mockResolvedValueOnce(response({ items: [flagged], totalCount: 1, offset: 0, limit: 20 }))
+
+    render(<SourcesPage token="tok-1" initialStatusFilter="needs-review" />)
+    expect(await screen.findByText('Flagged cell notes')).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/sources?offset=0&limit=20&status=needs-review',
+      expect.any(Object),
+    )
+    expect(
+      screen.getByRole('button', { name: /Needs review/i }).getAttribute('aria-pressed'),
+    ).toBe('true')
+  })
+
   it('opens delete confirmation from overflow menu with cascade counts, cancels cleanly, and preserves pagination on token refresh', async () => {
     const s1 = makeSource('s1', 'Keep this note', {
       subject: 'Math',

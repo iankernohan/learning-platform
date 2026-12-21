@@ -9,7 +9,7 @@ const response = (data: unknown, status = 200) => ({
   json: async () => data,
 })
 const weeks = (accuracy: number | null) => [
-  { weekStart: '2026-10-26', reviewedCount: 0, evaluatedCount: 0, correctCount: 0, accuracy: null },
+  { weekStart: '2025-12-29', reviewedCount: 0, evaluatedCount: 0, correctCount: 0, accuracy: null },
   { weekStart: '2026-11-02', reviewedCount: 0, evaluatedCount: 0, correctCount: 0, accuracy: null },
   { weekStart: '2026-11-09', reviewedCount: 2, evaluatedCount: 0, correctCount: 0, accuracy: null },
   { weekStart: '2026-11-16', reviewedCount: 4, evaluatedCount: 4, correctCount: 3, accuracy },
@@ -67,6 +67,8 @@ const populated = {
 const fetchMock = vi.fn()
 
 beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  vi.setSystemTime(new Date('2026-12-15T12:00:00Z'))
   vi.resetAllMocks()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -74,10 +76,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 describe('progress dashboard', () => {
-  it('shows a loading state, then the populated aggregates', async () => {
+  it('shows a loading state, then populated aggregates with formatted UTC dates and floored bar scaling', async () => {
     fetchMock.mockResolvedValueOnce(response(populated))
     render(<ProgressDashboard token="access" />)
 
@@ -95,16 +98,27 @@ describe('progress dashboard', () => {
 
     expect(screen.getByRole('heading', { name: 'Upcoming recalls' })).toBeTruthy()
     expect(screen.getByText(/Next recall in/)).toBeTruthy()
+    expect(screen.getByText(/7-day forecast \(UTC dates\)/)).toBeTruthy()
     expect(screen.getByText('Next 24h: 2')).toBeTruthy()
     expect(screen.getByText('Next 7 days: 5')).toBeTruthy()
     expect(screen.getByText('Next 30 days: 8')).toBeTruthy()
-    expect(screen.getByText('Today')).toBeTruthy()
-    expect(screen.getByText('Tomorrow')).toBeTruthy()
-    expect(screen.getByRole('progressbar', { name: '2026-11-19 upcoming recalls' }).getAttribute('aria-valuenow')).toBe('100')
+
+    // Unambiguous formatted calendar dates instead of Today/Tomorrow
+    expect(screen.queryByText('Today')).toBeNull()
+    expect(screen.queryByText('Tomorrow')).toBeNull()
+    expect(screen.getByText('Nov 18')).toBeTruthy()
+    expect(screen.getByText('Nov 19')).toBeTruthy()
+    expect(screen.getByText('Nov 20')).toBeTruthy()
+
+    // Floor scale at 5: 2 items -> 40%, 1 item -> 20%
+    expect(screen.getByRole('progressbar', { name: 'Nov 19 upcoming recalls' }).getAttribute('aria-valuenow')).toBe('40')
+    expect(screen.getByRole('progressbar', { name: 'Nov 20 upcoming recalls' }).getAttribute('aria-valuenow')).toBe('20')
 
     expect(screen.getByText('75%')).toBeTruthy()
     expect(screen.getByText(/3 of 4 evaluated · 4 reviewed/)).toBeTruthy()
-    expect(screen.getByRole('progressbar', { name: 'Week of 2026-11-16 accuracy' }).getAttribute('aria-valuenow')).toBe('75')
+    expect(screen.getByText('Week of Dec 29, 2025')).toBeTruthy()
+    expect(screen.getByText('Week of Nov 16')).toBeTruthy()
+    expect(screen.getByRole('progressbar', { name: 'Week of Nov 16 accuracy' }).getAttribute('aria-valuenow')).toBe('75')
     expect(screen.getAllByText('No evaluated reviews').length).toBeGreaterThan(0)
     expect(screen.getByText('2 reviewed')).toBeTruthy()
 
@@ -115,11 +129,44 @@ describe('progress dashboard', () => {
     expect(fetchMock.mock.calls[0][1].headers.Authorization.startsWith('Bearer ')).toBe(true)
   })
 
-  it('shows an empty state for an account without activity', async () => {
+  it('wires navigation callbacks for Due now, needs-review Concepts, missed concepts, and empty-state Capture CTA', async () => {
+    const onStartReview = vi.fn()
+    const onStartConceptReview = vi.fn()
+    const onOpenSourcesNeedsReview = vi.fn()
+    const onOpenCapture = vi.fn()
+
+    fetchMock.mockResolvedValueOnce(response(populated))
+    render(
+      <ProgressDashboard
+        token="access"
+        onStartReview={onStartReview}
+        onStartConceptReview={onStartConceptReview}
+        onOpenSourcesNeedsReview={onOpenSourcesNeedsReview}
+        onOpenCapture={onOpenCapture}
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Start review' }))
+    expect(onStartReview).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review 2 flagged' }))
+    expect(onOpenSourcesNeedsReview).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: /Mitosis/ }))
+    expect(onStartConceptReview).toHaveBeenCalledWith('c1', 'Mitosis')
+
+    cleanup()
     fetchMock.mockResolvedValueOnce(response(empty))
-    render(<ProgressDashboard token="access" />)
+    render(
+      <ProgressDashboard
+        token="access"
+        onOpenCapture={onOpenCapture}
+      />,
+    )
 
     expect(await screen.findByText(/No learning activity yet/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Capture notes' }))
+    expect(onOpenCapture).toHaveBeenCalledTimes(1)
   })
 
   it('shows empty missed concepts and calm upcoming recalls empty state when none are scheduled', async () => {

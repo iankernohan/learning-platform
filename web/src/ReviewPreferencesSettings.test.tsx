@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReviewPreferencesSettings } from './ReviewPreferencesSettings'
+import { readSingleKeyShortcutsEnabled } from './keyboardShortcuts'
 
 const response = (data: unknown, status = 200) => ({
   ok: status >= 200 && status < 300,
@@ -137,43 +138,81 @@ afterEach(() => {
 })
 
 describe('review preference settings', () => {
-  it('loads current values, edits them including pushRemindersEnabled, and shows a successful save', async () => {
+  it('shows skeleton placeholders while loading instead of flashing default numbers', async () => {
+    let resolveLoad!: (value: ReturnType<typeof response>) => void
     mockPushApis({
-      onPreferencesPut: () =>
-        response({
-          targetDurationMinutes: 25,
-          maximumDueItemsPerSession: 12,
-          maximumNewItemsPerUtcDay: 2,
-          desiredRetention: 0.85,
-          emailRemindersEnabled: true,
-          reminderEmail: 'learner@example.com',
-          reminderTimeZone: 'America/New_York',
-          reminderHourLocal: 8,
-          pushRemindersEnabled: true,
-        }),
+      onPreferencesGet: () => new Promise((resolve) => { resolveLoad = resolve }),
     })
     render(<ReviewPreferencesSettings token="access" />)
 
-    expect(await screen.findByDisplayValue('10')).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Email recall reminders' })).toBeTruthy()
-    expect(screen.getByText(/Receive an email only when FSRS schedules items for recall/i)).toBeTruthy()
-    expect(screen.queryByText(/daily email digest/i)).toBeNull()
-    fireEvent.change(screen.getByLabelText(/Target session duration/), { target: { value: '25' } })
-    fireEvent.change(screen.getByLabelText(/Maximum due items per session/), { target: { value: '12' } })
-    fireEvent.change(screen.getByLabelText(/Maximum new items per UTC day/), { target: { value: '2' } })
-    fireEvent.change(screen.getByLabelText(/Desired retention/), { target: { value: '85' } })
-    fireEvent.click(screen.getByRole('switch', { name: /Enable email recall reminders/ }))
-    fireEvent.change(screen.getByLabelText(/Reminder email address/), { target: { value: 'learner@example.com' } })
-    fireEvent.change(screen.getByLabelText(/Reminder timezone/), { target: { value: 'America/New_York' } })
-    fireEvent.change(screen.getByLabelText(/Preferred reminder hour/), { target: { value: '8' } })
-    fireEvent.click(screen.getByRole('switch', { name: /Enable push notifications/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save review settings' }))
+    expect(screen.getByRole('status', { name: 'Loading review session preferences' })).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Loading reminder preferences' })).toBeTruthy()
+    expect(screen.queryByLabelText(/Target session duration/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save session settings' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save reminder settings' })).toBeNull()
 
-    expect(await screen.findByText('Review preferences saved.')).toBeTruthy()
+    await act(async () => resolveLoad(response(defaults)))
+
+    expect(await screen.findByDisplayValue('10')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Save session settings' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Save reminder settings' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('saves Review session independently with dirty-state tracking and numeric guardrails', async () => {
+    mockPushApis({
+      onPreferencesPut: (body) => response(JSON.parse(body)),
+    })
+    render(<ReviewPreferencesSettings token="access" />)
+
+    const duration = await screen.findByLabelText(/Target session duration/) as HTMLInputElement
+    const maxDue = screen.getByLabelText(/Maximum due items per session/) as HTMLInputElement
+    const maxNew = screen.getByLabelText(/Maximum new items per day/) as HTMLInputElement
+    const retention = screen.getByLabelText(/Desired retention/) as HTMLInputElement
+
+    expect(screen.queryByLabelText(/UTC day/)).toBeNull()
+    expect(screen.getByText(/Default 90%\. Higher retention increases daily reviews\./)).toBeTruthy()
+    expect(duration.getAttribute('min')).toBe('1')
+    expect(duration.getAttribute('max')).toBe('120')
+    expect(duration.getAttribute('step')).toBe('1')
+    expect(maxDue.getAttribute('min')).toBe('1')
+    expect(maxDue.getAttribute('max')).toBe('100')
+    expect(maxNew.getAttribute('min')).toBe('0')
+    expect(maxNew.getAttribute('max')).toBe('50')
+    expect(retention.getAttribute('min')).toBe('70')
+    expect(retention.getAttribute('max')).toBe('99')
+    expect(retention.getAttribute('step')).toBe('1')
+
+    const sessionSave = screen.getByRole('button', { name: 'Save session settings' }) as HTMLButtonElement
+    const remindersSave = screen.getByRole('button', { name: 'Save reminder settings' }) as HTMLButtonElement
+    expect(sessionSave.disabled).toBe(true)
+    expect(remindersSave.disabled).toBe(true)
+
+    // Client-side range check blocks invalid submission
+    fireEvent.change(retention, { target: { value: '105' } })
+    expect(sessionSave.disabled).toBe(false)
+    expect(remindersSave.disabled).toBe(true)
+    fireEvent.click(sessionSave)
+    expect(await screen.findByText(/Desired retention must be between 70% and 99%/)).toBeTruthy()
+    expect(fetchMock.mock.calls.filter(([u, i]) => u === '/api/v1/review-preferences' && i?.method === 'PUT')).toHaveLength(0)
+
+    // Also dirty reminders unsaved; saving session must send saved reminder values only
+    fireEvent.click(screen.getByRole('switch', { name: /Enable email recall reminders/ }))
+    expect(remindersSave.disabled).toBe(false)
+
+    fireEvent.change(duration, { target: { value: '25' } })
+    fireEvent.change(maxDue, { target: { value: '12' } })
+    fireEvent.change(maxNew, { target: { value: '2' } })
+    fireEvent.change(retention, { target: { value: '85' } })
+    fireEvent.click(sessionSave)
+
+    const savedAlert = await screen.findByText('Review session settings saved.')
+    expect(savedAlert.closest('[role="status"]')).toBeTruthy()
+    expect(sessionSave.disabled).toBe(true)
+    expect(remindersSave.disabled).toBe(false)
+
     const putCall = fetchMock.mock.calls.find(
       ([url, init]) => url === '/api/v1/review-preferences' && init?.method === 'PUT',
     )
-    expect(putCall).toBeTruthy()
     expect(putCall?.[1]).toMatchObject({
       method: 'PUT',
       cache: 'no-store',
@@ -183,6 +222,67 @@ describe('review preference settings', () => {
         maximumDueItemsPerSession: 12,
         maximumNewItemsPerUtcDay: 2,
         desiredRetention: 0.85,
+        emailRemindersEnabled: false,
+        reminderEmail: null,
+        reminderTimeZone: 'UTC',
+        reminderHourLocal: 9,
+        pushRemindersEnabled: false,
+      }),
+    })
+  })
+
+  it('collapses disabled reminder fields, provides IANA timezone autocomplete + formatted hour select, and saves independently', async () => {
+    mockPushApis({
+      onPreferencesPut: (body) => response(JSON.parse(body)),
+    })
+    render(<ReviewPreferencesSettings token="access" />)
+
+    await screen.findByDisplayValue('10')
+    expect(screen.getByRole('heading', { name: 'Email recall reminders' })).toBeTruthy()
+    expect(screen.getByText(/Receive an email only when FSRS schedules items for recall/i)).toBeTruthy()
+    expect(screen.queryByText(/daily email digest/i)).toBeNull()
+
+    // Both reminder switches off -> email and shared schedule fields are collapsed
+    expect(screen.queryByLabelText(/Reminder email address/)).toBeNull()
+    expect(screen.queryByLabelText(/Reminder timezone/)).toBeNull()
+    expect(screen.queryByLabelText(/Preferred reminder hour/)).toBeNull()
+
+    // Enabling push shows shared schedule fields, but keeps email hidden
+    fireEvent.click(screen.getByRole('switch', { name: /Enable push notifications/ }))
+    expect(await screen.findByLabelText(/Reminder timezone/)).toBeTruthy()
+    expect(screen.getByLabelText(/Preferred reminder hour/)).toBeTruthy()
+    expect(screen.queryByLabelText(/Reminder email address/)).toBeNull()
+
+    // Enabling email shows email address field
+    fireEvent.click(screen.getByRole('switch', { name: /Enable email recall reminders/ }))
+    const emailInput = await screen.findByLabelText(/Reminder email address/)
+    fireEvent.change(emailInput, { target: { value: 'learner@example.com' } })
+
+    const timezoneInput = screen.getByLabelText(/Reminder timezone/)
+    fireEvent.change(timezoneInput, { target: { value: 'America/New_York' } })
+
+    // Select formatted hour 8:00 AM via MUI Select
+    fireEvent.mouseDown(screen.getByLabelText(/Preferred reminder hour/))
+    const listbox = await screen.findByRole('listbox')
+    fireEvent.click(within(listbox).getByRole('option', { name: '8:00 AM' }))
+
+    const remindersSave = screen.getByRole('button', { name: 'Save reminder settings' })
+    fireEvent.click(remindersSave)
+
+    const savedAlert = await screen.findByText('Reminder settings saved.')
+    expect(savedAlert.closest('[role="status"]')).toBeTruthy()
+
+    const putCall = fetchMock.mock.calls.find(
+      ([url, init]) => url === '/api/v1/review-preferences' && init?.method === 'PUT',
+    )
+    expect(putCall?.[1]).toMatchObject({
+      method: 'PUT',
+      cache: 'no-store',
+      body: JSON.stringify({
+        targetDurationMinutes: 10,
+        maximumDueItemsPerSession: 20,
+        maximumNewItemsPerUtcDay: 5,
+        desiredRetention: 0.9,
         emailRemindersEnabled: true,
         reminderEmail: 'learner@example.com',
         reminderTimeZone: 'America/New_York',
@@ -190,7 +290,85 @@ describe('review preference settings', () => {
         pushRemindersEnabled: true,
       }),
     })
-    expect(putCall?.[1].headers).toHaveProperty('Authorization')
+  })
+
+  it('offers Use detected timezone button when current timezone differs from browser timezone', async () => {
+    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    const initialZone = detected === 'UTC' ? 'America/New_York' : 'UTC'
+    mockPushApis({
+      onPreferencesGet: () =>
+        response({
+          ...defaults,
+          emailRemindersEnabled: true,
+          reminderEmail: 'learner@example.com',
+          reminderTimeZone: initialZone,
+        }),
+    })
+    render(<ReviewPreferencesSettings token="access" />)
+
+    const tzInput = await screen.findByLabelText(/Reminder timezone/) as HTMLInputElement
+    expect(tzInput.value).toBe(initialZone)
+
+    fireEvent.click(screen.getByRole('button', { name: `Use detected timezone (${detected})` }))
+    expect(tzInput.value).toBe(detected)
+  })
+
+  it('does not add partial or invalid keystrokes to timezone Autocomplete options', async () => {
+    mockPushApis({
+      onPreferencesGet: () =>
+        response({
+          ...defaults,
+          emailRemindersEnabled: true,
+          reminderEmail: 'learner@example.com',
+          reminderTimeZone: 'UTC',
+        }),
+    })
+    render(<ReviewPreferencesSettings token="access" />)
+
+    const tzInput = await screen.findByLabelText(/Reminder timezone/)
+    fireEvent.focus(tzInput)
+    fireEvent.change(tzInput, { target: { value: 'America/NotARealZone' } })
+
+    expect(screen.queryByRole('option', { name: 'America/NotARealZone' })).toBeNull()
+  })
+
+  it('disables both Save buttons while either Settings form PUT request is in flight', async () => {
+    let resolvePut!: (value: ReturnType<typeof response>) => void
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/api/v1/review-preferences' && init?.method === 'PUT') {
+        return new Promise((resolve) => { resolvePut = resolve })
+      }
+      if (url === '/api/v1/review-preferences') {
+        return Promise.resolve(response(defaults))
+      }
+      if (url === '/api/v1/push-subscriptions/config') {
+        return Promise.resolve(response(defaultPushConfig))
+      }
+      if (url === '/api/v1/push-subscriptions') {
+        return Promise.resolve(response({ items: [] }))
+      }
+      return Promise.resolve(response({}, 404))
+    })
+
+    render(<ReviewPreferencesSettings token="access" />)
+
+    const duration = await screen.findByLabelText(/Target session duration/)
+    fireEvent.change(duration, { target: { value: '25' } })
+    fireEvent.click(screen.getByRole('switch', { name: /Enable push notifications/ }))
+
+    const sessionSave = screen.getByRole('button', { name: 'Save session settings' }) as HTMLButtonElement
+    const remindersSave = screen.getByRole('button', { name: 'Save reminder settings' }) as HTMLButtonElement
+    expect(sessionSave.disabled).toBe(false)
+    expect(remindersSave.disabled).toBe(false)
+
+    fireEvent.click(sessionSave)
+    expect(sessionSave.disabled).toBe(true)
+    expect(remindersSave.disabled).toBe(true)
+
+    await act(async () => resolvePut(response({ ...defaults, targetDurationMinutes: 25 })))
+    expect(await screen.findByText('Review session settings saved.')).toBeTruthy()
+    expect(sessionSave.disabled).toBe(true)
+    expect(remindersSave.disabled).toBe(false)
   })
 
   it('requires an email address when email recall reminders are enabled', async () => {
@@ -199,7 +377,7 @@ describe('review preference settings', () => {
 
     expect(await screen.findByDisplayValue('10')).toBeTruthy()
     fireEvent.click(screen.getByRole('switch', { name: /Enable email recall reminders/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save review settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save reminder settings' }))
 
     expect(await screen.findByText(/Enter a reminder email address/)).toBeTruthy()
     const putCalls = fetchMock.mock.calls.filter(
@@ -227,26 +405,33 @@ describe('review preference settings', () => {
     fireEvent.change(duration, { target: { value: '35' } })
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading' }))
     await waitFor(() => {
-      expect((screen.getByRole('button', { name: 'Save review settings' }) as HTMLButtonElement).disabled).toBe(false)
+      expect((screen.getByRole('button', { name: 'Save session settings' }) as HTMLButtonElement).disabled).toBe(false)
     })
     expect(duration.value).toBe('35')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save review settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save session settings' }))
     expect(await screen.findByText('Desired retention must be 70%-99%.')).toBeTruthy()
     expect(duration.value).toBe('35')
-    expect(screen.queryByText('Review preferences saved.')).toBeNull()
+    expect(screen.queryByText('Review session settings saved.')).toBeNull()
   })
 
-  it('does not save until settings load successfully', async () => {
-    let resolveLoad!: (value: ReturnType<typeof response>) => void
-    mockPushApis({
-      onPreferencesGet: () => new Promise((resolve) => { resolveLoad = resolve }),
-    })
+  it('separates push device controls as immediate actions and persists single-key shortcut opt-out', async () => {
+    mockPushApis()
     render(<ReviewPreferencesSettings token="access" />)
 
-    expect(screen.getByRole('button', { name: 'Save review settings' }).hasAttribute('disabled')).toBe(true)
-    await act(async () => resolveLoad(response(defaults)))
-    expect(screen.getByRole('button', { name: 'Save review settings' }).hasAttribute('disabled')).toBe(false)
+    expect(await screen.findByRole('heading', { name: 'This device & registered devices' })).toBeTruthy()
+    expect(screen.getByText(/Changes apply immediately without clicking Save/i)).toBeTruthy()
+
+    expect(screen.getByRole('heading', { name: 'Accessibility' })).toBeTruthy()
+    const shortcutToggle = screen.getByRole('switch', { name: /Enable single-key keyboard shortcuts/ }) as HTMLInputElement
+    expect(shortcutToggle.checked).toBe(true)
+    expect(readSingleKeyShortcutsEnabled()).toBe(true)
+
+    fireEvent.click(shortcutToggle)
+    expect(shortcutToggle.checked).toBe(false)
+    expect(readSingleKeyShortcutsEnabled()).toBe(false)
+    const status = await screen.findByText('Single-key keyboard shortcuts disabled on this device.')
+    expect(status.closest('[role="status"]')).toBeTruthy()
   })
 
   it('never calls Notification.requestPermission on mount and subscribes/unsubscribes on user click', async () => {
@@ -285,7 +470,8 @@ describe('review preference settings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Enable push on this device' }))
 
-    expect(await screen.findByText('Push notifications enabled on this device.')).toBeTruthy()
+    const enabledAlert = await screen.findByText('Push notifications enabled on this device.')
+    expect(enabledAlert.closest('[role="status"]')).toBeTruthy()
     expect(requestPermission).toHaveBeenCalledTimes(1)
     expect(subscribe).toHaveBeenCalledWith({
       userVisibleOnly: true,

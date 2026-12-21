@@ -1556,6 +1556,105 @@ describe('authenticated source capture and navigation shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out and clear drafts' }))
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalledTimes(1))
   })
+
+  it('wires ProgressDashboard missed-concept review (without earlyNew), flagged Sources, and empty-state Capture', async () => {
+    const richProgress = {
+      counts: {
+        sources: 2,
+        concepts: { total: 4, accepted: 2, needsReview: 2 },
+        activeRetrievalItems: 3,
+        due: { due: 1, overdue: 0 },
+      },
+      weeklyAccuracy: [
+        { weekStart: '2026-11-16', reviewedCount: 2, evaluatedCount: 2, correctCount: 1, accuracy: 0.5 },
+      ],
+      missedConcepts: [{ conceptId: 'c-mitosis', name: 'Mitosis', againCount: 2 }],
+    }
+    const conceptSession = {
+      id: 'session-concept',
+      startedAt: '2026-12-21T10:00:00Z',
+      completedAt: null,
+      progress: { currentItemNumber: 1, completedItems: 0, totalItems: 1 },
+      currentItem: {
+        sessionItemId: 'si-1',
+        retrievalItemId: 'ri-1',
+        prompt: 'What happens during metaphase?',
+        exerciseType: 'Recall',
+        isNew: false,
+        position: 0,
+        answer: null,
+        followUpAnswer: null,
+        evaluation: null,
+      },
+    }
+
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(richProgress))
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: 1,
+          overdueCount: 0,
+          newCount: 0,
+          estimatedSessionLimit: 20,
+          remainingBacklogCount: 0,
+          topics: [],
+        }))
+      }
+      if (url.startsWith('/api/v1/review-sessions/daily')) {
+        return Promise.resolve(response(conceptSession))
+      }
+      if (url.startsWith('/api/v1/sources?')) {
+        return Promise.resolve(response(page([
+          { ...source('src-flagged', 'Flagged note.'), processingStatus: 'Completed', conceptCount: 2, needsReviewCount: 2 },
+        ])))
+      }
+      return Promise.resolve(response(page([])))
+    })
+
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Progress' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Mitosis/ }))
+
+    expect(await screen.findByText('What happens during metaphase?')).toBeTruthy()
+    expect(screen.getByText('Topic: Mitosis')).toBeTruthy()
+    expect(screen.queryByText('Early practice')).toBeNull()
+    const dailyCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/v1/review-sessions/daily')
+    expect(dailyCall?.[1]?.method).toBe('POST')
+    expect(JSON.parse(String(dailyCall?.[1]?.body))).toEqual({ conceptId: 'c-mitosis' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Progress' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review 2 flagged' }))
+    expect(await screen.findByText('Flagged note.')).toBeTruthy()
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes('/api/v1/sources?') && String(url).includes('status=needs-review')),
+    ).toBe(true)
+
+    // Empty-state Capture notes CTA
+    cleanup()
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
+      if (url === '/api/v1/dashboard/progress') return Promise.resolve(response(emptyProgress))
+      if (url === '/api/v1/review-sessions/due') {
+        return Promise.resolve(response({
+          totalDueCount: 0,
+          overdueCount: 0,
+          newCount: 0,
+          estimatedSessionLimit: 20,
+          remainingBacklogCount: 0,
+          topics: [],
+        }))
+      }
+      return Promise.resolve(response(page([])))
+    })
+    render(<App />)
+    authChange(session('user-1', 'access-1'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Progress' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Capture notes' }))
+    expect(await screen.findByLabelText('Study note')).toBeTruthy()
+  })
 })
 
 

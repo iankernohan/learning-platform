@@ -235,6 +235,7 @@ export function SourcesPage({
   onNavigateToCapture,
   onSourceDeleted,
   onKnowledgeChanged,
+  initialStatusFilter = 'all',
 }: {
   token: string
   recentlyCaptured?: LearningSource[]
@@ -247,6 +248,7 @@ export function SourcesPage({
   onNavigateToCapture?: () => void
   onSourceDeleted?: (sourceId: string) => void
   onKnowledgeChanged?: () => void
+  initialStatusFilter?: SourceStatusFilter
 }) {
   const singleKeyShortcutsEnabled = useSingleKeyShortcutsEnabled()
   const [fetchedItems, setFetchedItems] = useState<LearningSource[]>([])
@@ -268,7 +270,7 @@ export function SourcesPage({
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [subjectFilter, setSubjectFilter] = useState<string | null>(null)
   const [tagFilter, setTagFilter] = useState<string | null>(null)
-  const [statusFilter, setStatusFilter] = useState<SourceStatusFilter>('all')
+  const [statusFilter, setStatusFilter] = useState<SourceStatusFilter>(initialStatusFilter)
   const [statusSnapshot, setStatusSnapshot] = useState<{
     queryKey: string
     items: LearningSource[]
