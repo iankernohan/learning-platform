@@ -6,8 +6,55 @@ export interface CaptureDraft {
   tags: string
 }
 
+export const CAPTURE_DRAFT_DEBOUNCE_MS = 400
+
 const CAPTURE_DRAFT_STORAGE_PREFIX = 'learning-platform.capture-draft:'
 const CAPTURE_DRAFT_OWNER_KEY = 'learning-platform.capture-draft-owner'
+
+interface PendingCaptureDraft {
+  draft: CaptureDraft
+  userId: string | null
+  timerId: ReturnType<typeof setTimeout> | null
+}
+
+let pendingCaptureDraft: PendingCaptureDraft | null = null
+
+function clearPendingTimer() {
+  if (pendingCaptureDraft?.timerId !== null && pendingCaptureDraft?.timerId !== undefined) {
+    clearTimeout(pendingCaptureDraft.timerId)
+    pendingCaptureDraft.timerId = null
+  }
+}
+
+export function cancelPendingCaptureDraft(userId?: string | null): void {
+  if (!pendingCaptureDraft) return
+  if (userId !== undefined && pendingCaptureDraft.userId !== userId) return
+  clearPendingTimer()
+  pendingCaptureDraft = null
+}
+
+export function flushPendingCaptureDraft(userId?: string | null): void {
+  if (!pendingCaptureDraft) return
+  if (userId !== undefined && pendingCaptureDraft.userId !== userId) return
+  const pending = pendingCaptureDraft
+  clearPendingTimer()
+  pendingCaptureDraft = null
+  writeCaptureDraft(pending.draft, pending.userId)
+}
+
+export function scheduleCaptureDraftWrite(draft: CaptureDraft, userId?: string | null): void {
+  if (typeof window === 'undefined') return
+  const normalizedUserId = userId ?? null
+  clearPendingTimer()
+  const timerId = setTimeout(() => {
+    flushPendingCaptureDraft(normalizedUserId)
+  }, CAPTURE_DRAFT_DEBOUNCE_MS)
+  pendingCaptureDraft = {
+    draft,
+    userId: normalizedUserId,
+    timerId,
+  }
+}
 
 function captureDraftKey(userId?: string | null): string {
   const scope = userId ? userId : 'anonymous'
@@ -26,6 +73,10 @@ export function isCaptureDraftEmpty(draft: CaptureDraft): boolean {
 
 export function readCaptureDraft(userId?: string | null): CaptureDraft | null {
   if (typeof window === 'undefined') return null
+  const normalizedUserId = userId ?? null
+  if (pendingCaptureDraft && pendingCaptureDraft.userId === normalizedUserId) {
+    return isCaptureDraftEmpty(pendingCaptureDraft.draft) ? null : { ...pendingCaptureDraft.draft }
+  }
   try {
     const raw = window.sessionStorage.getItem(captureDraftKey(userId))
     if (!raw) return null
@@ -50,6 +101,7 @@ export function hasCaptureDraft(userId?: string | null): boolean {
 
 export function writeCaptureDraft(draft: CaptureDraft, userId?: string | null): void {
   if (typeof window === 'undefined') return
+  cancelPendingCaptureDraft(userId ?? null)
   try {
     const key = captureDraftKey(userId)
     if (userId) {
@@ -73,6 +125,7 @@ export function writeCaptureDraft(draft: CaptureDraft, userId?: string | null): 
 
 export function removeCaptureDraft(userId?: string | null): void {
   if (typeof window === 'undefined') return
+  cancelPendingCaptureDraft(userId ?? null)
   try {
     window.sessionStorage.removeItem(captureDraftKey(userId))
   } catch {
@@ -82,6 +135,7 @@ export function removeCaptureDraft(userId?: string | null): void {
 
 export function clearCaptureDrafts(): void {
   if (typeof window === 'undefined') return
+  cancelPendingCaptureDraft()
   try {
     const keys: string[] = []
     for (let i = 0; i < window.sessionStorage.length; i += 1) {
@@ -100,6 +154,9 @@ export function clearCaptureDrafts(): void {
 
 export function syncCaptureDraftOwner(userId: string | null): void {
   if (typeof window === 'undefined') return
+  if (pendingCaptureDraft && pendingCaptureDraft.userId !== userId) {
+    cancelPendingCaptureDraft()
+  }
   try {
     if (!userId) {
       clearCaptureDrafts()

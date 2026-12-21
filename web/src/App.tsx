@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
@@ -27,12 +27,6 @@ import {
 import { alpha, useTheme } from '@mui/material/styles'
 import { auth } from './auth'
 import { CaptureCard } from './CaptureCard'
-import { SourcesPage } from './SourcesPage'
-import { ReviewFlow } from './ReviewFlow'
-import { ProgressDashboard } from './ProgressDashboard'
-import { ReviewPreferencesSettings } from './ReviewPreferencesSettings'
-import { ProviderConsentModal, ProviderConsentSettings } from './ProviderConsentSettings'
-import { AppearanceSettings } from './AppearanceSettings'
 import { SectionPaper } from './SectionPaper'
 import { ThemeModeProvider } from './themeMode'
 import { useThemeMode } from './themeModeContext'
@@ -45,8 +39,103 @@ import { clearCaptureDrafts, hasCaptureDraft, syncCaptureDraftOwner } from './ca
 import type { LearningSource, SourceStatusFilter } from './sources'
 import { formatRelativeRecallTime, formatScheduleDateAutoYear } from './fsrsScheduleFormat'
 
+const LazySourcesPage = lazy(() =>
+  import('./SourcesPage').then((module) => ({ default: module.SourcesPage })),
+)
+const LazyReviewFlow = lazy(() =>
+  import('./ReviewFlow').then((module) => ({ default: module.ReviewFlow })),
+)
+const LazyProgressDashboard = lazy(() =>
+  import('./ProgressDashboard').then((module) => ({ default: module.ProgressDashboard })),
+)
+const LazyAppearanceSettings = lazy(() =>
+  import('./AppearanceSettings').then((module) => ({ default: module.AppearanceSettings })),
+)
+const LazyReviewPreferencesSettings = lazy(() =>
+  import('./ReviewPreferencesSettings').then((module) => ({ default: module.ReviewPreferencesSettings })),
+)
+const LazyProviderConsentSettings = lazy(() =>
+  import('./ProviderConsentSettings').then((module) => ({ default: module.ProviderConsentSettings })),
+)
+const LazyProviderConsentModal = lazy(() =>
+  import('./ProviderConsentSettings').then((module) => ({ default: module.ProviderConsentModal })),
+)
+
 type WorkspaceView = 'workspace' | 'sources' | 'review' | 'progress' | 'settings'
 type AuthMode = 'signin' | 'signup' | 'reset'
+
+function SourcesViewFallback() {
+  return (
+    <Stack spacing={2.5} role="status" aria-label="Loading sources view">
+      <Box>
+        <Skeleton variant="text" width="32%" height={38} />
+        <Skeleton variant="text" width="58%" height={20} />
+      </Box>
+      <Skeleton variant="rounded" height={48} sx={{ borderRadius: 2 }} />
+      <Paper variant="outlined" sx={{ p: 2, borderRadius: 3 }}>
+        <Stack spacing={2}>
+          {[0, 1, 2].map((idx) => (
+            <Box key={idx}>
+              <Skeleton variant="text" width="38%" height={24} />
+              <Skeleton variant="text" width="26%" height={18} sx={{ mt: 0.5 }} />
+              <Skeleton variant="text" width="92%" height={20} sx={{ mt: 1 }} />
+            </Box>
+          ))}
+        </Stack>
+      </Paper>
+    </Stack>
+  )
+}
+
+function ReviewViewFallback() {
+  return (
+    <Stack spacing={2} role="status" aria-label="Loading recall review">
+      <Box>
+        <Skeleton variant="text" width="34%" height={38} />
+        <Skeleton variant="text" width="52%" height={20} />
+      </Box>
+      <SectionPaper>
+        <Stack spacing={1.5}>
+          <Skeleton variant="text" width="35%" height={24} />
+          <Skeleton variant="text" width="85%" height={30} />
+          <Skeleton variant="rounded" height={96} sx={{ borderRadius: 2 }} />
+        </Stack>
+      </SectionPaper>
+    </Stack>
+  )
+}
+
+function ProgressViewFallback() {
+  return (
+    <Stack spacing={2.5} role="status" aria-label="Loading learning progress">
+      <Box>
+        <Skeleton variant="text" width="36%" height={38} />
+        <Skeleton variant="text" width="56%" height={20} />
+      </Box>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' },
+          gap: 1.5,
+        }}
+      >
+        {[0, 1, 2, 3].map((idx) => (
+          <Skeleton key={idx} variant="rounded" height={104} sx={{ borderRadius: 3 }} />
+        ))}
+      </Box>
+      <Skeleton variant="rounded" height={140} sx={{ borderRadius: 3 }} />
+    </Stack>
+  )
+}
+
+function SettingsPanelFallback({ height = 112, label = 'Loading settings' }: { height?: number; label?: string }) {
+  return (
+    <Stack spacing={1.25} role="status" aria-label={label}>
+      <Skeleton variant="text" width="28%" height={28} />
+      <Skeleton variant="rounded" height={height} sx={{ borderRadius: 2 }} />
+    </Stack>
+  )
+}
 
 interface DueSummary {
   due: number
@@ -585,6 +674,37 @@ function initialSourceIdFromUrl(): string | null {
   return id || null
 }
 
+function syncViewHistory(nextView: WorkspaceView, nextSource: LearningSource | null = null) {
+  if (typeof window === 'undefined') return
+  const url = new URL(window.location.href)
+  const before = `${url.pathname}${url.search}`
+  url.searchParams.delete('tab')
+
+  if (nextView === 'workspace') {
+    url.searchParams.delete('view')
+    url.searchParams.delete('sourceId')
+  } else if (nextView === 'sources') {
+    url.searchParams.set('view', 'sources')
+    if (nextSource) {
+      url.searchParams.set('sourceId', nextSource.id)
+    } else {
+      url.searchParams.delete('sourceId')
+    }
+  } else {
+    url.searchParams.set('view', nextView)
+    url.searchParams.delete('sourceId')
+  }
+
+  const after = `${url.pathname}${url.search}`
+  if (after !== before) {
+    window.history.pushState(
+      nextSource ? { view: nextView, sourceId: nextSource.id } : { view: nextView },
+      '',
+      after,
+    )
+  }
+}
+
 interface NavItem {
   view: WorkspaceView
   label: string
@@ -717,6 +837,7 @@ function AppContent() {
   const [consent, setConsent] = useState<ProviderConsent | null>(null)
   const [consentError, setConsentError] = useState('')
   const [consentDismissed, setConsentDismissed] = useState(false)
+  const [hasShownConsentModal, setHasShownConsentModal] = useState(false)
   const [dueSummary, setDueSummary] = useState<DueSummary | null>(null)
   const [dueSummaryError, setDueSummaryError] = useState('')
   const [capturedSources, setCapturedSources] = useState<LearningSource[]>([])
@@ -734,13 +855,38 @@ function AppContent() {
   const completedSummaryDueCountRef = useRef<number | null>(null)
   const pendingCaptureCompletedDueRef = useRef(false)
 
+  const viewRef = useRef(view)
+  const consentRef = useRef(consent)
+  const hasActiveReviewSessionRef = useRef(hasActiveReviewSession)
+  const hasCompletedReviewSessionRef = useRef(hasCompletedReviewSession)
+  const dueCount = dueSummary?.due ?? 0
+  const dueCountRef = useRef(dueCount)
+
+  useEffect(() => {
+    viewRef.current = view
+  }, [view])
+  useEffect(() => {
+    consentRef.current = consent
+  }, [consent])
+  useEffect(() => {
+    hasActiveReviewSessionRef.current = hasActiveReviewSession
+  }, [hasActiveReviewSession])
+  useEffect(() => {
+    hasCompletedReviewSessionRef.current = hasCompletedReviewSession
+  }, [hasCompletedReviewSession])
+  useEffect(() => {
+    dueCountRef.current = dueCount
+  }, [dueCount])
+
   const clearCompletedReviewSummary = useCallback(() => {
+    hasCompletedReviewSessionRef.current = false
     setHasCompletedReviewSession(false)
     completedSummaryDueCountRef.current = null
     pendingCaptureCompletedDueRef.current = false
   }, [])
 
   const applyDueCountUpdate = useCallback((nextDue: number) => {
+    dueCountRef.current = nextDue
     if (pendingCaptureCompletedDueRef.current) {
       pendingCaptureCompletedDueRef.current = false
       completedSummaryDueCountRef.current = nextDue
@@ -748,6 +894,7 @@ function AppContent() {
     }
     const baseline = completedSummaryDueCountRef.current
     if (baseline !== null && nextDue > baseline) {
+      hasCompletedReviewSessionRef.current = false
       setHasCompletedReviewSession(false)
       completedSummaryDueCountRef.current = null
     }
@@ -826,6 +973,7 @@ function AppContent() {
         setConsent(null)
         setConsentError('')
         setConsentDismissed(false)
+        setHasShownConsentModal(false)
         setDueSummary(null)
         setDueSummaryError('')
         setCapturedSources([])
@@ -858,6 +1006,9 @@ function AppContent() {
       setView(nextView)
       if (nextView === 'review') {
         setHasOpenedReview(true)
+      }
+      if (nextView === 'settings' && consentRef.current && !consentRef.current.isGranted) {
+        setHasShownConsentModal(true)
       }
       if (nextView === 'sources') {
         const nextSourceId = params.get('sourceId')?.trim() || null
@@ -945,46 +1096,15 @@ function AppContent() {
     void signOut()
   }
 
-  function syncViewHistory(nextView: WorkspaceView, nextSource: LearningSource | null = null) {
-    if (typeof window === 'undefined') return
-    const url = new URL(window.location.href)
-    const before = `${url.pathname}${url.search}`
-    url.searchParams.delete('tab')
-
-    if (nextView === 'workspace') {
-      url.searchParams.delete('view')
-      url.searchParams.delete('sourceId')
-    } else if (nextView === 'sources') {
-      url.searchParams.set('view', 'sources')
-      if (nextSource) {
-        url.searchParams.set('sourceId', nextSource.id)
-      } else {
-        url.searchParams.delete('sourceId')
-      }
-    } else {
-      url.searchParams.set('view', nextView)
-      url.searchParams.delete('sourceId')
-    }
-
-    const after = `${url.pathname}${url.search}`
-    if (after !== before) {
-      window.history.pushState(
-        nextSource ? { view: nextView, sourceId: nextSource.id } : { view: nextView },
-        '',
-        after,
-      )
-    }
-  }
-
-  function announceViewSwitch(nextView: WorkspaceView) {
-    if (nextView === view) return
+  const announceViewSwitch = useCallback((nextView: WorkspaceView) => {
+    if (nextView === viewRef.current) return
     pendingFocusMainRef.current = true
     setViewAnnouncement(VIEW_ANNOUNCEMENTS[nextView])
-  }
+  }, [])
 
-  function openCapture() {
-    if (view !== 'workspace' && session) {
-      refreshDueSummary(session.access_token)
+  const openCapture = useCallback(() => {
+    if (viewRef.current !== 'workspace' && latestTokenRef.current) {
+      refreshDueSummary(latestTokenRef.current)
     }
     setDeepLinkSourceId(null)
     setSelectedSource(null)
@@ -992,23 +1112,23 @@ function AppContent() {
     setView('workspace')
     syncViewHistory('workspace')
     announceViewSwitch('workspace')
-  }
+  }, [announceViewSwitch, refreshDueSummary])
 
-  function openSources(sourceToReview: LearningSource | null = null, statusFilter: SourceStatusFilter = 'all') {
+  const openSources = useCallback((sourceToReview: LearningSource | null = null, statusFilter: SourceStatusFilter = 'all') => {
     setDeepLinkSourceId(null)
     setSelectedSource(sourceToReview)
     setSourcesInitialStatusFilter(statusFilter)
     setView('sources')
     syncViewHistory('sources', sourceToReview)
     announceViewSwitch('sources')
-  }
+  }, [announceViewSwitch])
 
-  function openReview(
+  const openReview = useCallback((
     autoStart: boolean,
     conceptId: string | null = null,
     earlyNew = false,
     conceptName: string | null = null,
-  ) {
+  ) => {
     setDeepLinkSourceId(null)
     setSelectedSource(null)
     setSourcesInitialStatusFilter('all')
@@ -1022,17 +1142,15 @@ function AppContent() {
     setView('review')
     syncViewHistory('review')
     announceViewSwitch('review')
-  }
+  }, [announceViewSwitch, clearCompletedReviewSummary])
 
-  const dueCount = dueSummary?.due ?? 0
-
-  function handleSelectView(nextView: WorkspaceView) {
+  const handleSelectView = useCallback((nextView: WorkspaceView) => {
     if (nextView === 'workspace') {
       openCapture()
     } else if (nextView === 'sources') {
       openSources(null)
     } else if (nextView === 'review') {
-      if (hasActiveReviewSession || hasCompletedReviewSession) {
+      if (hasActiveReviewSessionRef.current || hasCompletedReviewSessionRef.current) {
         setDeepLinkSourceId(null)
         setSelectedSource(null)
         setSourcesInitialStatusFilter('all')
@@ -1040,9 +1158,12 @@ function AppContent() {
         syncViewHistory('review')
         announceViewSwitch('review')
       } else {
-        openReview(dueCount > 0)
+        openReview(dueCountRef.current > 0)
       }
     } else {
+      if (nextView === 'settings' && consentRef.current && !consentRef.current.isGranted) {
+        setHasShownConsentModal(true)
+      }
       setDeepLinkSourceId(null)
       setSelectedSource(null)
       setSourcesInitialStatusFilter('all')
@@ -1050,24 +1171,80 @@ function AppContent() {
       syncViewHistory(nextView)
       announceViewSwitch(nextView)
     }
-  }
+  }, [announceViewSwitch, openCapture, openReview, openSources])
 
   const handleDeepLinkResolved = useCallback(() => {
     setDeepLinkSourceId(null)
   }, [])
 
-  const subjectSuggestions = useMemo(() => {
-    const unique = new Set<string>()
-    for (const item of capturedSources) {
-      if (item.subject?.trim()) unique.add(item.subject.trim())
+  const handleCaptureOpenConsent = useCallback(() => {
+    if (consentRef.current && !consentRef.current.isGranted) {
+      setConsentDismissed(false)
+    } else {
+      handleSelectView('settings')
     }
-    for (const item of dueSummary?.topics ?? []) {
-      if (item.subject?.trim()) unique.add(item.subject.trim())
-    }
-    return Array.from(unique).sort((a, b) => a.localeCompare(b))
-  }, [capturedSources, dueSummary?.topics])
+  }, [handleSelectView])
 
-  const topicSuggestions = useMemo(() => {
+  const handleSourceCaptured = useCallback((savedSource: LearningSource) => {
+    setCapturedSources((current) => [
+      savedSource,
+      ...current.filter((existing) => existing.id !== savedSource.id),
+    ])
+  }, [])
+
+  const handleSourceProcessed = useCallback(() => {
+    clearCompletedReviewSummary()
+    if (latestTokenRef.current) {
+      refreshDueSummary(latestTokenRef.current)
+    }
+  }, [clearCompletedReviewSummary, refreshDueSummary])
+
+  const handleOpenSourcesDefault = useCallback(() => {
+    openSources(null)
+  }, [openSources])
+
+  const handleReviewSource = useCallback((savedSource: LearningSource) => {
+    openSources(savedSource)
+  }, [openSources])
+
+  const handleStartEarlyPractice = useCallback(() => {
+    openReview(true, null, true)
+  }, [openReview])
+
+  const handleReviewActiveSessionChange = useCallback((active: boolean) => {
+    hasActiveReviewSessionRef.current = active
+    setHasActiveReviewSession(active)
+    if (active) {
+      clearCompletedReviewSummary()
+    }
+  }, [clearCompletedReviewSummary])
+
+  const handleOpenProgress = useCallback(() => {
+    handleSelectView('progress')
+  }, [handleSelectView])
+
+  const handleReviewSessionComplete = useCallback(() => {
+    hasCompletedReviewSessionRef.current = true
+    setHasCompletedReviewSession(true)
+    pendingCaptureCompletedDueRef.current = true
+    if (latestTokenRef.current) {
+      refreshDueSummary(latestTokenRef.current)
+    }
+  }, [refreshDueSummary])
+
+  const subjectSuggestionsKey = useMemo(() => {
+    const unique = new Set<string>()
+    for (const item of capturedSources) {
+      if (item.subject?.trim()) unique.add(item.subject.trim())
+    }
+    for (const item of dueSummary?.topics ?? []) {
+      if (item.subject?.trim()) unique.add(item.subject.trim())
+    }
+    return JSON.stringify(Array.from(unique).sort((a, b) => a.localeCompare(b)))
+  }, [capturedSources, dueSummary?.topics])
+  const subjectSuggestions = useMemo(() => JSON.parse(subjectSuggestionsKey) as string[], [subjectSuggestionsKey])
+
+  const topicSuggestionsKey = useMemo(() => {
     const unique = new Set<string>()
     for (const item of capturedSources) {
       if (item.topic?.trim()) unique.add(item.topic.trim())
@@ -1075,8 +1252,9 @@ function AppContent() {
     for (const item of dueSummary?.topics ?? []) {
       if (item.topic?.trim()) unique.add(item.topic.trim())
     }
-    return Array.from(unique).sort((a, b) => a.localeCompare(b))
+    return JSON.stringify(Array.from(unique).sort((a, b) => a.localeCompare(b)))
   }, [capturedSources, dueSummary?.topics])
+  const topicSuggestions = useMemo(() => JSON.parse(topicSuggestionsKey) as string[], [topicSuggestionsKey])
 
   const showActiveReviewIndicator = hasActiveReviewSession && view !== 'review'
 
@@ -1329,14 +1507,22 @@ function AppContent() {
               </Alert>
             )}
 
-            {consent && (
-              <ProviderConsentModal
-                token={session.access_token}
-                consent={consent}
-                open={showConsentModal}
-                onGranted={(updated) => setConsent(updated)}
-                onDismiss={() => setConsentDismissed(true)}
-              />
+            {(hasShownConsentModal || showConsentModal) && consent && (
+              <Suspense fallback={null}>
+                <LazyProviderConsentModal
+                  token={session.access_token}
+                  consent={consent}
+                  open={showConsentModal}
+                  onGranted={(updated) => {
+                    setHasShownConsentModal(true)
+                    setConsent(updated)
+                  }}
+                  onDismiss={() => {
+                    setHasShownConsentModal(true)
+                    setConsentDismissed(true)
+                  }}
+                />
+              </Suspense>
             )}
 
             <Box sx={{ display: view === 'workspace' ? 'block' : 'none' }}>
@@ -1354,98 +1540,81 @@ function AppContent() {
                   consentGranted={consent ? consent.isGranted : null}
                   subjectSuggestions={subjectSuggestions}
                   topicSuggestions={topicSuggestions}
-                  onOpenConsent={() => {
-                    if (consent && !consent.isGranted) {
-                      setConsentDismissed(false)
-                    } else {
-                      handleSelectView('settings')
-                    }
-                  }}
-                  onSourceCaptured={(savedSource) => {
-                    setCapturedSources((current) => [
-                      savedSource,
-                      ...current.filter((existing) => existing.id !== savedSource.id),
-                    ])
-                  }}
-                  onSourceProcessed={() => {
-                    clearCompletedReviewSummary()
-                    refreshDueSummary(session.access_token)
-                  }}
-                  onOpenSources={() => openSources(null)}
-                  onReviewSource={(savedSource) => openSources(savedSource)}
-                  onPracticeNow={() => openReview(true, null, true)}
+                  onOpenConsent={handleCaptureOpenConsent}
+                  onSourceCaptured={handleSourceCaptured}
+                  onSourceProcessed={handleSourceProcessed}
+                  onOpenSources={handleOpenSourcesDefault}
+                  onReviewSource={handleReviewSource}
+                  onPracticeNow={handleStartEarlyPractice}
                 />
               </Stack>
             </Box>
 
             {view === 'sources' && (
-              <SourcesPage
-                key={`${session.user.id}-sources-page`}
-                token={session.access_token}
-                recentlyCaptured={capturedSources}
-                selectedSource={selectedSource}
-                initialSourceId={deepLinkSourceId}
-                initialStatusFilter={sourcesInitialStatusFilter}
-                onDeepLinkResolved={handleDeepLinkResolved}
-                onSelectSource={(next) => openSources(next)}
-                onNavigateToCapture={openCapture}
-                onKnowledgeChanged={() => {
-                  clearCompletedReviewSummary()
-                  refreshDueSummary(session.access_token)
-                }}
-                onSourceDeleted={(sourceId) => {
-                  setCapturedSources((current) => current.filter((item) => item.id !== sourceId))
-                  setSelectedSource((current) => (current?.id === sourceId ? null : current))
-                  clearCompletedReviewSummary()
-                  refreshDueSummary(session.access_token)
-                }}
-              />
+              <Suspense fallback={<SourcesViewFallback />}>
+                <LazySourcesPage
+                  key={`${session.user.id}-sources-page`}
+                  token={session.access_token}
+                  recentlyCaptured={capturedSources}
+                  selectedSource={selectedSource}
+                  initialSourceId={deepLinkSourceId}
+                  initialStatusFilter={sourcesInitialStatusFilter}
+                  onDeepLinkResolved={handleDeepLinkResolved}
+                  onSelectSource={(next) => openSources(next)}
+                  onNavigateToCapture={openCapture}
+                  onKnowledgeChanged={() => {
+                    clearCompletedReviewSummary()
+                    refreshDueSummary(session.access_token)
+                  }}
+                  onSourceDeleted={(sourceId) => {
+                    setCapturedSources((current) => current.filter((item) => item.id !== sourceId))
+                    setSelectedSource((current) => (current?.id === sourceId ? null : current))
+                    clearCompletedReviewSummary()
+                    refreshDueSummary(session.access_token)
+                  }}
+                />
+              </Suspense>
             )}
 
             {(hasOpenedReview || view === 'review') && (
               <Box sx={{ display: view === 'review' ? 'block' : 'none' }}>
-                <ReviewFlow
-                  key={`${session.user.id}-review-${reviewLaunchId}-${selectedConceptId ?? 'daily'}-${includeEarlyNew ? 'early' : 'due'}`}
-                  token={session.access_token}
-                  userId={session.user.id}
-                  autoStart={autoStartReview}
-                  isVisible={view === 'review'}
-                  conceptId={selectedConceptId}
-                  conceptName={selectedConceptName}
-                  includeEarlyNew={includeEarlyNew}
-                  dueCount={dueSummary?.due ?? null}
-                  overdueCount={dueSummary?.overdue ?? null}
-                  upcomingNewCount={dueSummary?.upcomingNewCount ?? 0}
-                  activeRetrievalItems={dueSummary?.activeRetrievalItems ?? null}
-                  nextDueAt={dueSummary?.nextDueAt ?? null}
-                  onActiveSessionChange={(active) => {
-                    setHasActiveReviewSession(active)
-                    if (active) {
-                      clearCompletedReviewSummary()
-                    }
-                  }}
-                  onStartEarlyPractice={() => openReview(true, null, true)}
-                  onOpenCapture={openCapture}
-                  onOpenSources={() => openSources(null)}
-                  onOpenProgress={() => handleSelectView('progress')}
-                  onSessionComplete={() => {
-                    setHasCompletedReviewSession(true)
-                    pendingCaptureCompletedDueRef.current = true
-                    refreshDueSummary(session.access_token)
-                  }}
-                />
+                <Suspense fallback={<ReviewViewFallback />}>
+                  <LazyReviewFlow
+                    key={`${session.user.id}-review-${reviewLaunchId}-${selectedConceptId ?? 'daily'}-${includeEarlyNew ? 'early' : 'due'}`}
+                    token={session.access_token}
+                    userId={session.user.id}
+                    autoStart={autoStartReview}
+                    isVisible={view === 'review'}
+                    conceptId={selectedConceptId}
+                    conceptName={selectedConceptName}
+                    includeEarlyNew={includeEarlyNew}
+                    dueCount={dueSummary?.due ?? null}
+                    overdueCount={dueSummary?.overdue ?? null}
+                    upcomingNewCount={dueSummary?.upcomingNewCount ?? 0}
+                    activeRetrievalItems={dueSummary?.activeRetrievalItems ?? null}
+                    nextDueAt={dueSummary?.nextDueAt ?? null}
+                    onActiveSessionChange={handleReviewActiveSessionChange}
+                    onStartEarlyPractice={handleStartEarlyPractice}
+                    onOpenCapture={openCapture}
+                    onOpenSources={handleOpenSourcesDefault}
+                    onOpenProgress={handleOpenProgress}
+                    onSessionComplete={handleReviewSessionComplete}
+                  />
+                </Suspense>
               </Box>
             )}
 
             {view === 'progress' && (
-              <ProgressDashboard
-                key={`${session.user.id}-progress`}
-                token={session.access_token}
-                onStartReview={() => openReview(true)}
-                onStartConceptReview={(conceptId, conceptName) => openReview(true, conceptId, false, conceptName)}
-                onOpenSourcesNeedsReview={() => openSources(null, 'needs-review')}
-                onOpenCapture={openCapture}
-              />
+              <Suspense fallback={<ProgressViewFallback />}>
+                <LazyProgressDashboard
+                  key={`${session.user.id}-progress`}
+                  token={session.access_token}
+                  onStartReview={() => openReview(true)}
+                  onStartConceptReview={(conceptId, conceptName) => openReview(true, conceptId, false, conceptName)}
+                  onOpenSourcesNeedsReview={() => openSources(null, 'needs-review')}
+                  onOpenCapture={openCapture}
+                />
+              </Suspense>
             )}
 
             {view === 'settings' && (
@@ -1457,18 +1626,30 @@ function AppContent() {
                   </Typography>
                 </Box>
                 <SectionPaper>
-                  <AppearanceSettings />
+                  <Suspense fallback={<SettingsPanelFallback height={72} label="Loading appearance settings" />}>
+                    <LazyAppearanceSettings />
+                  </Suspense>
                 </SectionPaper>
-                <ReviewPreferencesSettings key={`${session.user.id}-preferences`} token={session.access_token} />
+                <Suspense
+                  fallback={(
+                    <SectionPaper>
+                      <SettingsPanelFallback height={164} label="Loading review preferences" />
+                    </SectionPaper>
+                  )}
+                >
+                  <LazyReviewPreferencesSettings key={`${session.user.id}-preferences`} token={session.access_token} />
+                </Suspense>
                 <SectionPaper>
-                  <ProviderConsentSettings
-                    key={`${session.user.id}-provider-consent`}
-                    token={session.access_token}
-                    onConsentChange={(next) => {
-                      setConsent(next)
-                      setConsentError('')
-                    }}
-                  />
+                  <Suspense fallback={<SettingsPanelFallback height={124} label="Loading AI privacy settings" />}>
+                    <LazyProviderConsentSettings
+                      key={`${session.user.id}-provider-consent`}
+                      token={session.access_token}
+                      onConsentChange={(next) => {
+                        setConsent(next)
+                        setConsentError('')
+                      }}
+                    />
+                  </Suspense>
                 </SectionPaper>
                 <SectionPaper>
                   <Stack component="section" aria-labelledby="account-settings-heading" spacing={2}>

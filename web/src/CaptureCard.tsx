@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ClipboardEvent, FormEvent, KeyboardEvent } from 'react'
 import {
   Alert,
@@ -12,6 +12,7 @@ import {
   IconButton,
   LinearProgress,
   Popover,
+  Skeleton,
   Stack,
   TextField,
   ToggleButton,
@@ -21,21 +22,27 @@ import {
 } from '@mui/material'
 import { alpha, useTheme } from '@mui/material/styles'
 import {
+  flushPendingCaptureDraft,
   readCaptureDraft,
   removeCaptureDraft,
-  writeCaptureDraft,
+  scheduleCaptureDraftWrite,
 } from './captureDraft'
 import type { CaptureDraft } from './captureDraft'
-import { ImageExtractionFlow } from './ImageExtractionFlow'
 import { isSupportedImageFile } from './imagePreprocessor'
 import type { MergeNotesMode } from './ImageVerificationView'
 import { getImageTextExtractionStatus } from './imageTextExtraction'
 import type { ImageTextExtractionStatus } from './imageTextExtraction'
 import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
 import { SectionPaper } from './SectionPaper'
-import { SourceMarkdownPreview } from './SourceMarkdownPreview'
 import { captureAndProcessSource } from './sources'
 import type { LearningSource } from './sources'
+
+const LazyImageExtractionFlow = lazy(() =>
+  import('./ImageExtractionFlow').then((module) => ({ default: module.ImageExtractionFlow })),
+)
+const LazySourceMarkdownPreview = lazy(() =>
+  import('./SourceMarkdownPreview').then((module) => ({ default: module.SourceMarkdownPreview })),
+)
 
 const INTERACTIVE_CHIP_SX = {
   minHeight: { xs: 44, sm: 32 },
@@ -114,7 +121,7 @@ function CameraIcon() {
   )
 }
 
-export function CaptureCard({
+export const CaptureCard = memo(function CaptureCard({
   token,
   userId,
   isVisible = true,
@@ -182,6 +189,8 @@ export function CaptureCard({
   const submitAbortRef = useRef<AbortController | null>(null)
   const latestOriginalTextRef = useRef(originalText)
   const photoFlowRequestCloseRef = useRef<(() => void) | null>(null)
+  const hasMountedDraftEffectRef = useRef(false)
+  const skipNextDraftWriteRef = useRef(false)
 
   const effectiveTags = useMemo(
     () => mergeUniqueTags(tagList, parseTagList(tagInputValue)),
@@ -189,13 +198,51 @@ export function CaptureCard({
   )
   const serializedTags = useMemo(() => effectiveTags.join(', '), [effectiveTags])
 
-  // Keep latest text ref up to date and persist user-scoped draft synchronously while mounted.
-  // Never write back on unmount so sign-out or account switches cannot resurrect cleared drafts.
+  // Keep latest text ref up to date and debounce user-scoped draft persistence.
   useEffect(() => {
     latestOriginalTextRef.current = originalText
+    if (!hasMountedDraftEffectRef.current) {
+      hasMountedDraftEffectRef.current = true
+      return
+    }
+    if (skipNextDraftWriteRef.current) {
+      skipNextDraftWriteRef.current = false
+      return
+    }
     if (!userId) return
-    writeCaptureDraft({ originalText, subject, topic, source, tags: serializedTags }, userId)
+    scheduleCaptureDraftWrite({ originalText, subject, topic, source, tags: serializedTags }, userId)
   }, [originalText, subject, topic, source, serializedTags, userId])
+
+  // Flush any pending debounced draft write synchronously on pagehide, visibilitychange (hidden), and unmount.
+  // Scoped to userId so sign-out or account switches (which already cancelled pending drafts) never resurrect them.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const scopedUserId = userId ?? null
+    function handleFlush() {
+      flushPendingCaptureDraft(scopedUserId)
+    }
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'hidden') {
+        handleFlush()
+      }
+    }
+    window.addEventListener('pagehide', handleFlush)
+    window.addEventListener('beforeunload', handleFlush)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.removeEventListener('pagehide', handleFlush)
+      window.removeEventListener('beforeunload', handleFlush)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      flushPendingCaptureDraft(scopedUserId)
+    }
+  }, [userId])
+
+  // Flush pending draft synchronously when switching away from Capture while mounted.
+  useEffect(() => {
+    if (!isVisible && userId) {
+      flushPendingCaptureDraft(userId)
+    }
+  }, [isVisible, userId])
 
   useEffect(() => {
     return () => {
@@ -276,7 +323,11 @@ export function CaptureCard({
       snapshot.source.trim() ||
       snapshot.tags.trim(),
     )
+    const willMutateDraft = Boolean(originalText || subject || topic || source || serializedTags)
     setClearedDraft(hadContent ? snapshot : null)
+    if (willMutateDraft) {
+      skipNextDraftWriteRef.current = true
+    }
     setOriginalText('')
     setSubject('')
     setTopic('')
@@ -408,6 +459,7 @@ export function CaptureCard({
       )
       setLastSavedSource(result.source)
       onSourceCaptured?.(result.source)
+      skipNextDraftWriteRef.current = true
       setOriginalText('')
       setSubject('')
       setTopic('')
@@ -804,12 +856,22 @@ export function CaptureCard({
               }}
             >
               {originalText.trim() ? (
-                <SourceMarkdownPreview
-                  markdown={originalText}
-                  component="div"
-                  variant="body1"
-                  clampLines={false}
-                />
+                <Suspense
+                  fallback={(
+                    <Stack spacing={1} role="status" aria-label="Loading Markdown preview">
+                      <Skeleton variant="text" width="45%" height={24} />
+                      <Skeleton variant="text" width="90%" height={20} />
+                      <Skeleton variant="text" width="75%" height={20} />
+                    </Stack>
+                  )}
+                >
+                  <LazySourceMarkdownPreview
+                    markdown={originalText}
+                    component="div"
+                    variant="body1"
+                    clampLines={false}
+                  />
+                </Suspense>
               ) : (
                 <Typography variant="body2" color="text.secondary">
                   Nothing to preview yet. Switch to Write to enter your study note.
@@ -1097,29 +1159,56 @@ export function CaptureCard({
           onClose={(_event, reason) => {
             if (reason === 'backdropClick') return
             if (reason === 'escapeKeyDown') {
-              photoFlowRequestCloseRef.current?.()
+              if (photoFlowRequestCloseRef.current) {
+                photoFlowRequestCloseRef.current()
+              } else {
+                handleClosePhotoDialog()
+              }
               return
             }
             handleClosePhotoDialog()
           }}
         >
           <DialogContent sx={{ p: { xs: 2, sm: 3 } }}>
-            <ImageExtractionFlow
-              token={token}
-              status={extractionStatus}
-              subject={subject}
-              topic={topic}
-              hasExistingNotes={Boolean(originalText.trim())}
-              initialFiles={pendingPhotoFiles}
-              inDialog
-              requestCloseRef={photoFlowRequestCloseRef}
-              onGrantConsent={onOpenConsent}
-              onClose={handleClosePhotoDialog}
-              onMergeNotes={handleMergeExtractedNotes}
-            />
+            <Suspense
+              fallback={(
+                <Stack spacing={2} role="status" aria-label="Loading photo extraction">
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Typography id="image-extraction-dialog-title" component="h2" variant="h6">
+                      Extract notes from photos
+                    </Typography>
+                    <Button
+                      type="button"
+                      variant="text"
+                      color="secondary"
+                      onClick={handleClosePhotoDialog}
+                      sx={{ minHeight: 44 }}
+                    >
+                      Close
+                    </Button>
+                  </Stack>
+                  <Skeleton variant="rounded" height={180} sx={{ borderRadius: 3 }} />
+                  <Skeleton variant="rounded" height={44} width={160} sx={{ borderRadius: 2 }} />
+                </Stack>
+              )}
+            >
+              <LazyImageExtractionFlow
+                token={token}
+                status={extractionStatus}
+                subject={subject}
+                topic={topic}
+                hasExistingNotes={Boolean(originalText.trim())}
+                initialFiles={pendingPhotoFiles}
+                inDialog
+                requestCloseRef={photoFlowRequestCloseRef}
+                onGrantConsent={onOpenConsent}
+                onClose={handleClosePhotoDialog}
+                onMergeNotes={handleMergeExtractedNotes}
+              />
+            </Suspense>
           </DialogContent>
         </Dialog>
       )}
     </SectionPaper>
   )
-}
+})
