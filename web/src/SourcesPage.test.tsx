@@ -111,13 +111,42 @@ describe('SourcesPage', () => {
     render(<SourcesPage token="tok-1" />)
     expect(await screen.findByText(/Cell biology summary/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge: Cell biology summary' }))
+    const heading = screen.getByRole('heading', { level: 3 })
+    const headingButton = heading.querySelector('button')
+    expect(headingButton).toBeTruthy()
+    expect(headingButton?.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull()
+    fireEvent.click(headingButton!)
+
     expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Original note' })).toBeTruthy()
 
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Knowledge review' })).toBeNull())
     expect(screen.getByRole('heading', { name: 'Your sources' })).toBeTruthy()
+  })
+
+  it('offers Load more in the empty filtered state when exact tag matches live on later server pages', async () => {
+    const page1OnlyTextMatch = makeSource('s1', 'Mentioned waves in prose only', { tags: ['optics'] })
+    const page2ExactTagMatch = makeSource('s2', 'Tagged waves note', { tags: ['waves'] })
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('q=waves') && url.includes('offset=0')) {
+        return Promise.resolve(response({ items: [page1OnlyTextMatch], totalCount: 2, offset: 0, limit: 20 }))
+      }
+      if (url.includes('q=waves') && url.includes('offset=1')) {
+        return Promise.resolve(response({ items: [page2ExactTagMatch], totalCount: 2, offset: 1, limit: 20 }))
+      }
+      return Promise.resolve(response({ items: [page2ExactTagMatch], totalCount: 2, offset: 0, limit: 20 }))
+    })
+
+    render(<SourcesPage token="tok-1" />)
+    expect(await screen.findByText('Tagged waves note')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by tag: #waves' }))
+    expect(await screen.findByText('No matching sources in loaded pages yet')).toBeTruthy()
+    expect(screen.getByText('Showing 0 loaded matches (1 more to check)')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more (1 remaining)' }))
+    expect(await screen.findByText('Tagged waves note')).toBeTruthy()
   })
 
   it('retries initial list errors and retries loadMore errors without wiping page 1', async () => {

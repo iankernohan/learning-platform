@@ -955,7 +955,7 @@ export function SourcesPage({
               </Typography>
             </Box>
             <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              {!loading && effectiveTotal > 0 && (
+              {!loading && effectiveTotal > 0 && (!isMetadataFilterActive || remainingCount === 0) && (
                 <Chip
                   size="small"
                   variant="outlined"
@@ -1005,13 +1005,6 @@ export function SourcesPage({
               whiteSpace: 'nowrap',
               fontVariantNumeric: 'tabular-nums',
               flex: { xs: '1 1 auto', sm: '0 0 auto' },
-              border: 1,
-              borderColor: 'interactiveBorder.main',
-              borderRadius: '8px !important',
-              ml: '0 !important',
-              '&.Mui-selected': {
-                borderColor: 'primary.main',
-              },
             } as const
 
             return (
@@ -1085,6 +1078,15 @@ export function SourcesPage({
                       maxWidth: '100%',
                       minWidth: 0,
                       gap: 0.75,
+                      '& .MuiToggleButtonGroup-grouped': {
+                        border: 1,
+                        borderColor: 'interactiveBorder.main',
+                        borderRadius: '8px !important',
+                        ml: 0,
+                        '&.Mui-selected': {
+                          borderColor: 'primary.main',
+                        },
+                      },
                     }}
                   >
                     <ToggleButton value="all" sx={toggleButtonSx}>
@@ -1102,9 +1104,11 @@ export function SourcesPage({
                 {isFilterActive && (
                   <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                     <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {remainingCount > 0
-                        ? `Showing ${items.length} of ${effectiveTotal}`
-                        : `Showing ${items.length} ${items.length === 1 ? 'matching source' : 'matching sources'}`}
+                      {isMetadataFilterActive && remainingCount > 0
+                        ? `Showing ${items.length} loaded ${items.length === 1 ? 'match' : 'matches'} (${remainingCount} more to check)`
+                        : remainingCount > 0
+                          ? `Showing ${items.length} of ${effectiveTotal}`
+                          : `Showing ${items.length} ${items.length === 1 ? 'matching source' : 'matching sources'}`}
                     </Typography>
                     {subjectFilter && (
                       <Chip
@@ -1276,14 +1280,29 @@ export function SourcesPage({
             <SectionPaper>
               <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
                 <Typography component="h3" variant="h6">
-                  No matching sources
+                  {remainingCount > 0 ? 'No matching sources in loaded pages yet' : 'No matching sources'}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  Try a different search term or reset your active filters.
+                  {remainingCount > 0
+                    ? 'More sources match your search query on later pages. Load more to continue filtering, or reset your active filters.'
+                    : 'Try a different search term or reset your active filters.'}
                 </Typography>
-                <Button variant="outlined" size="small" sx={{ minHeight: 44 }} onClick={clearFilters}>
-                  Clear filters
-                </Button>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  {remainingCount > 0 && (
+                    <Button
+                      variant="contained"
+                      size="small"
+                      disabled={loadingMore}
+                      sx={{ minHeight: 44 }}
+                      onClick={() => void loadMore()}
+                    >
+                      {loadingMore ? 'Loading more…' : `Load more (${remainingCount} remaining)`}
+                    </Button>
+                  )}
+                  <Button variant="outlined" size="small" sx={{ minHeight: 44 }} onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                </Stack>
               </Stack>
             </SectionPaper>
           )}
@@ -1304,6 +1323,25 @@ export function SourcesPage({
                     : null
                   const isSubjectActive = secondarySubject !== null &&
                     subjectFilter?.trim().toLowerCase() === secondarySubject.toLowerCase()
+                  const rowHeadingButtonSx = {
+                    position: 'static',
+                    display: 'block',
+                    width: '100%',
+                    textAlign: 'left',
+                    font: 'inherit',
+                    color: 'inherit',
+                    borderRadius: 1,
+                    '&::after': {
+                      content: '""',
+                      position: 'absolute',
+                      inset: 0,
+                    },
+                    '&:focus-visible': {
+                      outline: '2px solid',
+                      outlineColor: 'primary.main',
+                      outlineOffset: 2,
+                    },
+                  } as const
 
                   return (
                     <Box
@@ -1341,50 +1379,46 @@ export function SourcesPage({
                           />
                         )}
                         <Stack spacing={1} sx={{ minWidth: 0, flex: 1 }}>
-                          <ButtonBase
-                            onClick={() => {
-                              if (selectionMode) {
-                                toggleRowSelection(item.id)
-                              } else {
-                                selectSource(item)
-                              }
-                            }}
-                            sx={{
-                              position: 'static',
-                              display: 'block',
-                              width: '100%',
-                              textAlign: 'left',
-                              color: 'inherit',
-                              borderRadius: 1,
-                              '&::after': {
-                                content: '""',
-                                position: 'absolute',
-                                inset: 0,
-                              },
-                              '&:focus-visible': {
-                                outline: '2px solid',
-                                outlineColor: 'primary.main',
-                                outlineOffset: 2,
-                              },
-                            }}
-                          >
-                            {hasExplicitHeading ? (
-                              <Typography
-                                component="h3"
-                                variant="subtitle1"
-                                sx={{ fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.35 }}
+                          {hasExplicitHeading ? (
+                            <Typography
+                              component="h3"
+                              variant="subtitle1"
+                              sx={{ fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.35 }}
+                            >
+                              <ButtonBase
+                                onClick={() => {
+                                  if (selectionMode) {
+                                    toggleRowSelection(item.id)
+                                  } else {
+                                    selectSource(item)
+                                  }
+                                }}
+                                sx={rowHeadingButtonSx}
                               >
                                 {rowTitle}
-                              </Typography>
-                            ) : (
-                              <SourceMarkdownPreview
-                                markdown={item.originalText}
-                                component="h3"
-                                variant="body1"
-                                fontWeight={500}
-                              />
-                            )}
-                          </ButtonBase>
+                              </ButtonBase>
+                            </Typography>
+                          ) : (
+                            <Box component="h3" sx={{ m: 0 }}>
+                              <ButtonBase
+                                onClick={() => {
+                                  if (selectionMode) {
+                                    toggleRowSelection(item.id)
+                                  } else {
+                                    selectSource(item)
+                                  }
+                                }}
+                                sx={rowHeadingButtonSx}
+                              >
+                                <SourceMarkdownPreview
+                                  markdown={item.originalText}
+                                  component="span"
+                                  variant="body1"
+                                  fontWeight={500}
+                                />
+                              </ButtonBase>
+                            </Box>
+                          )}
 
                           {(secondarySubject || item.source || formattedDate) && (
                             <Stack

@@ -3,8 +3,10 @@ import { Box, Button, Collapse, Stack, Typography } from '@mui/material'
 
 const DEFAULT_PROVIDER = 'the configured AI provider (OpenAI)'
 
+type NoticeWorkflow = 'extraction' | 'imageExtraction' | 'retrieval' | 'extractionAndRetrieval'
+
 function buildDisclosure(
-  workflow: 'extraction' | 'imageExtraction' | 'retrieval',
+  workflow: NoticeWorkflow,
   providerLabel: string,
 ): string {
   switch (workflow) {
@@ -14,11 +16,13 @@ function buildDisclosure(
       return `Selected note photos (with location and camera metadata removed) and an optional Subject/Topic hint are sent temporarily to ${providerLabel} for transcription (provider storage disabled) and are never stored by this app.`
     case 'retrieval':
       return `Generation may send accepted concept and connection text and supporting evidence to ${providerLabel} using temporary aliases; the original source and database IDs are omitted.`
+    case 'extractionAndRetrieval':
+      return `${buildDisclosure('extraction', providerLabel)} ${buildDisclosure('retrieval', providerLabel)}`
   }
 }
 
 function buildCompactSummary(
-  workflow: 'extraction' | 'imageExtraction' | 'retrieval',
+  workflow: NoticeWorkflow,
   providerLabel: string,
 ): string {
   switch (workflow) {
@@ -28,6 +32,8 @@ function buildCompactSummary(
       return `Selected photos are sent temporarily to ${providerLabel} and never stored.`
     case 'retrieval':
       return `Generation sends accepted concept text to ${providerLabel} with temporary aliases.`
+    case 'extractionAndRetrieval':
+      return `AI processing sends only your study note text, and retrieval generation sends accepted concept text with temporary aliases, to ${providerLabel}.`
   }
 }
 
@@ -37,7 +43,7 @@ export function ProviderTransmissionNotice({
   compact = false,
   onOpenSettings,
 }: {
-  workflow: 'extraction' | 'imageExtraction' | 'retrieval'
+  workflow: NoticeWorkflow
   providerLabel?: string
   compact?: boolean
   onOpenSettings?: () => void

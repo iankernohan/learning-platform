@@ -104,7 +104,7 @@ describe('source-linked knowledge review', () => {
     render(<KnowledgeReview token="test-token" source={metadataFreeSource} onClose={() => undefined} />)
 
     expect(screen.getAllByText(/only your study note text/).length).toBeGreaterThanOrEqual(1)
-    expect(screen.queryByText(/accepted concept and connection text/)).toBeNull()
+    expect(screen.getAllByText(/accepted concept and connection text/).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/Captured /)).toBeTruthy()
     expect(screen.queryByText(/2026-01-01T00:00:00Z/)).toBeNull()
     expect(screen.getByText(/Line four beyond preview\./)).toBeTruthy()
@@ -127,8 +127,8 @@ describe('source-linked knowledge review', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
     expect(screen.getByText(/^Auto-accepted · System · /)).toBeTruthy()
 
-    // Ensure duplicate retrieval transmission notice is not stacked inside KnowledgeReview
-    expect(screen.queryByText(/accepted concept and connection text/)).toBeNull()
+    // Ensure only a single Privacy details disclosure is rendered (no stacked duplicate notice)
+    expect(screen.getAllByRole('button', { name: 'Privacy details' })).toHaveLength(1)
 
     expect(fetchMock).toHaveBeenCalledWith(`/api/v1/sources/${source.id}/knowledge`, {
       method: 'GET',
@@ -161,7 +161,7 @@ describe('source-linked knowledge review', () => {
     const rawToggle = screen.getByRole('button', { name: 'View raw text' })
     expect(rawToggle.getAttribute('aria-pressed')).toBe('false')
     fireEvent.click(rawToggle)
-    expect(screen.getByRole('button', { name: 'View formatted' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'View raw text' }).getAttribute('aria-pressed')).toBe('true')
     expect(section.textContent).toContain('# Cellular respiration')
   })
 
@@ -454,7 +454,7 @@ describe('source-linked knowledge review', () => {
     expect(await screen.findByText('Neural network')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
-    expect(await screen.findByText('Rejected “Neural network”.')).toBeTruthy()
+    expect(await screen.findByText('Rejected "Neural network".')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/concepts/${concept.id}/accept`, {

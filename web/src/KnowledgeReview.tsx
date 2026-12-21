@@ -1046,7 +1046,7 @@ export function KnowledgeReview({
                 onClick={() => setShowRawNote((raw) => !raw)}
                 sx={{ minHeight: 44 }}
               >
-                {showRawNote ? 'View formatted' : 'View raw text'}
+                View raw text
               </Button>
               <Button
                 size="small"
@@ -1090,6 +1090,7 @@ export function KnowledgeReview({
               variant="body2"
               maxWidth="72ch"
               clampLines={isNoteExpanded ? false : 3}
+              codeSurface="paper"
             />
           )}
         </Stack>
@@ -1113,7 +1114,7 @@ export function KnowledgeReview({
           }
           sx={{ alignItems: 'center' }}
         >
-          Rejected “{lastRejected.label}”.
+          Rejected &quot;{lastRejected.label}&quot;.
         </Alert>
       )}
       {notice && <Alert severity="success" role="status">{notice}</Alert>}
@@ -1306,7 +1307,7 @@ export function KnowledgeReview({
           />
         </>
       )}
-      <ProviderTransmissionNotice workflow="extraction" compact />
+      <ProviderTransmissionNotice workflow="extractionAndRetrieval" compact />
     </Stack>
   )
 }

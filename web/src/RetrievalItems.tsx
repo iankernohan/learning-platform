@@ -35,22 +35,33 @@ export function RetrievalItems({
   const [reloading, setReloading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [busyItemId, setBusyItemId] = useState<string | null>(null)
-  const [editingItemId, setEditingItemId] = useState<string | null>(null)
-  const [confirmDeactivateItemId, setConfirmDeactivateItemId] = useState<string | null>(null)
-  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({})
-  const [draft, setDraft] = useState<RetrievalItemUpdate | null>(null)
+  const [editState, setEditState] = useState<{
+    sourceId: string
+    itemId: string
+    draft: RetrievalItemUpdate
+  } | null>(null)
+  const [confirmDeactivateState, setConfirmDeactivateState] = useState<{
+    sourceId: string
+    itemId: string
+  } | null>(null)
+  const [revealedState, setRevealedState] = useState<{
+    sourceId: string
+    ids: Record<string, boolean>
+  }>({ sourceId, ids: {} })
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  const editingItemId = editState?.sourceId === sourceId ? editState.itemId : null
+  const draft = editState?.sourceId === sourceId ? editState.draft : null
+  const confirmDeactivateItemId = confirmDeactivateState?.sourceId === sourceId
+    ? confirmDeactivateState.itemId
+    : null
+  const revealedIds = revealedState.sourceId === sourceId ? revealedState.ids : {}
 
   const latestTokenRef = useRef(token)
   useEffect(() => {
     latestTokenRef.current = token
   }, [token])
-
-  useEffect(() => {
-    setConfirmDeactivateItemId(null)
-    setRevealedIds({})
-  }, [sourceId])
 
   const hasLoaded = loadedSourceId === sourceId
   const loading = !hasLoaded || reloading
@@ -94,7 +105,7 @@ export function RetrievalItems({
     setBusy(true)
     setError('')
     setNotice('')
-    setConfirmDeactivateItemId(null)
+    setConfirmDeactivateState(null)
     try {
       setItems(await generateRetrievalItems(token, sourceId))
       setLoadedSourceId(sourceId)
@@ -108,21 +119,31 @@ export function RetrievalItems({
   }
 
   function edit(item: RetrievalItem) {
-    setConfirmDeactivateItemId(null)
-    setEditingItemId(item.id)
-    setDraft({
-      prompt: item.prompt,
-      exerciseType: item.exerciseType,
-      referenceAnswer: item.referenceAnswer,
-      evaluationRubric: item.evaluationRubric,
+    setConfirmDeactivateState(null)
+    setEditState({
+      sourceId,
+      itemId: item.id,
+      draft: {
+        prompt: item.prompt,
+        exerciseType: item.exerciseType,
+        referenceAnswer: item.referenceAnswer,
+        evaluationRubric: item.evaluationRubric,
+      },
     })
     setError('')
     setNotice('')
   }
 
+  function updateDraft(nextDraft: RetrievalItemUpdate) {
+    setEditState((current) =>
+      current && current.sourceId === sourceId
+        ? { ...current, draft: nextDraft }
+        : current,
+    )
+  }
+
   function cancelEdit() {
-    setEditingItemId(null)
-    setDraft(null)
+    setEditState(null)
   }
 
   async function refreshAfterChange() {
@@ -146,8 +167,7 @@ export function RetrievalItems({
       return
     }
 
-    setEditingItemId(null)
-    setDraft(null)
+    setEditState(null)
     await refreshAfterChange()
     setNotice('Retrieval item updated.')
     onKnowledgeChanged?.()
@@ -155,7 +175,7 @@ export function RetrievalItems({
   }
 
   async function setActive(item: RetrievalItem, isActive: boolean) {
-    setConfirmDeactivateItemId(null)
+    setConfirmDeactivateState(null)
     setBusyItemId(item.id)
     setError('')
     setNotice('')
@@ -277,7 +297,7 @@ export function RetrievalItems({
                         fullWidth
                         value={draft.prompt}
                         disabled={busyItemId === item.id}
-                        onChange={(event) => setDraft({ ...draft, prompt: event.target.value })}
+                        onChange={(event) => updateDraft({ ...draft, prompt: event.target.value })}
                       />
                       <TextField
                         select
@@ -285,7 +305,7 @@ export function RetrievalItems({
                         fullWidth
                         value={draft.exerciseType}
                         disabled={busyItemId === item.id}
-                        onChange={(event) => setDraft({ ...draft, exerciseType: event.target.value })}
+                        onChange={(event) => updateDraft({ ...draft, exerciseType: event.target.value })}
                       >
                         {(item.relationship ? ['Connection'] : exerciseTypes)
                           .map((type) => <MenuItem key={type} value={type}>{type}</MenuItem>)}
@@ -297,7 +317,7 @@ export function RetrievalItems({
                         fullWidth
                         value={draft.referenceAnswer}
                         disabled={busyItemId === item.id}
-                        onChange={(event) => setDraft({ ...draft, referenceAnswer: event.target.value })}
+                        onChange={(event) => updateDraft({ ...draft, referenceAnswer: event.target.value })}
                       />
                       <TextField
                         label="Evaluation rubric"
@@ -306,7 +326,7 @@ export function RetrievalItems({
                         fullWidth
                         value={draft.evaluationRubric}
                         disabled={busyItemId === item.id}
-                        onChange={(event) => setDraft({ ...draft, evaluationRubric: event.target.value })}
+                        onChange={(event) => updateDraft({ ...draft, evaluationRubric: event.target.value })}
                       />
                       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap>
                         <Button
@@ -338,7 +358,10 @@ export function RetrievalItems({
                           variant="text"
                           aria-expanded={isRevealed}
                           aria-controls={detailsId}
-                          onClick={() => setRevealedIds((current) => ({ ...current, [item.id]: !current[item.id] }))}
+                          onClick={() => setRevealedState((current) => {
+                            const ids = current.sourceId === sourceId ? current.ids : {}
+                            return { sourceId, ids: { ...ids, [item.id]: !ids[item.id] } }
+                          })}
                           sx={{ minHeight: 44 }}
                         >
                           {isRevealed ? 'Hide answer & rubric' : 'Show answer & rubric'}
@@ -358,7 +381,7 @@ export function RetrievalItems({
                             variant="outlined"
                             color="warning"
                             disabled={busy || loading || busyItemId !== null || editingItemId !== null || isConfirmingDeactivate}
-                            onClick={() => setConfirmDeactivateItemId(item.id)}
+                            onClick={() => setConfirmDeactivateState({ sourceId, itemId: item.id })}
                             sx={{ minHeight: 44 }}
                           >
                             Deactivate
@@ -397,7 +420,7 @@ export function RetrievalItems({
                                 size="small"
                                 variant="text"
                                 disabled={busyItemId === item.id}
-                                onClick={() => setConfirmDeactivateItemId(null)}
+                                onClick={() => setConfirmDeactivateState(null)}
                                 sx={{ minHeight: 44 }}
                               >
                                 Cancel
