@@ -193,6 +193,26 @@ describe('themeMode', () => {
         k.includes(':hover:not(.Mui-focused):not(.Mui-error):not(.Mui-disabled)'),
       ),
     ).toBe(true)
+    expect(
+      (inputStyles as Record<string, Record<string, unknown>>)?.['& .MuiOutlinedInput-input'],
+    ).toBeDefined()
+
+    expect(theme.components?.MuiStack?.defaultProps?.useFlexGap).toBe(true)
+    expect(
+      (baselineStyles as Record<string, Record<string, unknown>>)?.['html, body']?.touchAction,
+    ).toBe('pan-x pan-y')
+
+    for (const mode of ['light', 'dark'] as const) {
+      const modeTheme = createAppTheme(mode)
+      const labelOverride = modeTheme.components?.MuiInputLabel?.styleOverrides?.outlined
+      const labelStyles =
+        typeof labelOverride === 'function'
+          ? labelOverride({ theme: modeTheme, ownerState: {} })
+          : labelOverride
+      expect(
+        (labelStyles as Record<string, Record<string, unknown>>)?.['&.MuiInputLabel-shrink']?.backgroundColor,
+      ).toBe(modeTheme.palette.background.paper)
+    }
 
     expect(theme.components?.MuiSkeleton?.styleOverrides?.root).toEqual(
       expect.objectContaining({

@@ -453,7 +453,7 @@ describe('authenticated source capture and navigation shell', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/review-sessions/daily', expect.objectContaining({ method: 'POST' })))
   })
 
-  it('shows due-topic chips on the workspace, caps overflow with +N more toggle, and launches focused review', async () => {
+  it('renders a compact due-review banner without topic chips and launches recall review directly', async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url === '/api/v1/provider-consent') return Promise.resolve(response(grantedConsent))
       if (url === '/api/v1/dashboard/progress') {
@@ -476,15 +476,12 @@ describe('authenticated source capture and navigation shell', () => {
           topics: [
             { conceptId: 'concept-mitosis', conceptName: 'Mitosis', subject: 'Biology', topic: 'Cell Division', dueCount: 2, overdueCount: 1, newCount: 0, earliestDueAt: '2026-12-01T10:00:00Z', lowestRetrievability: 0.72 },
             { conceptId: 'concept-2', conceptName: 'Meiosis', subject: 'Biology', topic: 'Cell Division', dueCount: 1, overdueCount: 0, newCount: 0, earliestDueAt: '2026-12-01T10:00:00Z', lowestRetrievability: 0.75 },
-            { conceptId: 'concept-3', conceptName: 'Osmosis', subject: 'Biology', topic: 'Membranes', dueCount: 1, overdueCount: 0, newCount: 0, earliestDueAt: '2026-12-01T10:00:00Z', lowestRetrievability: 0.78 },
-            { conceptId: 'concept-4', conceptName: 'Diffusion', subject: 'Biology', topic: 'Membranes', dueCount: 1, overdueCount: 0, newCount: 0, earliestDueAt: '2026-12-01T10:00:00Z', lowestRetrievability: 0.8 },
-            { conceptId: 'concept-5', conceptName: 'Glycolysis', subject: 'Biology', topic: 'Metabolism', dueCount: 1, overdueCount: 0, newCount: 0, earliestDueAt: '2026-12-01T10:00:00Z', lowestRetrievability: 0.82 },
           ],
         }))
       }
       if (url === '/api/v1/review-sessions/daily') {
         return Promise.resolve(response({
-          id: 'session-topic',
+          id: 'session-compact',
           startedAt: '2026-12-01T10:00:00Z',
           completedAt: '2026-12-01T10:00:00Z',
           progress: { currentItemNumber: 0, completedItems: 0, totalItems: 0 },
@@ -495,18 +492,15 @@ describe('authenticated source capture and navigation shell', () => {
     })
     render(<App />)
     authChange(session('user-1', 'access-1'))
-    const chip = await screen.findByRole('button', { name: 'Mitosis (2)' })
-    expect(screen.queryByRole('button', { name: 'Glycolysis (1)' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '+1 more' }))
-    expect(screen.getByRole('button', { name: 'Glycolysis (1)' })).toBeTruthy()
-    fireEvent.click(chip)
+    expect(await screen.findByText('6 items ready for recall')).toBeTruthy()
+    expect(screen.getByText('1 overdue')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Mitosis (2)' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /\+\d+ more/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Start recall' }))
     expect(await screen.findByText('Recall review')).toBeTruthy()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/review-sessions/daily',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ conceptId: 'concept-mitosis' }),
-      }),
+      expect.objectContaining({ method: 'POST' }),
     ))
   })
 
@@ -644,6 +638,53 @@ describe('authenticated source capture and navigation shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
     expect(await screen.findByRole('heading', { name: 'Your sources' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Sources' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('hides mobile bottom navigation while the software keyboard shrinks visualViewport', async () => {
+    mockMobileViewport(true)
+    const originalVisualViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport')
+    const originalInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+    const listeners = new Set<() => void>()
+    const vv = {
+      width: 390,
+      height: 844,
+      addEventListener: vi.fn((type: string, cb: () => void) => {
+        if (type === 'resize') listeners.add(cb)
+      }),
+      removeEventListener: vi.fn((type: string, cb: () => void) => {
+        if (type === 'resize') listeners.delete(cb)
+      }),
+    }
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+
+    try {
+      render(<App />)
+      authChange(session('user-1', 'access-1'))
+      await screen.findByRole('heading', { name: 'Capture learning notes' })
+      expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeTruthy()
+
+      act(() => {
+        vv.height = 500
+        for (const listener of listeners) listener()
+      })
+      expect(screen.queryByRole('navigation', { name: 'Primary navigation' })).toBeNull()
+
+      act(() => {
+        vv.height = 844
+        for (const listener of listeners) listener()
+      })
+      expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeTruthy()
+    } finally {
+      if (originalVisualViewport) {
+        Object.defineProperty(window, 'visualViewport', originalVisualViewport)
+      } else {
+        delete (window as { visualViewport?: unknown }).visualViewport
+      }
+      if (originalInnerHeight) {
+        Object.defineProperty(window, 'innerHeight', originalInnerHeight)
+      }
+    }
   })
 
   it('toggles Light and Dark mode from Settings Appearance and persists preference', async () => {
@@ -1121,7 +1162,8 @@ describe('authenticated source capture and navigation shell', () => {
     // Passive overdue status is not rendered as a clickable button/chip
     const overdueBadge = await screen.findByText('1 overdue')
     expect(overdueBadge.closest('button')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Cells (2)' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Start recall' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Cells (2)' })).toBeNull()
 
     const main = screen.getByRole('main')
     fireEvent.click(screen.getByRole('button', { name: 'Sources' }))

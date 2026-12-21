@@ -1993,11 +1993,15 @@ export const ReviewFlow = memo(function ReviewFlow({
                     aria-live="polite"
                     sx={{
                       position: 'absolute',
-                      width: 1,
-                      height: 1,
+                      width: '1px',
+                      height: '1px',
+                      p: 0,
+                      m: '-1px',
                       overflow: 'hidden',
-                      clip: 'rect(0 0 0 0)',
+                      clip: 'rect(0, 0, 0, 0)',
+                      clipPath: 'inset(50%)',
                       whiteSpace: 'nowrap',
+                      border: 0,
                     }}
                   >
                     {ratingAnnouncement}

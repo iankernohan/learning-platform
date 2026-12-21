@@ -150,6 +150,28 @@ function SearchIcon() {
   )
 }
 
+function SelectListIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="5" width="6" height="6" rx="1.5" />
+      <path d="m4.5 8 1.25 1.25L7.75 7" />
+      <path d="M13 8h8" />
+      <rect x="3" y="13" width="6" height="6" rx="1.5" />
+      <path d="M13 16h8" />
+    </svg>
+  )
+}
+
 function SourcePipelineStatus({ item }: { item: LearningSource }) {
   const needsReview = item.needsReviewCount ?? 0
   const concepts = item.conceptCount
@@ -937,46 +959,23 @@ export function SourcesPage({
       <Box
         component="section"
         aria-labelledby="sources-heading"
-        sx={{ display: activeSelectedSource ? 'none' : 'block' }}
+        sx={{ display: activeSelectedSource ? 'none' : 'block', minWidth: 0, width: '100%' }}
       >
         <Stack spacing={2.5}>
-          <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
-            <Box>
-              <Typography
-                id="sources-heading"
-                ref={headingRef}
-                tabIndex={-1}
-                component="h1"
-                variant="h4"
-                sx={{ '&:focus': { outline: 'none' } }}
-              >
-                Your sources
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                Browse saved study notes, review extracted concepts, and manage recall items.
-              </Typography>
-            </Box>
-            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              {!loading && effectiveTotal > 0 && (!isMetadataFilterActive || remainingCount === 0) && (
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={`${effectiveTotal} ${effectiveTotal === 1 ? 'source' : 'sources'}`}
-                  sx={{ fontVariantNumeric: 'tabular-nums' }}
-                />
-              )}
-              {!loading && items.length > 0 && (
-                <Button
-                  size="small"
-                  variant={selectionMode ? 'contained' : 'outlined'}
-                  color={selectionMode ? 'secondary' : 'inherit'}
-                  onClick={() => (selectionMode ? exitSelectionMode() : setSelectionMode(true))}
-                  sx={{ minHeight: 44 }}
-                >
-                  {selectionMode ? 'Done' : 'Select'}
-                </Button>
-              )}
-            </Stack>
+          <Box>
+            <Typography
+              id="sources-heading"
+              ref={headingRef}
+              tabIndex={-1}
+              component="h1"
+              variant="h4"
+              sx={{ '&:focus': { outline: 'none' } }}
+            >
+              Your sources
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              Browse saved study notes, review extracted concepts, and manage recall items.
+            </Typography>
           </Box>
 
           {deepLinkNotice && (
@@ -1080,7 +1079,7 @@ export function SourcesPage({
                       maxWidth: '100%',
                       minWidth: 0,
                       gap: 0.75,
-                      '& .MuiToggleButtonGroup-grouped': {
+                      '& .MuiToggleButtonGroup-grouped, & .MuiToggleButtonGroup-middleButton, & .MuiToggleButtonGroup-lastButton': {
                         border: 1,
                         borderColor: 'interactiveBorder.main',
                         borderRadius: '8px !important',
@@ -1148,7 +1147,7 @@ export function SourcesPage({
                       size="small"
                       variant="text"
                       onClick={clearFilters}
-                      sx={{ minHeight: 44 }}
+                      sx={{ minHeight: 44, px: 1 }}
                     >
                       Clear filters
                     </Button>
@@ -1158,25 +1157,54 @@ export function SourcesPage({
             )
           })()}
 
+          {!loading && items.length > 0 && !selectionMode && (
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 1.5,
+                mt: -1,
+                mb: -1.5,
+              }}
+            >
+              <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {effectiveTotal > 0 && (!isMetadataFilterActive || remainingCount === 0)
+                  ? `${effectiveTotal} ${effectiveTotal === 1 ? 'source' : 'sources'}`
+                  : ''}
+              </Typography>
+              <Button
+                size="small"
+                variant="text"
+                color="primary"
+                startIcon={<SelectListIcon />}
+                onClick={() => setSelectionMode(true)}
+                sx={{ minHeight: 44, px: 1, mr: -1, flexShrink: 0 }}
+              >
+                Select
+              </Button>
+            </Box>
+          )}
+
           {selectionMode && items.length > 0 && (
             <Paper
               variant="outlined"
               sx={{
                 px: 2,
-                py: 1.25,
+                py: 1,
                 borderRadius: 3,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 1.5,
+                gap: 1.25,
                 flexWrap: 'wrap',
                 bgcolor: 'surface.subtle',
               }}
             >
-              <Typography variant="body2" sx={{ fontWeight: 550, fontVariantNumeric: 'tabular-nums' }}>
+              <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                 {selectedTargets.length} selected
               </Typography>
-              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                 <Button
                   size="small"
                   variant="text"
@@ -1187,7 +1215,7 @@ export function SourcesPage({
                       setSelectedIds(new Set(items.map((item) => item.id)))
                     }
                   }}
-                  sx={{ minHeight: 44 }}
+                  sx={{ minHeight: 44, px: 1 }}
                 >
                   {selectedTargets.length === items.length ? 'Clear selection' : 'Select all shown'}
                 </Button>
@@ -1200,6 +1228,15 @@ export function SourcesPage({
                   sx={{ minHeight: 44 }}
                 >
                   Delete selected
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="secondary"
+                  onClick={exitSelectionMode}
+                  sx={{ minHeight: 44, bgcolor: 'background.paper' }}
+                >
+                  Done
                 </Button>
               </Stack>
             </Paper>
@@ -1441,7 +1478,8 @@ export function SourcesPage({
                                       position: 'relative',
                                       zIndex: 1,
                                       px: 0.75,
-                                      mx: isSubjectActive ? 0 : -0.75,
+                                      ml: isSubjectActive ? 0 : -0.75,
+                                      mr: 0,
                                       minWidth: 0,
                                       minHeight: 44,
                                       fontSize: '0.875rem',
@@ -1620,12 +1658,13 @@ export function SourcesPage({
             aria-live="polite"
             sx={{
               position: 'absolute',
-              width: 1,
-              height: 1,
+              width: '1px',
+              height: '1px',
               p: 0,
-              m: -1,
+              m: '-1px',
               overflow: 'hidden',
               clip: 'rect(0, 0, 0, 0)',
+              clipPath: 'inset(50%)',
               whiteSpace: 'nowrap',
               border: 0,
             }}

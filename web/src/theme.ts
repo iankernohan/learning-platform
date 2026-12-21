@@ -204,6 +204,10 @@ export function createAppTheme(mode: ThemeMode) {
     components: {
       MuiCssBaseline: {
         styleOverrides: (theme) => ({
+          'html, body': {
+            touchAction: 'pan-x pan-y',
+            overscrollBehaviorX: 'none',
+          },
           '::selection': {
             backgroundColor: alpha(theme.palette.primary.main, isDark ? 0.32 : 0.18),
             color: theme.palette.text.primary,
@@ -220,6 +224,11 @@ export function createAppTheme(mode: ThemeMode) {
             },
           },
         }),
+      },
+      MuiStack: {
+        defaultProps: {
+          useFlexGap: true,
+        },
       },
       MuiButton: {
         defaultProps: {
@@ -320,6 +329,18 @@ export function createAppTheme(mode: ThemeMode) {
           size: 'small',
         },
       },
+      MuiInputLabel: {
+        styleOverrides: {
+          outlined: ({ theme }) => ({
+            '&.MuiInputLabel-shrink': {
+              backgroundColor: theme.palette.background.paper,
+              paddingInline: 6,
+              marginLeft: -4,
+              borderRadius: 4,
+            },
+          }),
+        },
+      },
       MuiOutlinedInput: {
         styleOverrides: {
           root: ({ theme }) => ({
@@ -327,9 +348,17 @@ export function createAppTheme(mode: ThemeMode) {
             borderRadius: 8,
             '& .MuiOutlinedInput-notchedOutline': {
               borderColor: theme.palette.interactiveBorder.main,
+              '& legend': {
+                transition: 'none',
+              },
             },
             '&:hover:not(.Mui-focused):not(.Mui-error):not(.Mui-disabled) .MuiOutlinedInput-notchedOutline': {
               borderColor: theme.palette.interactiveBorder.hover,
+            },
+            '& .MuiOutlinedInput-input': {
+              [theme.breakpoints.down('md')]: {
+                fontSize: '1rem',
+              },
             },
           }),
         },

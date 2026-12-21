@@ -121,6 +121,38 @@ function CameraIcon() {
   )
 }
 
+function InfoIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </svg>
+  )
+}
+
+function ChevronDownIcon({ rotated }: { rotated: boolean }) {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{
+        transform: rotated ? 'rotate(180deg)' : 'rotate(0deg)',
+        transition: 'transform 150ms ease',
+      }}
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  )
+}
+
 export const CaptureCard = memo(function CaptureCard({
   token,
   userId,
@@ -589,11 +621,11 @@ export const CaptureCard = memo(function CaptureCard({
       >
         <Stack spacing={2}>
           <Stack
-            direction="row"
-            spacing={1.5}
-            sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1 }}
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={{ xs: 0.5, sm: 1.5 }}
+            sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}
           >
-            <Box sx={{ flex: 1, minWidth: 220 }}>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography component="h1" variant="h4">Capture learning notes</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: '68ch' }}>
                 Write or paste study notes (Markdown supported). Your original notes stay untouched while key concepts are extracted for first recall in 24 hours.
@@ -604,9 +636,17 @@ export const CaptureCard = memo(function CaptureCard({
               size="small"
               variant="text"
               color="secondary"
+              startIcon={<InfoIcon />}
               aria-expanded={howItWorksOpen}
               aria-controls={howItWorksOpen ? howItWorksId : undefined}
-              sx={{ minHeight: 44, flexShrink: 0 }}
+              sx={{
+                minHeight: 44,
+                px: 1,
+                ml: { xs: -1, sm: 0 },
+                mr: { xs: 0, sm: -1 },
+                flexShrink: 0,
+                color: 'text.secondary',
+              }}
               onClick={(event) => setHowItWorksAnchor(event.currentTarget)}
             >
               How capture works
@@ -618,8 +658,8 @@ export const CaptureCard = memo(function CaptureCard({
             open={isVisible && howItWorksOpen}
             anchorEl={howItWorksAnchor}
             onClose={() => setHowItWorksAnchor(null)}
-            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-            transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+            anchorOrigin={{ vertical: 'bottom', horizontal: isMobile ? 'left' : 'right' }}
+            transformOrigin={{ vertical: 'top', horizontal: isMobile ? 'left' : 'right' }}
           >
             <Box sx={{ p: 2.25, maxWidth: 340 }}>
               <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
@@ -1082,18 +1122,28 @@ export const CaptureCard = memo(function CaptureCard({
 
           <Stack
             direction={{ xs: 'column-reverse', sm: 'row' }}
-            spacing={1.5}
-            sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, gap: 1.25 }}
+            spacing={1.25}
+            sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' } }}
           >
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{
+                alignItems: 'center',
+                justifyContent: { xs: 'space-between', sm: 'flex-start' },
+                flexWrap: 'wrap',
+              }}
+            >
               <Button
                 type="button"
                 size="small"
+                variant="text"
                 color="secondary"
+                startIcon={<ChevronDownIcon rotated={showOptionalDetails} />}
                 disabled={saving}
                 aria-expanded={showOptionalDetails}
                 aria-controls={optionalDetailsId}
-                sx={{ minHeight: 44 }}
+                sx={{ minHeight: 44, px: 1, ml: -1, color: 'text.secondary' }}
                 onClick={() => setShowOptionalDetails((show) => !show)}
               >
                 {showOptionalDetails
@@ -1109,7 +1159,7 @@ export const CaptureCard = memo(function CaptureCard({
                   variant="text"
                   color="secondary"
                   disabled={saving}
-                  sx={{ minHeight: 44 }}
+                  sx={{ minHeight: 44, px: 1, mr: { xs: -1, sm: 0 }, color: 'text.secondary' }}
                   onClick={handleClearDraft}
                 >
                   Clear
@@ -1169,23 +1219,37 @@ export const CaptureCard = memo(function CaptureCard({
             handleClosePhotoDialog()
           }}
         >
-          <DialogContent sx={{ p: { xs: 2, sm: 3 } }}>
+          <DialogContent
+            sx={{
+              px: { xs: 2.5, sm: 3.5 },
+              pt: { xs: 'max(20px, calc(12px + env(safe-area-inset-top, 0px)))', sm: 3 },
+              pb: { xs: 'max(24px, calc(16px + env(safe-area-inset-bottom, 0px)))', sm: 3.5 },
+            }}
+          >
             <Suspense
               fallback={(
-                <Stack spacing={2} role="status" aria-label="Loading photo extraction">
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                <Stack spacing={2.5} role="status" aria-label="Loading photo extraction">
+                  <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
                     <Typography id="image-extraction-dialog-title" component="h2" variant="h6">
                       Extract notes from photos
                     </Typography>
-                    <Button
+                    <IconButton
                       type="button"
-                      variant="text"
-                      color="secondary"
+                      aria-label="Close"
                       onClick={handleClosePhotoDialog}
-                      sx={{ minHeight: 44 }}
+                      sx={{
+                        minWidth: 44,
+                        minHeight: 44,
+                        flexShrink: 0,
+                        color: 'text.primary',
+                        bgcolor: 'surface.subtle',
+                        border: 1,
+                        borderColor: 'interactiveBorder.main',
+                        '&:hover': { borderColor: 'interactiveBorder.hover' },
+                      }}
                     >
-                      Close
-                    </Button>
+                      <CloseIcon />
+                    </IconButton>
                   </Stack>
                   <Skeleton variant="rounded" height={180} sx={{ borderRadius: 3 }} />
                   <Skeleton variant="rounded" height={44} width={160} sx={{ borderRadius: 2 }} />
