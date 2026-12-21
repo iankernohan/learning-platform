@@ -55,7 +55,16 @@ describe('source-linked retrieval items', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Generate retrieval items' }))
     expect(await screen.findByText('Retrieval items generated.')).toBeTruthy()
     expect(screen.getByText('What is a neural network?')).toBeTruthy()
+    expect(screen.queryByText('Reference answer: A model that learns patterns.')).toBeNull()
+    expect(screen.queryByText('Evaluation rubric: Look for the approved definition.')).toBeNull()
+    expect(screen.queryByText('Approved source evidence: Neural networks learn patterns.')).toBeNull()
+
+    const revealToggle = screen.getByRole('button', { name: 'Show answer & rubric' })
+    expect(revealToggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(revealToggle)
+    expect(screen.getByRole('button', { name: 'Hide answer & rubric' }).getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText('Reference answer: A model that learns patterns.')).toBeTruthy()
+    expect(screen.getByText('Evaluation rubric: Look for the approved definition.')).toBeTruthy()
     expect(screen.getByText('Approved source evidence: Neural networks learn patterns.')).toBeTruthy()
     const list = screen.getByRole('list')
     expect(getComputedStyle(list).listStyleType).toBe('none')
@@ -64,6 +73,20 @@ describe('source-linked retrieval items', () => {
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token' },
     })
+  })
+
+  it('hides transmission notice when showTransmissionNotice is false', async () => {
+    fetchMock.mockResolvedValueOnce(response([]))
+    render(
+      <RetrievalItems
+        token="test-token"
+        sourceId="source-1"
+        approvedConceptCount={1}
+        showTransmissionNotice={false}
+      />,
+    )
+    expect(await screen.findByText('No retrieval items have been generated for this source yet.')).toBeTruthy()
+    expect(screen.queryByText(/accepted concept and connection text/)).toBeNull()
   })
 
   it('shows unavailable and validation errors while keeping prior items visible', async () => {
@@ -208,15 +231,22 @@ describe('source-linked retrieval items', () => {
     expect((screen.getByLabelText('Prompt') as HTMLInputElement).value).toBe('Draft while reviewing.')
   })
 
-  it('deactivates and reactivates items and refreshes the active status', async () => {
+  it('requires inline confirmation before deactivating items and supports reactivating', async () => {
     const inactiveItem = { ...item, isActive: false }
     fetchMock.mockResolvedValueOnce(response([item]))
     render(<RetrievalItems token="test-token" sourceId="source-1" approvedConceptCount={1} />)
 
     await screen.findByText('What is a neural network?')
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
+    expect(screen.getByText(/Deactivating pauses future FSRS recalls/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByText(/Deactivating pauses future FSRS recalls/)).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
     fetchMock.mockResolvedValueOnce(response(undefined, 204))
     fetchMock.mockResolvedValueOnce(response([inactiveItem]))
-    fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm deactivate' }))
 
     expect(await screen.findByText('Inactive')).toBeTruthy()
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/retrieval-items/item-1/deactivate', {

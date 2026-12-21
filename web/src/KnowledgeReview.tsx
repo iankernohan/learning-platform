@@ -10,6 +10,7 @@ import {
   Skeleton,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material'
 import {
@@ -22,6 +23,7 @@ import {
 } from './knowledge'
 import { RetrievalItems } from './RetrievalItems'
 import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
+import { SourceMarkdownPreview } from './SourceMarkdownPreview'
 import {
   formatConfidencePercent,
   formatEnumLabel,
@@ -43,6 +45,18 @@ const RELATIONSHIP_TYPES = ['Uses', 'DependsOn', 'ExampleOf', 'ContrastsWith', '
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
+}
+
+function formatReviewTimestamp(value: string): string {
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+  return parsed.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
 }
 
 function conceptDrafts(concepts: KnowledgeConcept[]): Record<string, ConceptDraft> {
@@ -101,36 +115,43 @@ function ReviewHistory({ events }: { events: KnowledgeReviewEvent[] }) {
     <Stack spacing={1}>
       <Typography variant="subtitle2">Review history</Typography>
       <Stack component="ul" spacing={1} sx={{ m: 0, p: 0, listStyle: 'none' }}>
-        {events.map((event) => (
-          <Box
-            component="li"
-            key={event.id}
-            sx={{
-              p: 1.5,
-              borderRadius: 2,
-              bgcolor: 'surface.subtle',
-            }}
-          >
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600 }}>
-              {formatEnumLabel(event.action)} · {event.actor} · {new Date(event.createdAt).toLocaleString()}
-            </Typography>
-            {event.oldValue && (
-              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                Before: {formatEnumLabel(event.oldValue)}
+        {events.map((event) => {
+          const timestamp = formatReviewTimestamp(event.createdAt)
+          return (
+            <Box
+              component="li"
+              key={event.id}
+              sx={{
+                p: 1.5,
+                borderRadius: 2,
+                bgcolor: 'surface.subtle',
+              }}
+            >
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ display: 'block', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
+              >
+                {[formatEnumLabel(event.action), formatEnumLabel(event.actor), timestamp].filter(Boolean).join(' · ')}
               </Typography>
-            )}
-            {event.newValue && (
-              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                After: {formatEnumLabel(event.newValue)}
-              </Typography>
-            )}
-            {event.note && (
-              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                Note: {event.note}
-              </Typography>
-            )}
-          </Box>
-        ))}
+              {event.oldValue && (
+                <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                  Before: {formatEnumLabel(event.oldValue)}
+                </Typography>
+              )}
+              {event.newValue && (
+                <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                  After: {formatEnumLabel(event.newValue)}
+                </Typography>
+              )}
+              {event.note && (
+                <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                  Note: {event.note}
+                </Typography>
+              )}
+            </Box>
+          )
+        })}
       </Stack>
     </Stack>
   )
@@ -176,6 +197,7 @@ function ConceptEditor({
   onDraftChange,
   onNoteChange,
   onCorrect,
+  onCancel,
   onReview,
 }: {
   concept: KnowledgeConcept
@@ -186,8 +208,12 @@ function ConceptEditor({
   onDraftChange: (draft: ConceptDraft) => void
   onNoteChange: (note: string) => void
   onCorrect: () => void
+  onCancel: () => void
   onReview: (action: KnowledgeReviewAction) => void
 }) {
+  const [flagOpen, setFlagOpen] = useState(() => Boolean(note.trim()))
+  const isDirty = isConceptDraftDirty(draft, concept)
+
   return (
     <Stack spacing={1.5} sx={{ pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
       <Box
@@ -243,36 +269,63 @@ function ConceptEditor({
         disabled={busy}
         onChange={(event) => onDraftChange({ ...draft, applicationEvidence: event.target.value })}
       />
-      {concept.applicationEvidence && (
-        <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          Current example excerpt: {concept.applicationEvidence}
-        </Typography>
-      )}
-      <Box>
-        <Button size="small" variant="outlined" disabled={busy} onClick={onCorrect} sx={{ minHeight: 44 }}>
-          Save concept correction
-        </Button>
-      </Box>
-      <TextField
-        label="Clarification note"
-        helperText="Describe what is unclear or missing to mark this item for follow-up."
-        size="small"
-        fullWidth
-        value={note}
-        disabled={busy}
-        onChange={(event) => onNoteChange(event.target.value)}
-      />
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
         <Button
           size="small"
           variant="outlined"
-          disabled={busy || !note.trim()}
-          onClick={() => onReview('clarify')}
+          disabled={busy || !isDirty}
+          onClick={onCorrect}
           sx={{ minHeight: 44 }}
         >
-          Request concept clarification
+          Save concept correction
+        </Button>
+        <Button
+          size="small"
+          variant="text"
+          disabled={busy}
+          onClick={onCancel}
+          sx={{ minHeight: 44 }}
+        >
+          Cancel
         </Button>
       </Stack>
+      <Box>
+        <Button
+          size="small"
+          variant="text"
+          color="secondary"
+          aria-expanded={flagOpen}
+          disabled={busy}
+          onClick={() => setFlagOpen((open) => !open)}
+          sx={{ minHeight: 44, px: 1, ml: -1 }}
+        >
+          {flagOpen ? 'Hide follow-up note' : 'Flag for later review'}
+        </Button>
+        <Collapse in={flagOpen} unmountOnExit>
+          <Stack spacing={1.25} sx={{ pt: 1 }}>
+            <TextField
+              label="Personal note"
+              helperText="Record what is unclear or missing so you can revisit it later."
+              size="small"
+              fullWidth
+              value={note}
+              disabled={busy}
+              onChange={(event) => onNoteChange(event.target.value)}
+            />
+            <Box>
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={busy || !note.trim()}
+                onClick={() => onReview('clarify')}
+                sx={{ minHeight: 44 }}
+              >
+                Flag concept for review
+              </Button>
+            </Box>
+          </Stack>
+        </Collapse>
+      </Box>
       <ReviewHistory events={historyFor(graph.reviewHistory, concept.id, null)} />
     </Stack>
   )
@@ -289,6 +342,7 @@ function ConceptRow({
   onDraftChange,
   onNoteChange,
   onCorrect,
+  onCancel,
   onReview,
 }: {
   concept: KnowledgeConcept
@@ -301,6 +355,7 @@ function ConceptRow({
   onDraftChange: (draft: ConceptDraft) => void
   onNoteChange: (note: string) => void
   onCorrect: () => void
+  onCancel: () => void
   onReview: (action: KnowledgeReviewAction) => void
 }) {
   const isNeedsReview = concept.reviewStatus === 'NeedsReview' || concept.reviewStatus === 'ClarificationRequested'
@@ -367,6 +422,7 @@ function ConceptRow({
           onDraftChange={onDraftChange}
           onNoteChange={onNoteChange}
           onCorrect={onCorrect}
+          onCancel={onCancel}
           onReview={onReview}
         />
       )}
@@ -383,6 +439,7 @@ function RelationshipEditor({
   onTypeChange,
   onNoteChange,
   onCorrect,
+  onCancel,
   onReview,
 }: {
   relationship: KnowledgeRelationship
@@ -393,8 +450,12 @@ function RelationshipEditor({
   onTypeChange: (type: string) => void
   onNoteChange: (note: string) => void
   onCorrect: () => void
+  onCancel: () => void
   onReview: (action: KnowledgeReviewAction) => void
 }) {
+  const [flagOpen, setFlagOpen] = useState(() => Boolean(note.trim()))
+  const isDirty = relationshipType !== relationship.type
+
   return (
     <Stack spacing={1.5} sx={{ pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
       <Box
@@ -424,31 +485,63 @@ function RelationshipEditor({
           <MenuItem key={type} value={type}>{formatEnumLabel(type)}</MenuItem>
         ))}
       </TextField>
-      <Box>
-        <Button size="small" variant="outlined" disabled={busy} onClick={onCorrect} sx={{ minHeight: 44 }}>
-          Save relationship correction
-        </Button>
-      </Box>
-      <TextField
-        label="Clarification note"
-        helperText="Describe what is unclear or missing to mark this item for follow-up."
-        size="small"
-        fullWidth
-        value={note}
-        disabled={busy}
-        onChange={(event) => onNoteChange(event.target.value)}
-      />
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
         <Button
           size="small"
           variant="outlined"
-          disabled={busy || !note.trim()}
-          onClick={() => onReview('clarify')}
+          disabled={busy || !isDirty}
+          onClick={onCorrect}
           sx={{ minHeight: 44 }}
         >
-          Request relationship clarification
+          Save relationship correction
+        </Button>
+        <Button
+          size="small"
+          variant="text"
+          disabled={busy}
+          onClick={onCancel}
+          sx={{ minHeight: 44 }}
+        >
+          Cancel
         </Button>
       </Stack>
+      <Box>
+        <Button
+          size="small"
+          variant="text"
+          color="secondary"
+          aria-expanded={flagOpen}
+          disabled={busy}
+          onClick={() => setFlagOpen((open) => !open)}
+          sx={{ minHeight: 44, px: 1, ml: -1 }}
+        >
+          {flagOpen ? 'Hide follow-up note' : 'Flag for later review'}
+        </Button>
+        <Collapse in={flagOpen} unmountOnExit>
+          <Stack spacing={1.25} sx={{ pt: 1 }}>
+            <TextField
+              label="Personal note"
+              helperText="Record what is unclear or missing so you can revisit it later."
+              size="small"
+              fullWidth
+              value={note}
+              disabled={busy}
+              onChange={(event) => onNoteChange(event.target.value)}
+            />
+            <Box>
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={busy || !note.trim()}
+                onClick={() => onReview('clarify')}
+                sx={{ minHeight: 44 }}
+              >
+                Flag relationship for review
+              </Button>
+            </Box>
+          </Stack>
+        </Collapse>
+      </Box>
       <ReviewHistory events={historyFor(graph.reviewHistory, null, relationship.id)} />
     </Stack>
   )
@@ -466,6 +559,7 @@ function RelationshipRow({
   onTypeChange,
   onNoteChange,
   onCorrect,
+  onCancel,
   onReview,
 }: {
   relationship: KnowledgeRelationship
@@ -479,6 +573,7 @@ function RelationshipRow({
   onTypeChange: (type: string) => void
   onNoteChange: (note: string) => void
   onCorrect: () => void
+  onCancel: () => void
   onReview: (action: KnowledgeReviewAction) => void
 }) {
   const isNeedsReview = relationship.reviewStatus === 'NeedsReview' || relationship.reviewStatus === 'ClarificationRequested'
@@ -540,6 +635,7 @@ function RelationshipRow({
           onTypeChange={onTypeChange}
           onNoteChange={onNoteChange}
           onCorrect={onCorrect}
+          onCancel={onCancel}
           onReview={onReview}
         />
       )}
@@ -569,6 +665,15 @@ export function KnowledgeReview({
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
   const [noteExpanded, setNoteExpanded] = useState(false)
   const [noteToggledByUser, setNoteToggledByUser] = useState(false)
+  const [showRawNote, setShowRawNote] = useState(false)
+  const [confirmReprocessOpen, setConfirmReprocessOpen] = useState(false)
+  const [lastRejected, setLastRejected] = useState<{
+    kind: 'concept' | 'relationship'
+    id: string
+    label: string
+    previousStatus: string
+    previousNote: string
+  } | null>(null)
   const [acceptedOpen, setAcceptedOpen] = useState(false)
   const [rejectedOpen, setRejectedOpen] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -649,15 +754,61 @@ export function KnowledgeReview({
 
   async function runReview(
     action: () => Promise<unknown>,
-    resetConceptId?: string,
-    resetRelationshipId?: string,
+    options?: {
+      resetConceptId?: string
+      resetRelationshipId?: string
+      successNotice?: string
+      rejectedUndo?: {
+        kind: 'concept' | 'relationship'
+        id: string
+        label: string
+        previousStatus: string
+        previousNote: string
+      }
+    },
   ) {
     setBusy(true)
     setError('')
     setNotice('')
+    setLastRejected(null)
     try {
       await action()
-      if (await loadKnowledge(resetConceptId, resetRelationshipId)) setNotice('Knowledge updated.')
+      const refreshed = await loadKnowledge(options?.resetConceptId, options?.resetRelationshipId)
+      if (refreshed) {
+        if (options?.rejectedUndo) {
+          setLastRejected(options.rejectedUndo)
+        } else {
+          setNotice(options?.successNotice ?? 'Knowledge updated.')
+        }
+      }
+      onKnowledgeChanged?.()
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function undoLastReject() {
+    if (!lastRejected) return
+    const target = lastRejected
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const restoreAction: KnowledgeReviewAction = target.previousStatus === 'Accepted' ? 'accept' : 'clarify'
+      const restoreNote = restoreAction === 'clarify'
+        ? (target.previousNote.trim() || 'Restored after undoing rejection.')
+        : undefined
+      if (target.kind === 'concept') {
+        await reviewConcept(token, target.id, restoreAction, restoreNote)
+      } else {
+        await reviewRelationship(token, target.id, restoreAction, restoreNote)
+      }
+      setLastRejected(null)
+      if (await loadKnowledge()) {
+        setNotice(`Restored "${target.label}".`)
+      }
       onKnowledgeChanged?.()
     } catch (reason) {
       setError(message(reason))
@@ -675,6 +826,7 @@ export function KnowledgeReview({
     setBusy(true)
     setError('')
     setNotice('')
+    setLastRejected(null)
     let mutatedAny = false
     try {
       for (const concept of pendingConcepts) {
@@ -697,9 +849,11 @@ export function KnowledgeReview({
   }
 
   async function process() {
+    setConfirmReprocessOpen(false)
     setBusy(true)
     setError('')
     setNotice('')
+    setLastRejected(null)
     try {
       const next = await processSource(token, source.id)
       applyGraph(next)
@@ -756,16 +910,32 @@ export function KnowledgeReview({
               explanation: draft.explanation || null,
               applicationEvidence: draft.applicationEvidence || null,
             })
-          }, concept.id)
+          }, { resetConceptId: concept.id })
+        }}
+        onCancel={() => {
+          setDrafts((current) => ({ ...current, [concept.id]: conceptDraft(concept) }))
+          setExpandedIds((current) => ({ ...current, [concept.id]: false }))
         }}
         onReview={(action) => void runReview(
           () => reviewConcept(token, concept.id, action, notes[concept.id]),
+          action === 'reject'
+            ? {
+                rejectedUndo: {
+                  kind: 'concept',
+                  id: concept.id,
+                  label: concept.name,
+                  previousStatus: concept.reviewStatus,
+                  previousNote: notes[concept.id] ?? '',
+                },
+              }
+            : undefined,
         )}
       />
     )
   }
 
   function renderRelationshipRow(relationship: KnowledgeRelationship) {
+    const relationshipLabel = `${labels.get(relationship.fromConceptId) ?? 'Unknown concept'} — ${formatEnumLabel(relationship.type)} → ${labels.get(relationship.toConceptId) ?? 'Unknown concept'}`
     return (
       <RelationshipRow
         key={relationship.id}
@@ -783,13 +953,30 @@ export function KnowledgeReview({
           token,
           relationship.id,
           relationshipTypes[relationship.id] ?? relationship.type,
-        ), undefined, relationship.id)}
-        onReview={(action) => void runReview(() => reviewRelationship(
-          token,
-          relationship.id,
-          action,
-          notes[relationship.id],
-        ))}
+        ), { resetRelationshipId: relationship.id })}
+        onCancel={() => {
+          setRelationshipTypes((current) => ({ ...current, [relationship.id]: relationship.type }))
+          setExpandedIds((current) => ({ ...current, [relationship.id]: false }))
+        }}
+        onReview={(action) => void runReview(
+          () => reviewRelationship(
+            token,
+            relationship.id,
+            action,
+            notes[relationship.id],
+          ),
+          action === 'reject'
+            ? {
+                rejectedUndo: {
+                  kind: 'relationship',
+                  id: relationship.id,
+                  label: relationshipLabel,
+                  previousStatus: relationship.reviewStatus,
+                  previousNote: notes[relationship.id] ?? '',
+                },
+              }
+            : undefined,
+        )}
       />
     )
   }
@@ -798,15 +985,17 @@ export function KnowledgeReview({
     <Stack spacing={2.5}>
       <Stack spacing={1.25}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
-          <Button
-            size="small"
-            variant="text"
-            startIcon={<BackArrowIcon />}
-            onClick={onClose}
-            sx={{ minHeight: 44, px: 1.25, ml: -1.25, color: 'text.secondary' }}
-          >
-            Back to Sources
-          </Button>
+          <Tooltip describeChild title="Back to Sources (Esc)">
+            <Button
+              size="small"
+              variant="text"
+              startIcon={<BackArrowIcon />}
+              onClick={onClose}
+              sx={{ minHeight: 44, px: 1.25, ml: -1.25, color: 'text.secondary' }}
+            >
+              Back to Sources
+            </Button>
+          </Tooltip>
           {onDelete && (
             <Button
               size="small"
@@ -848,41 +1037,85 @@ export function KnowledgeReview({
             <Typography id="original-note-heading" component="h3" variant="subtitle2" sx={{ fontWeight: 600 }}>
               Original note
             </Typography>
-            <Button
-              size="small"
-              variant="text"
-              aria-expanded={isNoteExpanded}
-              onClick={() => {
-                setNoteToggledByUser(true)
-                setNoteExpanded(!isNoteExpanded)
-              }}
-              sx={{ minHeight: 44 }}
-            >
-              {isNoteExpanded ? 'Collapse note' : 'Show full note'}
-            </Button>
+            <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+              <Button
+                size="small"
+                variant="text"
+                color="secondary"
+                aria-pressed={showRawNote}
+                onClick={() => setShowRawNote((raw) => !raw)}
+                sx={{ minHeight: 44 }}
+              >
+                {showRawNote ? 'View formatted' : 'View raw text'}
+              </Button>
+              <Button
+                size="small"
+                variant="text"
+                aria-expanded={isNoteExpanded}
+                onClick={() => {
+                  setNoteToggledByUser(true)
+                  setNoteExpanded(!isNoteExpanded)
+                }}
+                sx={{ minHeight: 44 }}
+              >
+                {isNoteExpanded ? 'Collapse note' : 'Show full note'}
+              </Button>
+            </Stack>
           </Box>
-          <Typography
-            variant="body2"
-            sx={{
-              whiteSpace: 'pre-wrap',
-              overflowWrap: 'anywhere',
-              maxWidth: '72ch',
-              ...(isNoteExpanded
-                ? {}
-                : {
-                    display: '-webkit-box',
-                    WebkitLineClamp: 3,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                  }),
-            }}
-          >
-            {source.originalText}
-          </Typography>
+          {showRawNote ? (
+            <Typography
+              variant="body2"
+              sx={{
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                fontSize: '0.85rem',
+                whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere',
+                maxWidth: '72ch',
+                ...(isNoteExpanded
+                  ? {}
+                  : {
+                      display: '-webkit-box',
+                      WebkitLineClamp: 3,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                    }),
+              }}
+            >
+              {source.originalText}
+            </Typography>
+          ) : (
+            <SourceMarkdownPreview
+              markdown={source.originalText}
+              component="div"
+              variant="body2"
+              maxWidth="72ch"
+              clampLines={isNoteExpanded ? false : 3}
+            />
+          )}
         </Stack>
       </Box>
 
       {error && <Alert severity="error">{error}</Alert>}
+      {lastRejected && (
+        <Alert
+          severity="info"
+          role="status"
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              disabled={busy}
+              onClick={() => void undoLastReject()}
+              sx={{ minHeight: 44, whiteSpace: 'nowrap' }}
+            >
+              Undo
+            </Button>
+          }
+          sx={{ alignItems: 'center' }}
+        >
+          Rejected “{lastRejected.label}”.
+        </Alert>
+      )}
       {notice && <Alert severity="success" role="status">{notice}</Alert>}
       {loading && (
         <Stack spacing={1.5} role="status" aria-label="Loading knowledge">
@@ -900,12 +1133,18 @@ export function KnowledgeReview({
       )}
       {!loading && graph && (
         <>
-          <Stack spacing={0.75}>
+          <Stack spacing={1}>
             <Box>
               <Button
                 variant={hasExtractedKnowledge ? 'outlined' : 'contained'}
-                disabled={busy}
-                onClick={() => void process()}
+                disabled={busy || confirmReprocessOpen}
+                onClick={() => {
+                  if (hasExtractedKnowledge) {
+                    setConfirmReprocessOpen(true)
+                  } else {
+                    void process()
+                  }
+                }}
                 sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
               >
                 {busy
@@ -915,7 +1154,37 @@ export function KnowledgeReview({
                     : 'Process source'}
               </Button>
             </Box>
-            {hasExtractedKnowledge && (
+            {confirmReprocessOpen && hasExtractedKnowledge && (
+              <Alert severity="warning">
+                <Stack spacing={1}>
+                  <Typography variant="body2">
+                    Re-processing refreshes extracted concepts and relationships from your original note without changing your saved text. Existing review decisions or unsaved edits may be replaced.
+                  </Typography>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="warning"
+                      disabled={busy}
+                      onClick={() => void process()}
+                      sx={{ minHeight: 44 }}
+                    >
+                      Confirm re-process
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="text"
+                      disabled={busy}
+                      onClick={() => setConfirmReprocessOpen(false)}
+                      sx={{ minHeight: 44 }}
+                    >
+                      Cancel
+                    </Button>
+                  </Stack>
+                </Stack>
+              </Alert>
+            )}
+            {hasExtractedKnowledge && !confirmReprocessOpen && (
               <Typography variant="body2" color="text.secondary">
                 Re-running extraction refreshes concepts from your original note without changing your saved text.
               </Typography>
@@ -1032,11 +1301,12 @@ export function KnowledgeReview({
             token={token}
             sourceId={source.id}
             approvedConceptCount={acceptedConcepts.length}
+            showTransmissionNotice={false}
             onKnowledgeChanged={onKnowledgeChanged}
           />
         </>
       )}
-      <ProviderTransmissionNotice workflow="extraction" />
+      <ProviderTransmissionNotice workflow="extraction" compact />
     </Stack>
   )
 }

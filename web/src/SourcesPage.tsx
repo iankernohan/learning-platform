@@ -3,6 +3,7 @@ import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Checkbox,
   Chip,
   Dialog,
@@ -20,12 +21,14 @@ import {
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import { KnowledgeReview } from './KnowledgeReview'
 import { SectionPaper } from './SectionPaper'
 import { SourceMarkdownPreview } from './SourceMarkdownPreview'
+import { useSingleKeyShortcutsEnabled } from './keyboardShortcuts'
 import { deleteSource, listSources } from './sources'
 import type { LearningSource, SourceStatusFilter } from './sources'
 import {
@@ -51,19 +54,7 @@ function mergeSources(recentlyCaptured: LearningSource[], fetched: LearningSourc
   return merged
 }
 
-function matchesClientFilter(item: LearningSource, query: string, status: SourceStatusFilter): boolean {
-  const trimmed = query.trim().toLowerCase()
-  if (trimmed) {
-    const inText = item.originalText.toLowerCase().includes(trimmed)
-    const inSubject = item.subject?.toLowerCase().includes(trimmed) ?? false
-    const inTopic = item.topic?.toLowerCase().includes(trimmed) ?? false
-    const inSource = item.source?.toLowerCase().includes(trimmed) ?? false
-    const inTags = (item.tags ?? []).some((tag) => tag.toLowerCase().includes(trimmed))
-    if (!inText && !inSubject && !inTopic && !inSource && !inTags) {
-      return false
-    }
-  }
-
+function matchesStatus(item: LearningSource, status: SourceStatusFilter): boolean {
   if (status === 'needs-review') {
     return (item.needsReviewCount ?? 0) > 0
   }
@@ -80,6 +71,42 @@ function matchesClientFilter(item: LearningSource, query: string, status: Source
     return (item.conceptCount ?? 0) > 0 && (item.needsReviewCount ?? 0) === 0
   }
   return true
+}
+
+function matchesClientFilter(
+  item: LearningSource,
+  query: string,
+  subjectFilter: string | null,
+  tagFilter: string | null,
+  status: SourceStatusFilter,
+): boolean {
+  const trimmed = query.trim().toLowerCase()
+  if (trimmed) {
+    const inText = item.originalText.toLowerCase().includes(trimmed)
+    const inSubject = item.subject?.toLowerCase().includes(trimmed) ?? false
+    const inTopic = item.topic?.toLowerCase().includes(trimmed) ?? false
+    const inSource = item.source?.toLowerCase().includes(trimmed) ?? false
+    const inTags = (item.tags ?? []).some((tag) => tag.toLowerCase().includes(trimmed))
+    if (!inText && !inSubject && !inTopic && !inSource && !inTags) {
+      return false
+    }
+  }
+
+  if (subjectFilter) {
+    const targetSubject = subjectFilter.trim().toLowerCase()
+    if ((item.subject?.trim().toLowerCase() ?? '') !== targetSubject) {
+      return false
+    }
+  }
+
+  if (tagFilter) {
+    const targetTag = tagFilter.trim().toLowerCase()
+    if (!(item.tags ?? []).some((tag) => tag.trim().toLowerCase() === targetTag)) {
+      return false
+    }
+  }
+
+  return matchesStatus(item, status)
 }
 
 function isTypingElement(target: EventTarget | null): boolean {
@@ -221,6 +248,7 @@ export function SourcesPage({
   onSourceDeleted?: (sourceId: string) => void
   onKnowledgeChanged?: () => void
 }) {
+  const singleKeyShortcutsEnabled = useSingleKeyShortcutsEnabled()
   const [fetchedItems, setFetchedItems] = useState<LearningSource[]>([])
   const [total, setTotal] = useState(0)
   const [loadedFilterKey, setLoadedFilterKey] = useState<string | null>(null)
@@ -232,12 +260,21 @@ export function SourcesPage({
   const [internalSelectedSource, setInternalSelectedSource] = useState<LearningSource | null>(null)
   const [sourcesToDelete, setSourcesToDelete] = useState<LearningSource[]>([])
   const [deleting, setDeleting] = useState(false)
+  const [deleteProgress, setDeleteProgress] = useState<{ completed: number; total: number } | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const [deleteNotice, setDeleteNotice] = useState('')
   const [paginationAnnouncement, setPaginationAnnouncement] = useState('')
   const [searchInput, setSearchInput] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [subjectFilter, setSubjectFilter] = useState<string | null>(null)
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<SourceStatusFilter>('all')
+  const [statusSnapshot, setStatusSnapshot] = useState<{
+    queryKey: string
+    items: LearningSource[]
+    totalCount: number
+    complete: boolean
+  } | null>(null)
   const [selectionMode, setSelectionMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null)
@@ -296,13 +333,15 @@ export function SourcesPage({
     return () => window.clearTimeout(timer)
   }, [searchInput, debouncedQuery])
 
+  const serverQuery = debouncedQuery || tagFilter || subjectFilter || undefined
+  const queryKey = `${debouncedQuery}\0${subjectFilter ?? ''}\0${tagFilter ?? ''}`
   const activeFilter = useMemo(
-    () => (debouncedQuery || statusFilter !== 'all'
-      ? { q: debouncedQuery || undefined, status: statusFilter }
+    () => (serverQuery || statusFilter !== 'all'
+      ? { q: serverQuery, status: statusFilter }
       : undefined),
-    [debouncedQuery, statusFilter],
+    [serverQuery, statusFilter],
   )
-  const activeFilterKey = `${debouncedQuery}\0${statusFilter}`
+  const activeFilterKey = `${queryKey}\0${statusFilter}`
   const loading = loadedFilterKey !== activeFilterKey || retrying
 
   const retryLoad = useCallback(async () => {
@@ -315,6 +354,14 @@ export function SourcesPage({
       if (requestIdRef.current !== requestId) return
       setFetchedItems(page.items)
       setTotal(page.totalCount)
+      if (statusFilter === 'all') {
+        setStatusSnapshot({
+          queryKey,
+          items: page.items,
+          totalCount: page.totalCount,
+          complete: page.items.length >= page.totalCount,
+        })
+      }
       setInitialError('')
       setLoadedFilterKey(activeFilterKey)
     } catch (error) {
@@ -326,7 +373,7 @@ export function SourcesPage({
         setRetrying(false)
       }
     }
-  }, [activeFilter, activeFilterKey])
+  }, [activeFilter, activeFilterKey, queryKey, statusFilter])
 
   useEffect(() => {
     const requestId = ++requestIdRef.current
@@ -335,6 +382,14 @@ export function SourcesPage({
         if (requestIdRef.current !== requestId) return
         setFetchedItems(page.items)
         setTotal(page.totalCount)
+        if (statusFilter === 'all') {
+          setStatusSnapshot({
+            queryKey,
+            items: page.items,
+            totalCount: page.totalCount,
+            complete: page.items.length >= page.totalCount,
+          })
+        }
         setInitialError('')
         setLoadMoreError('')
         setLoadedFilterKey(activeFilterKey)
@@ -347,9 +402,10 @@ export function SourcesPage({
     return () => {
       requestIdRef.current += 1
     }
-  }, [activeFilter, activeFilterKey])
+  }, [activeFilter, activeFilterKey, queryKey, statusFilter])
 
-  const isFilterActive = searchInput.trim().length > 0 || statusFilter !== 'all'
+  const isMetadataFilterActive = subjectFilter !== null || tagFilter !== null
+  const isFilterActive = searchInput.trim().length > 0 || isMetadataFilterActive || statusFilter !== 'all'
 
   const mergedItems = useMemo(
     () => mergeSources(recentlyCaptured, fetchedItems),
@@ -358,15 +414,66 @@ export function SourcesPage({
 
   const items = useMemo(
     () => (isFilterActive
-      ? mergedItems.filter((item) => matchesClientFilter(item, searchInput, statusFilter))
+      ? mergedItems.filter((item) => matchesClientFilter(item, searchInput, subjectFilter, tagFilter, statusFilter))
       : mergedItems),
-    [isFilterActive, mergedItems, searchInput, statusFilter],
+    [isFilterActive, mergedItems, searchInput, subjectFilter, tagFilter, statusFilter],
   )
 
-  const effectiveTotal = isFilterActive
-    ? Math.max(total, items.length)
-    : Math.max(total, mergedItems.length)
+  const effectiveTotal = isMetadataFilterActive
+    ? items.length + Math.max(0, total - fetchedItems.length)
+    : isFilterActive
+      ? Math.max(total, items.length)
+      : Math.max(total, mergedItems.length)
   const remainingCount = Math.max(0, total - fetchedItems.length)
+
+  const statusCounts = useMemo(() => {
+    const hasSnapshotForQuery = statusSnapshot?.queryKey === queryKey
+    if (hasSnapshotForQuery) {
+      const baseItems = mergeSources(recentlyCaptured, statusSnapshot.items).filter((item) =>
+        matchesClientFilter(item, searchInput, subjectFilter, tagFilter, 'all'),
+      )
+      const allCount = isMetadataFilterActive
+        ? baseItems.length + Math.max(0, statusSnapshot.totalCount - statusSnapshot.items.length)
+        : Math.max(statusSnapshot.totalCount, baseItems.length)
+      return {
+        all: allCount,
+        needsReview: baseItems.filter((item) => matchesStatus(item, 'needs-review')).length,
+        unprocessed: baseItems.filter((item) => matchesStatus(item, 'unprocessed')).length,
+        complete: statusSnapshot.complete,
+      }
+    }
+    if (statusFilter === 'all') {
+      const baseItems = mergedItems.filter((item) =>
+        matchesClientFilter(item, searchInput, subjectFilter, tagFilter, 'all'),
+      )
+      return {
+        all: effectiveTotal,
+        needsReview: baseItems.filter((item) => matchesStatus(item, 'needs-review')).length,
+        unprocessed: baseItems.filter((item) => matchesStatus(item, 'unprocessed')).length,
+        complete: fetchedItems.length >= total,
+      }
+    }
+    return {
+      all: null,
+      needsReview: statusFilter === 'needs-review' ? items.length : null,
+      unprocessed: statusFilter === 'unprocessed' ? items.length : null,
+      complete: fetchedItems.length >= total,
+    }
+  }, [
+    effectiveTotal,
+    fetchedItems.length,
+    isMetadataFilterActive,
+    items.length,
+    mergedItems,
+    queryKey,
+    recentlyCaptured,
+    searchInput,
+    statusFilter,
+    statusSnapshot,
+    subjectFilter,
+    tagFilter,
+    total,
+  ])
 
   const deepLinkAttemptedRef = useRef<string | null>(null)
   useEffect(() => {
@@ -469,7 +576,14 @@ export function SourcesPage({
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (sourcesToDelete.length > 0 || menuAnchor !== null) return
-      if (event.key === '/' && !activeSelectedSource && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (
+        singleKeyShortcutsEnabled &&
+        event.key === '/' &&
+        !activeSelectedSource &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
         if (isTypingElement(event.target)) return
         if (searchInputRef.current) {
           event.preventDefault()
@@ -483,7 +597,7 @@ export function SourcesPage({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeSelectedSource, menuAnchor, selectSource, sourcesToDelete.length])
+  }, [activeSelectedSource, menuAnchor, selectSource, singleKeyShortcutsEnabled, sourcesToDelete.length])
 
   async function loadMore() {
     setLoadingMore(true)
@@ -491,12 +605,23 @@ export function SourcesPage({
     try {
       const page = await listSources(latestTokenRef.current, fetchedItems.length, activeFilter)
       let addedCount = 0
-      setFetchedItems((current) => {
-        const nextItems = page.items.filter((item) => !current.some((existing) => existing.id === item.id))
-        addedCount = nextItems.length
-        return [...current, ...nextItems]
-      })
+      const mergedPageItems = [...fetchedItems]
+      for (const item of page.items) {
+        if (!mergedPageItems.some((existing) => existing.id === item.id)) {
+          mergedPageItems.push(item)
+          addedCount += 1
+        }
+      }
+      setFetchedItems(mergedPageItems)
       setTotal(page.totalCount)
+      if (statusFilter === 'all') {
+        setStatusSnapshot({
+          queryKey,
+          items: mergedPageItems,
+          totalCount: page.totalCount,
+          complete: mergedPageItems.length >= page.totalCount,
+        })
+      }
       if (addedCount > 0) {
         setPaginationAnnouncement(`Loaded ${addedCount} more ${addedCount === 1 ? 'source' : 'sources'}.`)
       }
@@ -507,16 +632,25 @@ export function SourcesPage({
     }
   }
 
-  function applyQueryFilter(term: string) {
-    const trimmed = term.trim()
-    const next = searchInput.trim().toLowerCase() === trimmed.toLowerCase() ? '' : trimmed
-    setSearchInput(next)
-    setDebouncedQuery(next)
+  function applySubjectFilter(subject: string) {
+    const trimmed = subject.trim()
+    setSubjectFilter((current) =>
+      current?.trim().toLowerCase() === trimmed.toLowerCase() ? null : trimmed,
+    )
+  }
+
+  function applyTagFilter(tag: string) {
+    const trimmed = tag.trim()
+    setTagFilter((current) =>
+      current?.trim().toLowerCase() === trimmed.toLowerCase() ? null : trimmed,
+    )
   }
 
   function clearFilters() {
     setSearchInput('')
     setDebouncedQuery('')
+    setSubjectFilter(null)
+    setTagFilter(null)
     setStatusFilter('all')
   }
 
@@ -527,12 +661,14 @@ export function SourcesPage({
 
   function openDeleteDialog(targets: LearningSource[]) {
     setDeleteError('')
+    setDeleteProgress(null)
     setSourcesToDelete(targets)
   }
 
   function closeDeleteDialog() {
     if (deleting) return
     setSourcesToDelete([])
+    setDeleteProgress(null)
     setDeleteError('')
   }
 
@@ -567,13 +703,22 @@ export function SourcesPage({
 
   async function confirmDelete() {
     if (sourcesToDelete.length === 0) return
+    const batch = sourcesToDelete
+    const batchTotal = batch.length
     setDeleting(true)
     setDeleteError('')
+    if (batchTotal > 1) {
+      setDeleteProgress({ completed: 0, total: batchTotal })
+    }
     const deletedIds = new Set<string>()
     let fetchedDeletedCount = 0
 
     try {
-      for (const target of sourcesToDelete) {
+      for (let index = 0; index < batchTotal; index += 1) {
+        const target = batch[index]
+        if (batchTotal > 1) {
+          setDeleteProgress({ completed: index, total: batchTotal })
+        }
         await deleteSource(latestTokenRef.current, target.id)
         deletedIds.add(target.id)
         if (fetchedItems.some((item) => item.id === target.id)) {
@@ -586,6 +731,16 @@ export function SourcesPage({
       if (fetchedDeletedCount > 0) {
         setTotal((current) => Math.max(0, current - fetchedDeletedCount))
       }
+      setStatusSnapshot((current) => {
+        if (!current) return current
+        const nextItems = current.items.filter((item) => !deletedIds.has(item.id))
+        const removed = current.items.length - nextItems.length
+        return {
+          ...current,
+          items: nextItems,
+          totalCount: Math.max(0, current.totalCount - removed),
+        }
+      })
       if (activeSelectedSource && deletedIds.has(activeSelectedSource.id)) {
         selectSource(null)
       }
@@ -594,7 +749,7 @@ export function SourcesPage({
         for (const id of deletedIds) next.delete(id)
         return next
       })
-      if (selectionMode && deletedIds.size === sourcesToDelete.length) {
+      if (selectionMode && deletedIds.size === batchTotal) {
         setSelectionMode(false)
       }
       setSourcesToDelete([])
@@ -610,16 +765,40 @@ export function SourcesPage({
         if (fetchedDeletedCount > 0) {
           setTotal((current) => Math.max(0, current - fetchedDeletedCount))
         }
+        setStatusSnapshot((current) => {
+          if (!current) return current
+          const nextItems = current.items.filter((item) => !deletedIds.has(item.id))
+          const removed = current.items.length - nextItems.length
+          return {
+            ...current,
+            items: nextItems,
+            totalCount: Math.max(0, current.totalCount - removed),
+          }
+        })
+        setSelectedIds((current) => {
+          const next = new Set(current)
+          for (const id of deletedIds) next.delete(id)
+          return next
+        })
         setSourcesToDelete((current) => current.filter((item) => !deletedIds.has(item.id)))
+        const remainingBatchCount = batchTotal - deletedIds.size
+        setDeleteError(
+          `Deleted ${deletedIds.size} of ${batchTotal} ${batchTotal === 1 ? 'source' : 'sources'}. ${remainingBatchCount} ${remainingBatchCount === 1 ? 'source remains' : 'sources remain'}. ${message(error)}`,
+        )
+      } else {
+        setDeleteError(message(error))
       }
-      setDeleteError(message(error))
     } finally {
       setDeleting(false)
+      setDeleteProgress(null)
     }
   }
 
   const singleTarget = sourcesToDelete.length === 1 ? sourcesToDelete[0] : null
   const cascadeSummary = formatCascadeImpact(sourcesToDelete)
+  const deleteProgressLabel = deleting && deleteProgress && deleteProgress.total > 1
+    ? `Deleting ${Math.min(deleteProgress.completed + 1, deleteProgress.total)} of ${deleteProgress.total}…`
+    : null
   const singleTargetMetadata = singleTarget
     ? [
         singleTarget.subject,
@@ -704,6 +883,11 @@ export function SourcesPage({
               </Stack>
             </Paper>
           )}
+          {deleteProgressLabel && (
+            <Alert severity="info" role="status" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+              {deleteProgressLabel}
+            </Alert>
+          )}
           {deleteError && <Alert severity="error">{deleteError}</Alert>}
         </Stack>
       </DialogContent>
@@ -716,13 +900,15 @@ export function SourcesPage({
           color="error"
           variant="contained"
           disabled={deleting}
-          sx={{ minHeight: 44 }}
+          sx={{ minHeight: 44, fontVariantNumeric: 'tabular-nums' }}
         >
-          {deleting
-            ? 'Deleting…'
-            : sourcesToDelete.length > 1
-              ? `Delete ${sourcesToDelete.length} sources`
-              : 'Delete source'}
+          {deleteProgressLabel
+            ? deleteProgressLabel
+            : deleting
+              ? 'Deleting…'
+              : sourcesToDelete.length > 1
+                ? `Delete ${sourcesToDelete.length} sources`
+                : 'Delete source'}
         </Button>
       </DialogActions>
     </Dialog>
@@ -803,86 +989,168 @@ export function SourcesPage({
             </Alert>
           )}
 
-          {showToolbar && (
-            <Stack spacing={1.5}>
-              <Stack
-                direction={{ xs: 'column', sm: 'row' }}
-                spacing={1.25}
-                useFlexGap
-                sx={{ alignItems: { xs: 'stretch', sm: 'center' } }}
-              >
-                <TextField
-                  inputRef={searchInputRef}
-                  placeholder="Search notes, topics, or tags…"
-                  value={searchInput}
-                  onChange={(event) => setSearchInput(event.target.value)}
-                  fullWidth
-                  slotProps={{
-                    htmlInput: { 'aria-label': 'Search sources' },
-                    input: {
-                      startAdornment: (
-                        <InputAdornment position="start" sx={{ color: 'text.secondary' }}>
-                          <SearchIcon />
-                        </InputAdornment>
-                      ),
-                      endAdornment: searchInput ? (
-                        <InputAdornment position="end">
-                          <Button
-                            size="small"
-                            variant="text"
-                            onClick={() => {
-                              setSearchInput('')
-                              setDebouncedQuery('')
-                            }}
-                            sx={{ minWidth: 44, minHeight: 44, px: 1 }}
-                          >
-                            Clear
-                          </Button>
-                        </InputAdornment>
-                      ) : undefined,
-                      sx: { minHeight: 44 },
-                    },
-                  }}
-                />
-                <ToggleButtonGroup
-                  exclusive
-                  size="small"
-                  value={statusFilter}
-                  aria-label="Filter sources by status"
-                  onChange={(_event, next: SourceStatusFilter | null) => {
-                    if (next) setStatusFilter(next)
-                  }}
-                  sx={{ flexShrink: 0 }}
-                >
-                  <ToggleButton value="all" sx={{ px: 1.5, whiteSpace: 'nowrap' }}>
-                    All
-                  </ToggleButton>
-                  <ToggleButton value="needs-review" sx={{ px: 1.5, whiteSpace: 'nowrap' }}>
-                    Needs review
-                  </ToggleButton>
-                  <ToggleButton value="unprocessed" sx={{ px: 1.5, whiteSpace: 'nowrap' }}>
-                    Unprocessed
-                  </ToggleButton>
-                </ToggleButtonGroup>
-              </Stack>
+          {showToolbar && (() => {
+            const allLabel = statusCounts.all !== null ? `All (${statusCounts.all})` : 'All'
+            const needsReviewLabel =
+              statusCounts.needsReview !== null && (statusCounts.complete || statusCounts.needsReview > 0)
+                ? `Needs review (${statusCounts.needsReview}${statusCounts.complete ? '' : '+'})`
+                : 'Needs review'
+            const unprocessedLabel =
+              statusCounts.unprocessed !== null && (statusCounts.complete || statusCounts.unprocessed > 0)
+                ? `Unprocessed (${statusCounts.unprocessed}${statusCounts.complete ? '' : '+'})`
+                : 'Unprocessed'
+            const toggleButtonSx = {
+              px: 1.5,
+              minHeight: 44,
+              whiteSpace: 'nowrap',
+              fontVariantNumeric: 'tabular-nums',
+              flex: { xs: '1 1 auto', sm: '0 0 auto' },
+              border: 1,
+              borderColor: 'interactiveBorder.main',
+              borderRadius: '8px !important',
+              ml: '0 !important',
+              '&.Mui-selected': {
+                borderColor: 'primary.main',
+              },
+            } as const
 
-              {isFilterActive && (
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                    Showing {items.length} {items.length === 1 ? 'matching source' : 'matching sources'}
-                  </Typography>
-                  <Button
+            return (
+              <Stack spacing={1.5}>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1.25}
+                  useFlexGap
+                  sx={{ alignItems: { xs: 'stretch', sm: 'center' } }}
+                >
+                  <TextField
+                    inputRef={searchInputRef}
+                    placeholder="Search notes, topics, or tags…"
+                    value={searchInput}
+                    onChange={(event) => setSearchInput(event.target.value)}
+                    fullWidth
+                    slotProps={{
+                      htmlInput: { 'aria-label': 'Search sources' },
+                      input: {
+                        startAdornment: (
+                          <InputAdornment position="start" sx={{ color: 'text.secondary' }}>
+                            <SearchIcon />
+                          </InputAdornment>
+                        ),
+                        endAdornment: searchInput ? (
+                          <InputAdornment position="end">
+                            <Button
+                              size="small"
+                              variant="text"
+                              onClick={() => {
+                                setSearchInput('')
+                                setDebouncedQuery('')
+                              }}
+                              sx={{ minWidth: 44, minHeight: 44, px: 1 }}
+                            >
+                              Clear
+                            </Button>
+                          </InputAdornment>
+                        ) : singleKeyShortcutsEnabled ? (
+                          <InputAdornment position="end" sx={{ display: { xs: 'none', sm: 'flex' } }}>
+                            <Chip
+                              aria-hidden="true"
+                              size="small"
+                              variant="outlined"
+                              label="/"
+                              sx={{
+                                height: 22,
+                                fontSize: '0.72rem',
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                                color: 'text.secondary',
+                                pointerEvents: 'none',
+                              }}
+                            />
+                          </InputAdornment>
+                        ) : undefined,
+                        sx: { minHeight: 44 },
+                      },
+                    }}
+                  />
+                  <ToggleButtonGroup
+                    exclusive
                     size="small"
-                    variant="text"
-                    onClick={clearFilters}
-                    sx={{ minHeight: 44 }}
+                    value={statusFilter}
+                    aria-label="Filter sources by status"
+                    onChange={(_event, next: SourceStatusFilter | null) => {
+                      if (next) setStatusFilter(next)
+                    }}
+                    sx={{
+                      flexShrink: { xs: 1, md: 0 },
+                      flexWrap: 'wrap',
+                      maxWidth: '100%',
+                      minWidth: 0,
+                      gap: 0.75,
+                    }}
                   >
-                    Clear filters
-                  </Button>
+                    <ToggleButton value="all" sx={toggleButtonSx}>
+                      {allLabel}
+                    </ToggleButton>
+                    <ToggleButton value="needs-review" sx={toggleButtonSx}>
+                      {needsReviewLabel}
+                    </ToggleButton>
+                    <ToggleButton value="unprocessed" sx={toggleButtonSx}>
+                      {unprocessedLabel}
+                    </ToggleButton>
+                  </ToggleButtonGroup>
                 </Stack>
-              )}
-            </Stack>
-          )}
+
+                {isFilterActive && (
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {remainingCount > 0
+                        ? `Showing ${items.length} of ${effectiveTotal}`
+                        : `Showing ${items.length} ${items.length === 1 ? 'matching source' : 'matching sources'}`}
+                    </Typography>
+                    {subjectFilter && (
+                      <Chip
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                        label={`Subject: ${subjectFilter}`}
+                        onDelete={() => setSubjectFilter(null)}
+                        aria-label={`Remove subject filter: ${subjectFilter}`}
+                        sx={{
+                          height: 'auto',
+                          minHeight: { xs: 44, sm: 32 },
+                          maxWidth: '100%',
+                          '& .MuiChip-deleteIcon': { fontSize: 20 },
+                        }}
+                      />
+                    )}
+                    {tagFilter && (
+                      <Chip
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                        label={`Tag: #${tagFilter}`}
+                        onDelete={() => setTagFilter(null)}
+                        aria-label={`Remove tag filter: #${tagFilter}`}
+                        sx={{
+                          height: 'auto',
+                          minHeight: { xs: 44, sm: 32 },
+                          maxWidth: '100%',
+                          '& .MuiChip-deleteIcon': { fontSize: 20 },
+                        }}
+                      />
+                    )}
+                    <Button
+                      size="small"
+                      variant="text"
+                      onClick={clearFilters}
+                      sx={{ minHeight: 44 }}
+                    >
+                      Clear filters
+                    </Button>
+                  </Stack>
+                )}
+              </Stack>
+            )
+          })()}
 
           {selectionMode && items.length > 0 && (
             <Paper
@@ -1034,19 +1302,15 @@ export function SourcesPage({
                   const secondarySubject = item.topic?.trim() && item.subject?.trim()
                     ? item.subject.trim()
                     : null
+                  const isSubjectActive = secondarySubject !== null &&
+                    subjectFilter?.trim().toLowerCase() === secondarySubject.toLowerCase()
 
                   return (
                     <Box
                       component="li"
                       key={item.id}
-                      onClick={() => {
-                        if (selectionMode) {
-                          toggleRowSelection(item.id)
-                        } else {
-                          selectSource(item)
-                        }
-                      }}
                       sx={{
+                        position: 'relative',
                         p: { xs: 2, sm: 2.5 },
                         borderBottom: 1,
                         borderColor: 'divider',
@@ -1056,7 +1320,6 @@ export function SourcesPage({
                         justifyContent: 'space-between',
                         alignItems: { xs: 'stretch', sm: 'flex-start' },
                         gap: 2,
-                        cursor: 'pointer',
                         transition: 'background-color 150ms ease',
                         bgcolor: isSelected
                           ? (theme) => alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.14 : 0.06)
@@ -1072,29 +1335,56 @@ export function SourcesPage({
                         {selectionMode && (
                           <Checkbox
                             checked={isSelected}
-                            onClick={(event) => event.stopPropagation()}
                             onChange={() => toggleRowSelection(item.id)}
                             slotProps={{ input: { 'aria-label': `Select ${rowTitle}` } }}
-                            sx={{ p: 1.25, m: -1, flexShrink: 0 }}
+                            sx={{ p: 1.25, m: -1, flexShrink: 0, position: 'relative', zIndex: 1 }}
                           />
                         )}
                         <Stack spacing={1} sx={{ minWidth: 0, flex: 1 }}>
-                          {hasExplicitHeading ? (
-                            <Typography
-                              component="h3"
-                              variant="subtitle1"
-                              sx={{ fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.35 }}
-                            >
-                              {rowTitle}
-                            </Typography>
-                          ) : (
-                            <SourceMarkdownPreview
-                              markdown={item.originalText}
-                              component="h3"
-                              variant="body1"
-                              fontWeight={500}
-                            />
-                          )}
+                          <ButtonBase
+                            onClick={() => {
+                              if (selectionMode) {
+                                toggleRowSelection(item.id)
+                              } else {
+                                selectSource(item)
+                              }
+                            }}
+                            sx={{
+                              position: 'static',
+                              display: 'block',
+                              width: '100%',
+                              textAlign: 'left',
+                              color: 'inherit',
+                              borderRadius: 1,
+                              '&::after': {
+                                content: '""',
+                                position: 'absolute',
+                                inset: 0,
+                              },
+                              '&:focus-visible': {
+                                outline: '2px solid',
+                                outlineColor: 'primary.main',
+                                outlineOffset: 2,
+                              },
+                            }}
+                          >
+                            {hasExplicitHeading ? (
+                              <Typography
+                                component="h3"
+                                variant="subtitle1"
+                                sx={{ fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.35 }}
+                              >
+                                {rowTitle}
+                              </Typography>
+                            ) : (
+                              <SourceMarkdownPreview
+                                markdown={item.originalText}
+                                component="h3"
+                                variant="body1"
+                                fontWeight={500}
+                              />
+                            )}
+                          </ButtonBase>
 
                           {(secondarySubject || item.source || formattedDate) && (
                             <Stack
@@ -1104,31 +1394,34 @@ export function SourcesPage({
                               sx={{ flexWrap: 'wrap', alignItems: 'center' }}
                             >
                               {secondarySubject && (
-                                <Button
-                                  size="small"
-                                  variant="text"
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    applyQueryFilter(secondarySubject)
-                                  }}
-                                  sx={{
-                                    px: 0.75,
-                                    mx: -0.75,
-                                    minWidth: 0,
-                                    minHeight: 44,
-                                    fontSize: '0.875rem',
-                                    fontWeight: 550,
-                                    color: 'primary.main',
-                                    textDecoration: 'none',
-                                    '&:hover': { textDecoration: 'underline', bgcolor: 'transparent' },
-                                  }}
-                                >
-                                  {secondarySubject}
-                                </Button>
+                                <Tooltip title={`Filter by subject: ${secondarySubject}`}>
+                                  <Button
+                                    size="small"
+                                    variant={isSubjectActive ? 'outlined' : 'text'}
+                                    aria-label={`Filter by subject: ${secondarySubject}`}
+                                    aria-pressed={isSubjectActive}
+                                    onClick={() => applySubjectFilter(secondarySubject)}
+                                    sx={{
+                                      position: 'relative',
+                                      zIndex: 1,
+                                      px: 0.75,
+                                      mx: isSubjectActive ? 0 : -0.75,
+                                      minWidth: 0,
+                                      minHeight: 44,
+                                      fontSize: '0.875rem',
+                                      fontWeight: 550,
+                                      color: 'primary.main',
+                                      textDecoration: 'none',
+                                      '&:hover': { textDecoration: 'underline', bgcolor: isSubjectActive ? undefined : 'transparent' },
+                                    }}
+                                  >
+                                    {secondarySubject}
+                                  </Button>
+                                </Tooltip>
                               )}
                               {item.source && (
                                 <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                                  From: {item.source}
+                                  Reference: {item.source}
                                 </Typography>
                               )}
                               {formattedDate && (
@@ -1156,20 +1449,30 @@ export function SourcesPage({
 
                           {visibleTags.length > 0 && (
                             <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-                              {visibleTags.map((tag, index) => (
-                                <Chip
-                                  key={`tag-${index}-${tag}`}
-                                  size="small"
-                                  variant="outlined"
-                                  clickable
-                                  label={`#${tag}`}
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    applyQueryFilter(tag)
-                                  }}
-                                  sx={{ maxWidth: '100%' }}
-                                />
-                              ))}
+                              {visibleTags.map((tag, index) => {
+                                const isTagActive = tagFilter?.trim().toLowerCase() === tag.trim().toLowerCase()
+                                return (
+                                  <Tooltip key={`tag-${index}-${tag}`} title={`Filter by tag: #${tag}`}>
+                                    <Chip
+                                      size="small"
+                                      variant="outlined"
+                                      color={isTagActive ? 'primary' : 'default'}
+                                      clickable
+                                      aria-label={`Filter by tag: #${tag}`}
+                                      aria-pressed={isTagActive}
+                                      label={`#${tag}`}
+                                      onClick={() => applyTagFilter(tag)}
+                                      sx={{
+                                        position: 'relative',
+                                        zIndex: 1,
+                                        height: 'auto',
+                                        minHeight: { xs: 44, sm: 32 },
+                                        maxWidth: '100%',
+                                      }}
+                                    />
+                                  </Tooltip>
+                                )
+                              })}
                               {hiddenTagCount > 0 && (
                                 <Typography variant="caption" color="text.secondary">
                                   +{hiddenTagCount} more
@@ -1188,12 +1491,13 @@ export function SourcesPage({
                           spacing={0.75}
                           useFlexGap
                           sx={{
+                            position: 'relative',
+                            zIndex: 1,
                             flexShrink: 0,
                             alignSelf: { xs: 'flex-start', sm: 'center' },
                             flexWrap: 'wrap',
                             alignItems: 'center',
                           }}
-                          onClick={(event) => event.stopPropagation()}
                         >
                           <Button
                             ref={(node) => {
@@ -1253,11 +1557,16 @@ export function SourcesPage({
               direction={{ xs: 'column', sm: 'row' }}
               spacing={1.5}
               useFlexGap
-              sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
+              sx={{
+                alignItems: { xs: 'flex-start', sm: 'center' },
+                justifyContent: isFilterActive ? 'flex-end' : 'space-between',
+              }}
             >
-              <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                Showing {items.length} of {effectiveTotal}
-              </Typography>
+              {!isFilterActive && (
+                <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  Showing {items.length} of {effectiveTotal}
+                </Typography>
+              )}
               <Button
                 variant="outlined"
                 size="small"

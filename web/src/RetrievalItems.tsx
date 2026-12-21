@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Box, Button, Chip, MenuItem, Skeleton, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, Collapse, MenuItem, Skeleton, Stack, TextField, Typography } from '@mui/material'
 import {
   deactivateRetrievalItem,
   generateRetrievalItems,
@@ -21,11 +21,13 @@ export function RetrievalItems({
   token,
   sourceId,
   approvedConceptCount,
+  showTransmissionNotice = true,
   onKnowledgeChanged,
 }: {
   token: string
   sourceId: string
   approvedConceptCount: number
+  showTransmissionNotice?: boolean
   onKnowledgeChanged?: () => void
 }) {
   const [items, setItems] = useState<RetrievalItem[]>([])
@@ -34,6 +36,8 @@ export function RetrievalItems({
   const [busy, setBusy] = useState(false)
   const [busyItemId, setBusyItemId] = useState<string | null>(null)
   const [editingItemId, setEditingItemId] = useState<string | null>(null)
+  const [confirmDeactivateItemId, setConfirmDeactivateItemId] = useState<string | null>(null)
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({})
   const [draft, setDraft] = useState<RetrievalItemUpdate | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -42,6 +46,11 @@ export function RetrievalItems({
   useEffect(() => {
     latestTokenRef.current = token
   }, [token])
+
+  useEffect(() => {
+    setConfirmDeactivateItemId(null)
+    setRevealedIds({})
+  }, [sourceId])
 
   const hasLoaded = loadedSourceId === sourceId
   const loading = !hasLoaded || reloading
@@ -85,6 +94,7 @@ export function RetrievalItems({
     setBusy(true)
     setError('')
     setNotice('')
+    setConfirmDeactivateItemId(null)
     try {
       setItems(await generateRetrievalItems(token, sourceId))
       setLoadedSourceId(sourceId)
@@ -98,6 +108,7 @@ export function RetrievalItems({
   }
 
   function edit(item: RetrievalItem) {
+    setConfirmDeactivateItemId(null)
     setEditingItemId(item.id)
     setDraft({
       prompt: item.prompt,
@@ -144,6 +155,7 @@ export function RetrievalItems({
   }
 
   async function setActive(item: RetrievalItem, isActive: boolean) {
+    setConfirmDeactivateItemId(null)
     setBusyItemId(item.id)
     setError('')
     setNotice('')
@@ -215,184 +227,266 @@ export function RetrievalItems({
       )}
       {items.length > 0 && (
         <Stack component="ul" spacing={0} sx={{ listStyle: 'none', m: 0, p: 0 }}>
-          {items.map((item) => (
-            <Box
-              component="li"
-              key={item.id}
-              sx={{
-                py: 2,
-                borderTop: 1,
-                borderColor: 'divider',
-              }}
-            >
-              <Stack component="article" spacing={1.5}>
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Chip size="small" variant="outlined" label={item.exerciseType} />
-                    <Chip
-                      size="small"
-                      label={item.isActive ? 'Active' : 'Inactive'}
-                      color={item.isActive ? 'success' : 'default'}
-                      variant="outlined"
-                    />
-                    {item.schedule && (
+          {items.map((item) => {
+            const isRevealed = Boolean(revealedIds[item.id])
+            const detailsId = `retrieval-item-details-${item.id}`
+            const isConfirmingDeactivate = confirmDeactivateItemId === item.id
+            const hasEvidence = item.concepts.length > 0 || Boolean(item.relationship)
+
+            return (
+              <Box
+                component="li"
+                key={item.id}
+                sx={{
+                  py: 2,
+                  borderTop: 1,
+                  borderColor: 'divider',
+                }}
+              >
+                <Stack component="article" spacing={1.5}>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Chip size="small" variant="outlined" label={item.exerciseType} />
                       <Chip
                         size="small"
+                        label={item.isActive ? 'Active' : 'Inactive'}
+                        color={item.isActive ? 'success' : 'default'}
                         variant="outlined"
-                        color={item.schedule.state === 'New' ? 'primary' : 'default'}
-                        label={item.schedule.state}
                       />
+                      {item.schedule && (
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          color={item.schedule.state === 'New' ? 'primary' : 'default'}
+                          label={item.schedule.state}
+                        />
+                      )}
+                    </Stack>
+                    {item.schedule && (
+                      <Typography variant="body2" color="text.secondary">
+                        {formatNextRecallStatus(item.schedule.due)}
+                      </Typography>
                     )}
                   </Stack>
-                  {item.schedule && (
-                    <Typography variant="body2" color="text.secondary">
-                      {formatNextRecallStatus(item.schedule.due)}
-                    </Typography>
+                  {editingItemId === item.id && draft ? (
+                    <Stack spacing={1.5}>
+                      <TextField
+                        label="Prompt"
+                        multiline
+                        minRows={2}
+                        fullWidth
+                        value={draft.prompt}
+                        disabled={busyItemId === item.id}
+                        onChange={(event) => setDraft({ ...draft, prompt: event.target.value })}
+                      />
+                      <TextField
+                        select
+                        label="Exercise type"
+                        fullWidth
+                        value={draft.exerciseType}
+                        disabled={busyItemId === item.id}
+                        onChange={(event) => setDraft({ ...draft, exerciseType: event.target.value })}
+                      >
+                        {(item.relationship ? ['Connection'] : exerciseTypes)
+                          .map((type) => <MenuItem key={type} value={type}>{type}</MenuItem>)}
+                      </TextField>
+                      <TextField
+                        label="Reference answer"
+                        multiline
+                        minRows={2}
+                        fullWidth
+                        value={draft.referenceAnswer}
+                        disabled={busyItemId === item.id}
+                        onChange={(event) => setDraft({ ...draft, referenceAnswer: event.target.value })}
+                      />
+                      <TextField
+                        label="Evaluation rubric"
+                        multiline
+                        minRows={2}
+                        fullWidth
+                        value={draft.evaluationRubric}
+                        disabled={busyItemId === item.id}
+                        onChange={(event) => setDraft({ ...draft, evaluationRubric: event.target.value })}
+                      />
+                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap>
+                        <Button
+                          variant="contained"
+                          disabled={busyItemId === item.id}
+                          onClick={() => void save(item.id)}
+                          sx={{ minHeight: 44 }}
+                        >
+                          {busyItemId === item.id ? 'Saving…' : 'Save'}
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          disabled={busyItemId === item.id}
+                          onClick={cancelEdit}
+                          sx={{ minHeight: 44 }}
+                        >
+                          Cancel
+                        </Button>
+                      </Stack>
+                    </Stack>
+                  ) : (
+                    <Stack spacing={1}>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 600, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}>
+                        {item.prompt}
+                      </Typography>
+                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ pt: 0.5, flexWrap: 'wrap' }}>
+                        <Button
+                          size="small"
+                          variant="text"
+                          aria-expanded={isRevealed}
+                          aria-controls={detailsId}
+                          onClick={() => setRevealedIds((current) => ({ ...current, [item.id]: !current[item.id] }))}
+                          sx={{ minHeight: 44 }}
+                        >
+                          {isRevealed ? 'Hide answer & rubric' : 'Show answer & rubric'}
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          disabled={busy || loading || busyItemId !== null || editingItemId !== null}
+                          onClick={() => edit(item)}
+                          sx={{ minHeight: 44 }}
+                        >
+                          Edit
+                        </Button>
+                        {item.isActive ? (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="warning"
+                            disabled={busy || loading || busyItemId !== null || editingItemId !== null || isConfirmingDeactivate}
+                            onClick={() => setConfirmDeactivateItemId(item.id)}
+                            sx={{ minHeight: 44 }}
+                          >
+                            Deactivate
+                          </Button>
+                        ) : (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="success"
+                            disabled={busy || loading || busyItemId !== null || editingItemId !== null}
+                            onClick={() => void setActive(item, true)}
+                            sx={{ minHeight: 44 }}
+                          >
+                            Reactivate
+                          </Button>
+                        )}
+                      </Stack>
+                      {isConfirmingDeactivate && item.isActive && (
+                        <Alert severity="warning">
+                          <Stack spacing={1}>
+                            <Typography variant="body2">
+                              Deactivating pauses future FSRS recalls for this question. Your past review history is preserved, and you can reactivate it anytime.
+                            </Typography>
+                            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                              <Button
+                                size="small"
+                                variant="contained"
+                                color="warning"
+                                disabled={busyItemId === item.id}
+                                onClick={() => void setActive(item, false)}
+                                sx={{ minHeight: 44 }}
+                              >
+                                Confirm deactivate
+                              </Button>
+                              <Button
+                                size="small"
+                                variant="text"
+                                disabled={busyItemId === item.id}
+                                onClick={() => setConfirmDeactivateItemId(null)}
+                                sx={{ minHeight: 44 }}
+                              >
+                                Cancel
+                              </Button>
+                            </Stack>
+                          </Stack>
+                        </Alert>
+                      )}
+                      <Collapse id={detailsId} in={isRevealed} unmountOnExit>
+                        <Stack spacing={1} sx={{ pt: 0.5 }}>
+                          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}>
+                            Reference answer: {item.referenceAnswer}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}>
+                            Evaluation rubric: {item.evaluationRubric}
+                          </Typography>
+                          {hasEvidence && (
+                            <Box
+                              sx={{
+                                p: 1.5,
+                                borderRadius: 2,
+                                bgcolor: 'surface.subtle',
+                              }}
+                            >
+                              <Stack spacing={0.5}>
+                                {item.concepts.map((concept) => (
+                                  <Typography
+                                    key={`${item.id}-${concept.conceptId}`}
+                                    variant="body2"
+                                    color="text.secondary"
+                                    sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}
+                                  >
+                                    Approved source evidence: {concept.evidence}
+                                  </Typography>
+                                ))}
+                                {item.relationship && (
+                                  <Typography
+                                    variant="body2"
+                                    color="text.secondary"
+                                    sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}
+                                  >
+                                    Approved relationship evidence: {item.relationship.evidence}
+                                  </Typography>
+                                )}
+                              </Stack>
+                            </Box>
+                          )}
+                        </Stack>
+                      </Collapse>
+                    </Stack>
+                  )}
+                  {editingItemId === item.id && hasEvidence && (
+                    <Box
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 2,
+                        bgcolor: 'surface.subtle',
+                      }}
+                    >
+                      <Stack spacing={0.5}>
+                        {item.concepts.map((concept) => (
+                          <Typography
+                            key={`${item.id}-${concept.conceptId}`}
+                            variant="body2"
+                            color="text.secondary"
+                            sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}
+                          >
+                            Approved source evidence: {concept.evidence}
+                          </Typography>
+                        ))}
+                        {item.relationship && (
+                          <Typography
+                            variant="body2"
+                            color="text.secondary"
+                            sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}
+                          >
+                            Approved relationship evidence: {item.relationship.evidence}
+                          </Typography>
+                        )}
+                      </Stack>
+                    </Box>
                   )}
                 </Stack>
-                {editingItemId === item.id && draft ? (
-                  <Stack spacing={1.5}>
-                    <TextField
-                      label="Prompt"
-                      multiline
-                      minRows={2}
-                      fullWidth
-                      value={draft.prompt}
-                      disabled={busyItemId === item.id}
-                      onChange={(event) => setDraft({ ...draft, prompt: event.target.value })}
-                    />
-                    <TextField
-                      select
-                      label="Exercise type"
-                      fullWidth
-                      value={draft.exerciseType}
-                      disabled={busyItemId === item.id}
-                      onChange={(event) => setDraft({ ...draft, exerciseType: event.target.value })}
-                    >
-                      {(item.relationship ? ['Connection'] : exerciseTypes)
-                        .map((type) => <MenuItem key={type} value={type}>{type}</MenuItem>)}
-                    </TextField>
-                    <TextField
-                      label="Reference answer"
-                      multiline
-                      minRows={2}
-                      fullWidth
-                      value={draft.referenceAnswer}
-                      disabled={busyItemId === item.id}
-                      onChange={(event) => setDraft({ ...draft, referenceAnswer: event.target.value })}
-                    />
-                    <TextField
-                      label="Evaluation rubric"
-                      multiline
-                      minRows={2}
-                      fullWidth
-                      value={draft.evaluationRubric}
-                      disabled={busyItemId === item.id}
-                      onChange={(event) => setDraft({ ...draft, evaluationRubric: event.target.value })}
-                    />
-                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap>
-                      <Button
-                        variant="contained"
-                        disabled={busyItemId === item.id}
-                        onClick={() => void save(item.id)}
-                        sx={{ minHeight: 44 }}
-                      >
-                        {busyItemId === item.id ? 'Saving…' : 'Save'}
-                      </Button>
-                      <Button
-                        variant="outlined"
-                        disabled={busyItemId === item.id}
-                        onClick={cancelEdit}
-                        sx={{ minHeight: 44 }}
-                      >
-                        Cancel
-                      </Button>
-                    </Stack>
-                  </Stack>
-                ) : (
-                  <Stack spacing={1}>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 600, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}>
-                      {item.prompt}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}>
-                      Reference answer: {item.referenceAnswer}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}>
-                      Evaluation rubric: {item.evaluationRubric}
-                    </Typography>
-                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ pt: 0.5 }}>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        disabled={busy || loading || busyItemId !== null || editingItemId !== null}
-                        onClick={() => edit(item)}
-                        sx={{ minHeight: 44 }}
-                      >
-                        Edit
-                      </Button>
-                      {item.isActive ? (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color="warning"
-                          disabled={busy || loading || busyItemId !== null || editingItemId !== null}
-                          onClick={() => void setActive(item, false)}
-                          sx={{ minHeight: 44 }}
-                        >
-                          Deactivate
-                        </Button>
-                      ) : (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color="success"
-                          disabled={busy || loading || busyItemId !== null || editingItemId !== null}
-                          onClick={() => void setActive(item, true)}
-                          sx={{ minHeight: 44 }}
-                        >
-                          Reactivate
-                        </Button>
-                      )}
-                    </Stack>
-                  </Stack>
-                )}
-                {(item.concepts.length > 0 || item.relationship) && (
-                  <Box
-                    sx={{
-                      p: 1.5,
-                      borderRadius: 2,
-                      bgcolor: 'surface.subtle',
-                    }}
-                  >
-                    <Stack spacing={0.5}>
-                      {item.concepts.map((concept) => (
-                        <Typography
-                          key={`${item.id}-${concept.conceptId}`}
-                          variant="body2"
-                          color="text.secondary"
-                          sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}
-                        >
-                          Approved source evidence: {concept.evidence}
-                        </Typography>
-                      ))}
-                      {item.relationship && (
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '72ch' }}
-                        >
-                          Approved relationship evidence: {item.relationship.evidence}
-                        </Typography>
-                      )}
-                    </Stack>
-                  </Box>
-                )}
-              </Stack>
-            </Box>
-          ))}
+              </Box>
+            )
+          })}
         </Stack>
       )}
-      <ProviderTransmissionNotice workflow="retrieval" />
+      {showTransmissionNotice && <ProviderTransmissionNotice workflow="retrieval" />}
     </Stack>
   )
 }
