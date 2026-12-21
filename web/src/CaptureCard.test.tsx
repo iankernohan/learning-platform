@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CaptureCard } from './CaptureCard'
 import { clearCaptureDrafts } from './captureDraft'
@@ -93,7 +93,7 @@ describe('CaptureCard image extraction and workspace improvements', () => {
     })
   })
 
-  it('inserts verified pages in order into empty Study notes, revokes object URLs, and submits via Save & process', async () => {
+  it('inserts verified pages in order into empty Study note, revokes object URLs, and submits via Save & process', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({
         enabled: true,
@@ -160,7 +160,7 @@ describe('CaptureCard image extraction and workspace improvements', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull()
     })
-    const studyNotesBox = screen.getByLabelText('Study notes') as HTMLTextAreaElement
+    const studyNotesBox = screen.getByLabelText('Study note') as HTMLTextAreaElement
     expect(studyNotesBox.value).toBe('# Page 1\n\n# Page 2')
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:capture-preview-1')
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:capture-preview-2')
@@ -210,7 +210,7 @@ describe('CaptureCard image extraction and workspace improvements', () => {
 
     render(<CaptureCard token="access-token" />)
 
-    const studyNotesBox = screen.getByLabelText('Study notes') as HTMLTextAreaElement
+    const studyNotesBox = screen.getByLabelText('Study note') as HTMLTextAreaElement
     fireEvent.change(studyNotesBox, { target: { value: 'Existing typed notes.' } })
 
     fireEvent.click(await screen.findByRole('button', { name: 'Extract from photos' }))
@@ -247,7 +247,7 @@ describe('CaptureCard image extraction and workspace improvements', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo replace' }))
     expect(studyNotesBox.value).toBe('Existing typed notes.\n\nAppended page notes')
 
-    // Re-open, extract, then Cancel -> confirms Discard, leaves Study notes untouched, revokes URL
+    // Re-open, extract, then Cancel -> confirms Discard, leaves Study note untouched, revokes URL
     fireEvent.click(screen.getByRole('button', { name: 'Extract from photos' }))
     fireEvent.change(screen.getByTestId('image-extraction-file-input'), {
       target: {
@@ -267,7 +267,7 @@ describe('CaptureCard image extraction and workspace improvements', () => {
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:capture-preview-3')
   })
 
-  it('persists user-scoped drafts across reload, supports Ctrl/Cmd+Enter submit, Markdown preview, tag chips, and cancellable processing', async () => {
+  it('persists user-scoped drafts across reload, supports Ctrl/Cmd+Enter submit, Markdown preview, tag chips, and cancellable processing without duplicate spinner', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({
       enabled: true,
       maxImageBytes: 4194304,
@@ -276,23 +276,31 @@ describe('CaptureCard image extraction and workspace improvements', () => {
     }))
 
     const first = render(<CaptureCard token="access-token" userId="user-a" />)
-    const notes = screen.getByLabelText('Study notes') as HTMLTextAreaElement
+    const notes = screen.getByLabelText('Study note') as HTMLTextAreaElement
     fireEvent.change(notes, { target: { value: '# Consensus\n\nRaft uses leader election.' } })
     expect(screen.getByText(/5 words/)).toBeTruthy()
 
     // Markdown preview renders formatted content
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
-    expect(screen.getByRole('region', { name: 'Study notes Markdown preview' }).textContent).toContain(
+    expect(screen.getByRole('region', { name: 'Study note Markdown preview' }).textContent).toContain(
       'Raft uses leader election.',
     )
     fireEvent.click(screen.getByRole('button', { name: 'Write' }))
 
-    // Optional details badge when collapsed + parsed tag chips
+    // Optional details badge when collapsed + freeSolo Tags Autocomplete chips
     fireEvent.click(screen.getByRole('button', { name: 'Add optional details' }))
-    fireEvent.change(screen.getByLabelText('Tags (comma-separated)'), { target: { value: 'raft, consensus' } })
-    expect(screen.getByLabelText('Parsed tags').textContent).toContain('raft')
+    const tagsInput = screen.getByLabelText('Tags')
+    fireEvent.change(tagsInput, { target: { value: 'raft' } })
+    fireEvent.keyDown(tagsInput, { key: 'Enter' })
+    fireEvent.change(tagsInput, { target: { value: 'consensus' } })
+    fireEvent.keyDown(tagsInput, { key: 'Enter' })
+    expect(screen.getByText('raft')).toBeTruthy()
+    expect(screen.getByText('consensus')).toBeTruthy()
+
     fireEvent.click(screen.getByRole('button', { name: 'Hide optional details' }))
     expect(screen.getByRole('button', { name: 'Optional details (1 set)' })).toBeTruthy()
+    const summaryChip = screen.getByRole('button', { name: 'Tags: 2 tags' })
+    expect(summaryChip.getAttribute('data-touch-target')).toBe('interactive-chip')
 
     // Unmount flushes draft; remount restores draft with Clear draft option
     first.unmount()
@@ -306,11 +314,12 @@ describe('CaptureCard image extraction and workspace improvements', () => {
     const onOpenSources = vi.fn()
     render(<CaptureCard token="access-token" userId="user-a" onOpenSources={onOpenSources} />)
     expect(screen.getByText(/Restored your unsaved draft/)).toBeTruthy()
-    expect((screen.getByLabelText('Study notes') as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText('Study note') as HTMLTextAreaElement).value).toBe(
       '# Consensus\n\nRaft uses leader election.',
     )
 
-    // Ctrl+Enter submits and exposes Stop waiting button that warns about possible server save + links to Sources
+    // Ctrl+Enter submits, shows LinearProgress without a duplicate CircularProgress inside submit button,
+    // and exposes Stop waiting -> Check Sources CTA
     fetchMock.mockImplementationOnce(
       (_url: string, init?: RequestInit) =>
         new Promise((_resolve, reject) => {
@@ -320,15 +329,123 @@ describe('CaptureCard image extraction and workspace improvements', () => {
         }),
     )
 
-    fireEvent.keyDown(screen.getByLabelText('Study notes'), { key: 'Enter', ctrlKey: true })
-    expect(await screen.findByText(/Saving your notes and extracting concepts/)).toBeTruthy()
+    fireEvent.keyDown(screen.getByLabelText('Study note'), { key: 'Enter', ctrlKey: true })
+    expect(await screen.findByText(/Saving your study note, extracting concepts/)).toBeTruthy()
+    const submitButton = screen.getByRole('button', { name: 'Saving & processing…' })
+    expect(within(submitButton).queryByRole('progressbar')).toBeNull()
+
     fireEvent.click(screen.getByRole('button', { name: 'Stop waiting' }))
     expect(await screen.findByText(/check Sources before saving again to avoid duplicates/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'View in Sources' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check Sources' }))
     expect(onOpenSources).toHaveBeenCalledTimes(1)
-    expect((screen.getByLabelText('Study notes') as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText('Study note') as HTMLTextAreaElement).value).toBe(
       '# Consensus\n\nRaft uses leader election.',
     )
+  })
+
+  it('prevents bare Enter in metadata and Tags inputs from submitting, supports tag chip add/remove, Clear with Undo, trimmed post-capture banner, and compact post-consent notice', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({
+        enabled: false,
+        maxImageBytes: 4194304,
+        maxPagesPerBatch: 5,
+        allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        source: {
+          id: 'src-2',
+          originalText: 'Raft leader election notes',
+          subject: 'Systems',
+          topic: 'Raft',
+          source: 'DDIA Ch. 9',
+          tags: ['consensus'],
+          createdAt: '2026-12-21T00:00:00Z',
+          processingStatus: 'Processed',
+        },
+        extracted: true,
+        itemsGenerated: 3,
+        needsReviewCount: 1,
+      }))
+
+    const onOpenConsent = vi.fn()
+    const onReviewSource = vi.fn()
+    const onOpenSources = vi.fn()
+    const onPracticeNow = vi.fn()
+
+    render(
+      <CaptureCard
+        token="access-token"
+        userId="user-b"
+        consentGranted={true}
+        onOpenConsent={onOpenConsent}
+        onReviewSource={onReviewSource}
+        onOpenSources={onOpenSources}
+        onPracticeNow={onPracticeNow}
+      />,
+    )
+
+    // Compact post-consent notice with Privacy details toggle (wired via aria-controls) and Settings button
+    expect(screen.getByText(/AI processing sends only your study note text/)).toBeTruthy()
+    const detailsBtn = screen.getByRole('button', { name: 'Privacy details' })
+    expect(detailsBtn.getAttribute('aria-expanded')).toBe('false')
+    const controlsId = detailsBtn.getAttribute('aria-controls')
+    expect(controlsId).toBeTruthy()
+    expect(document.getElementById(controlsId!)).toBeTruthy()
+    fireEvent.click(detailsBtn)
+    expect(detailsBtn.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Manage in Settings' }))
+    expect(onOpenConsent).toHaveBeenCalledTimes(1)
+
+    // Clear button hidden when empty, visible as soon as notes or metadata exist
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Study note'), { target: { value: 'Raft leader election notes' } })
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeTruthy()
+
+    // Open optional details; pressing Enter in Reference or Tags never submits the form
+    fireEvent.click(screen.getByRole('button', { name: 'Add optional details' }))
+    const refInput = screen.getByLabelText('Reference')
+    fireEvent.change(refInput, { target: { value: 'DDIA Ch. 9' } })
+    fireEvent.keyDown(refInput, { key: 'Enter' })
+
+    const tagsInput = screen.getByLabelText('Tags')
+    fireEvent.change(tagsInput, { target: { value: 'consensus' } })
+    fireEvent.keyDown(tagsInput, { key: 'Enter' })
+    fireEvent.change(tagsInput, { target: { value: 'temp-tag' } })
+    fireEvent.keyDown(tagsInput, { key: 'Enter' })
+
+    // Only the initial status fetch was called; no capture submission happened on Enter
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Interactive tag chips carry touch-target marker and can be removed
+    const tagChips = document.querySelectorAll('[data-touch-target="interactive-chip"]')
+    expect(tagChips.length).toBe(2)
+    const tempChip = screen.getByText('temp-tag').closest('.MuiChip-root')
+    const deleteIcon = tempChip?.querySelector('.MuiChip-deleteIcon')
+    expect(deleteIcon).toBeTruthy()
+    if (deleteIcon) fireEvent.click(deleteIcon)
+    expect(screen.queryByText('temp-tag')).toBeNull()
+    expect(screen.getByText('consensus')).toBeTruthy()
+
+    // Clear removes draft and offers inline Undo that restores notes + metadata
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect((screen.getByLabelText('Study note') as HTMLTextAreaElement).value).toBe('')
+    expect((screen.getByLabelText('Reference') as HTMLInputElement).value).toBe('')
+    expect(screen.queryByText('consensus')).toBeNull()
+    expect(screen.getByText('Cleared your study note draft.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect((screen.getByLabelText('Study note') as HTMLTextAreaElement).value).toBe('Raft leader election notes')
+    expect((screen.getByLabelText('Reference') as HTMLInputElement).value).toBe('DDIA Ch. 9')
+    expect(screen.getByText('consensus')).toBeTruthy()
+
+    // Submitting displays <= 2 actions in post-capture success banner (Inspect extracted concepts + Practice early; no View in Sources)
+    fireEvent.click(screen.getByRole('button', { name: 'Save & process' }))
+    const successText = await screen.findByText(/Source saved and knowledge extracted\./)
+    const statusBox = successText.closest('[role="status"]') as HTMLElement
+    expect(statusBox).toBeTruthy()
+    expect(within(statusBox).getByRole('button', { name: 'Inspect extracted concepts' })).toBeTruthy()
+    expect(within(statusBox).getByRole('button', { name: 'Practice early' })).toBeTruthy()
+    expect(within(statusBox).queryByRole('button', { name: 'View in Sources' })).toBeNull()
   })
 
   it('requires discard confirmation on Escape inside photo dialog, labels dialog in verification, and hides portal when isVisible becomes false', async () => {
@@ -401,7 +518,7 @@ describe('CaptureCard image extraction and workspace improvements', () => {
 
     // Pasting a screenshot directly into CaptureCard opens the photo dialog with it staged
     await screen.findByRole('button', { name: 'Extract from photos' })
-    const notesInput = screen.getByLabelText('Study notes')
+    const notesInput = screen.getByLabelText('Study note')
     fireEvent.paste(notesInput, {
       clipboardData: {
         files: [new File([new Uint8Array([1, 2, 3])], 'screenshot.png', { type: 'image/png' })],

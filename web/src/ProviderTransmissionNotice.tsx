@@ -1,4 +1,5 @@
-import { Typography } from '@mui/material'
+import { useId, useState } from 'react'
+import { Box, Button, Collapse, Stack, Typography } from '@mui/material'
 
 const DEFAULT_PROVIDER = 'the configured AI provider (OpenAI)'
 
@@ -16,21 +17,113 @@ function buildDisclosure(
   }
 }
 
+function buildCompactSummary(
+  workflow: 'extraction' | 'imageExtraction' | 'retrieval',
+  providerLabel: string,
+): string {
+  switch (workflow) {
+    case 'extraction':
+      return `AI processing sends only your study note text to ${providerLabel}.`
+    case 'imageExtraction':
+      return `Selected photos are sent temporarily to ${providerLabel} and never stored.`
+    case 'retrieval':
+      return `Generation sends accepted concept text to ${providerLabel} with temporary aliases.`
+  }
+}
+
 export function ProviderTransmissionNotice({
   workflow,
   providerLabel = DEFAULT_PROVIDER,
+  compact = false,
+  onOpenSettings,
 }: {
   workflow: 'extraction' | 'imageExtraction' | 'retrieval'
   providerLabel?: string
+  compact?: boolean
+  onOpenSettings?: () => void
 }) {
+  const detailsId = useId()
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const fullDisclosure = `${buildDisclosure(workflow, providerLabel)} The server blocks this workflow unless you have current consent and provider configuration is available.`
+
+  if (!compact) {
+    return (
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        component="p"
+        sx={{ m: 0, lineHeight: 1.5 }}
+      >
+        {fullDisclosure}
+      </Typography>
+    )
+  }
+
   return (
-    <Typography
-      variant="caption"
-      color="text.secondary"
-      component="p"
-      sx={{ m: 0, lineHeight: 1.5 }}
-    >
-      {buildDisclosure(workflow, providerLabel)} The server blocks this workflow unless you have current consent and provider configuration is available.
-    </Typography>
+    <Box>
+      <Stack
+        direction="row"
+        spacing={0.5}
+        sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.25 }}
+      >
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          component="p"
+          sx={{ m: 0, lineHeight: 1.5 }}
+        >
+          {buildCompactSummary(workflow, providerLabel)}
+        </Typography>
+        <Button
+          type="button"
+          size="small"
+          variant="text"
+          color="secondary"
+          aria-expanded={detailsOpen}
+          aria-controls={detailsId}
+          onClick={() => setDetailsOpen((open) => !open)}
+          sx={{
+            minHeight: { xs: 44, sm: 28 },
+            minWidth: 'auto',
+            px: 0.75,
+            py: 0,
+            fontSize: '0.75rem',
+            lineHeight: 1.4,
+          }}
+        >
+          {detailsOpen ? 'Hide details' : 'Privacy details'}
+        </Button>
+        {onOpenSettings && (
+          <Button
+            type="button"
+            size="small"
+            variant="text"
+            color="secondary"
+            onClick={onOpenSettings}
+            sx={{
+              minHeight: { xs: 44, sm: 28 },
+              minWidth: 'auto',
+              px: 0.75,
+              py: 0,
+              fontSize: '0.75rem',
+              lineHeight: 1.4,
+            }}
+          >
+            Manage in Settings
+          </Button>
+        )}
+      </Stack>
+      <Collapse id={detailsId} in={detailsOpen}>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          component="p"
+          sx={{ m: 0, mt: 0.5, lineHeight: 1.5 }}
+        >
+          {fullDisclosure}
+        </Typography>
+      </Collapse>
+    </Box>
   )
 }
+

@@ -7,6 +7,7 @@ import {
   isSupportedImageFile,
   normalizeRotationDegrees,
   preprocessImageFile,
+  renderRotatedPreviewBlobUrl,
 } from './imagePreprocessor'
 
 afterEach(() => {
@@ -276,3 +277,67 @@ describe('preprocessImageFile', () => {
     expect(closeSpy).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('renderRotatedPreviewBlobUrl', () => {
+  it('returns null when rotation is 0 or sourceUrl is empty', async () => {
+    expect(await renderRotatedPreviewBlobUrl('blob:source', 0)).toBeNull()
+    expect(await renderRotatedPreviewBlobUrl('', 90)).toBeNull()
+  })
+
+  it('draws a 90-degree rotated image onto a canvas with swapped output dimensions and returns an object URL', async () => {
+    const rotateSpy = vi.fn()
+    const drawImageSpy = vi.fn()
+    const mockContext = {
+      fillStyle: '',
+      fillRect: vi.fn(),
+      save: vi.fn(),
+      translate: vi.fn(),
+      rotate: rotateSpy,
+      drawImage: drawImageSpy,
+      restore: vi.fn(),
+    }
+
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      getContext: vi.fn().mockReturnValue(mockContext),
+      toBlob: vi.fn((callback: BlobCallback) => {
+        callback(new Blob([new Uint8Array(128)], { type: 'image/jpeg' }))
+      }),
+    }
+
+    const originalCreateElement = document.createElement.bind(document)
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      if (tagName === 'canvas') return mockCanvas as unknown as HTMLCanvasElement
+      return originalCreateElement(tagName)
+    })
+
+    class MockImage {
+      naturalWidth = 1200
+      naturalHeight = 800
+      width = 1200
+      height = 800
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+
+    vi.stubGlobal('Image', MockImage)
+    const createUrlSpy = vi.fn(() => 'blob:oriented-preview')
+    vi.stubGlobal('URL', {
+      createObjectURL: createUrlSpy,
+      revokeObjectURL: vi.fn(),
+    })
+
+    const url = await renderRotatedPreviewBlobUrl('blob:source', 90)
+    expect(url).toBe('blob:oriented-preview')
+    expect(mockCanvas.width).toBe(800)
+    expect(mockCanvas.height).toBe(1200)
+    expect(rotateSpy).toHaveBeenCalledWith(Math.PI / 2)
+    expect(drawImageSpy).toHaveBeenCalledTimes(1)
+    expect(createUrlSpy).toHaveBeenCalledTimes(1)
+  })
+})
+

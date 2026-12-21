@@ -1,28 +1,28 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import {
   Alert,
   Box,
   Button,
-  ButtonBase,
   Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Divider,
   Stack,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
+  useMediaQuery,
 } from '@mui/material'
+import { useTheme } from '@mui/material/styles'
+import { renderRotatedPreviewBlobUrl } from './imagePreprocessor'
 import type { RotationDegrees } from './imagePreprocessor'
 import { SourceMarkdownPreview } from './SourceMarkdownPreview'
 
 export type MergeNotesMode = 'insert' | 'append' | 'replace'
 
 export type VerificationPageStatus = 'reviewed' | 'unreviewed' | 'warnings' | 'failed' | 'retrying'
+
+export type MobilePaneMode = 'photo' | 'split' | 'text'
 
 export interface VerificationPage {
   id: string
@@ -43,7 +43,6 @@ export interface ImageVerificationViewProps {
   currentIndex: number
   onSelectPage: (index: number) => void
   onChangeMarkdown: (pageId: string, markdown: string) => void
-  onToggleReviewed?: (pageId: string) => void
   onRetryHigherAccuracy: (pageId: string) => void
   onRemovePage: (pageId: string) => void
   onMerge: (mode: MergeNotesMode) => void
@@ -57,6 +56,11 @@ export interface ImageVerificationViewProps {
   batchError?: string
   consentRequiredError?: boolean
   discardConfirmation?: {
+    message: string
+    onConfirm: () => void
+    onCancel: () => void
+  }
+  retryConfirmation?: {
     message: string
     onConfirm: () => void
     onCancel: () => void
@@ -144,7 +148,6 @@ export function ImageVerificationView({
   currentIndex,
   onSelectPage,
   onChangeMarkdown,
-  onToggleReviewed,
   onRetryHigherAccuracy,
   onRemovePage,
   onMerge,
@@ -158,27 +161,78 @@ export function ImageVerificationView({
   batchError,
   consentRequiredError = false,
   discardConfirmation,
+  retryConfirmation,
 }: ImageVerificationViewProps) {
-  const [zoomDialogOpen, setZoomDialogOpen] = useState(false)
+  const theme = useTheme()
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
   const [zoomLevel, setZoomLevel] = useState(1)
   const [editorMode, setEditorMode] = useState<'write' | 'preview'>('write')
+  const [mobilePaneMode, setMobilePaneMode] = useState<MobilePaneMode>('split')
   const [confirmingReplace, setConfirmingReplace] = useState(false)
+  const [confirmingRemove, setConfirmingRemove] = useState(false)
+  const [orientedPreview, setOrientedPreview] = useState<{
+    sourceKey: string
+    url: string
+  } | null>(null)
 
-  if (pages.length === 0) {
+  const pageStatuses = useMemo(
+    () => pages.map(getVerificationPageStatus),
+    [pages],
+  )
+
+  const safeIndex = pages.length > 0 ? Math.max(0, Math.min(currentIndex, pages.length - 1)) : 0
+  const currentPage = pages.length > 0 ? pages[safeIndex] : null
+  const currentPreviewUrl = currentPage?.previewUrl ?? ''
+  const currentRotation = currentPage?.rotationDegrees ?? 0
+  const currentPreviewKey = `${currentPreviewUrl}|${currentRotation}`
+
+  // Render rotated previews onto an already-oriented ephemeral canvas/blob URL so zoomed
+  // 90°/270° photos pan cleanly inside scroll containers without CSS transform clipping.
+  useEffect(() => {
+    if (!currentPreviewUrl || currentRotation === 0) {
+      return
+    }
+    let cancelled = false
+    let createdUrl: string | null = null
+
+    renderRotatedPreviewBlobUrl(currentPreviewUrl, currentRotation).then((blobUrl) => {
+      if (cancelled) {
+        if (blobUrl && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(blobUrl)
+        }
+        return
+      }
+      if (blobUrl) {
+        createdUrl = blobUrl
+        setOrientedPreview({ sourceKey: currentPreviewKey, url: blobUrl })
+      }
+    })
+
+    return () => {
+      cancelled = true
+      if (createdUrl) {
+        const revokedUrl = createdUrl
+        if (typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(revokedUrl)
+        }
+        setOrientedPreview((current) => (current?.url === revokedUrl ? null : current))
+      }
+    }
+  }, [currentPreviewUrl, currentRotation, currentPreviewKey])
+
+  if (!currentPage) {
     return null
   }
 
-  const safeIndex = Math.max(0, Math.min(currentIndex, pages.length - 1))
-  const currentPage = pages[safeIndex]
-  const pageStatus = getVerificationPageStatus(currentPage)
+  const pageStatus = pageStatuses[safeIndex]
   const chipProps = statusChipProps(pageStatus)
   const hasIllegible =
     currentPage.hasIllegibleText || /\[illegible\]/i.test(currentPage.extractedMarkdown)
 
-  const pageStatuses = pages.map((page) => getVerificationPageStatus(page))
   const attentionCount = pageStatuses.filter(
     (status) => status === 'warnings' || status === 'failed',
   ).length
+  const summarySeverity = attentionCount > 0 ? 'warning' : 'success'
 
   const anyRetrying = pages.some((page) => page.retrying)
   const hasMergeableContent = pages.some(
@@ -186,9 +240,24 @@ export function ImageVerificationView({
   )
   const canMerge = hasMergeableContent && !anyRetrying && !busy
 
+  const usingCanvasOrientedPreview =
+    currentRotation !== 0 &&
+    orientedPreview !== null &&
+    orientedPreview.sourceKey === currentPreviewKey
+  const displayedPreviewUrl = usingCanvasOrientedPreview
+    ? orientedPreview.url
+    : currentPage.previewUrl
+  const fallbackCssRotation =
+    currentRotation !== 0 && !usingCanvasOrientedPreview ? currentRotation : 0
+  const isRotatedQuarterFallback =
+    fallbackCssRotation === 90 || fallbackCssRotation === 270
+  const imageZoomWidth = zoomLevel === 1 ? 'auto' : `${Math.round(zoomLevel * 100)}%`
+
   function handleSelectPage(nextIndex: number) {
     setZoomLevel(1)
     setConfirmingReplace(false)
+    setConfirmingRemove(false)
+    setOrientedPreview(null)
     onSelectPage(nextIndex)
   }
 
@@ -204,8 +273,17 @@ export function ImageVerificationView({
     setZoomLevel(1)
   }
 
+  function handleRequestRemovePage() {
+    if (!currentPage) return
+    if (currentPage.extractedMarkdown.trim().length > 0) {
+      retryConfirmation?.onCancel()
+      setConfirmingRemove(true)
+      return
+    }
+    onRemovePage(currentPage.id)
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (zoomDialogOpen) return
     if (event.altKey && event.key === 'ArrowLeft' && safeIndex > 0 && !busy) {
       event.preventDefault()
       handleSelectPage(safeIndex - 1)
@@ -214,9 +292,6 @@ export function ImageVerificationView({
       handleSelectPage(safeIndex + 1)
     }
   }
-
-  const isRotatedQuarter = currentPage.rotationDegrees === 90 || currentPage.rotationDegrees === 270
-  const imageZoomWidth = zoomLevel === 1 ? 'auto' : `${Math.round(zoomLevel * 100)}%`
 
   return (
     <Box
@@ -278,7 +353,7 @@ export function ImageVerificationView({
           </Alert>
         )}
 
-        {summaryMessage && <Alert severity="success">{summaryMessage}</Alert>}
+        {summaryMessage && <Alert severity={summarySeverity}>{summaryMessage}</Alert>}
         {batchError && (
           <Alert
             severity={consentRequiredError ? 'warning' : 'error'}
@@ -295,25 +370,23 @@ export function ImageVerificationView({
         )}
 
         <Stack
-          spacing={1.25}
+          direction="row"
+          spacing={1}
+          role="navigation"
+          aria-label="Extracted pages"
           sx={{
-            p: 1.25,
+            p: 1,
             border: 1,
             borderColor: 'divider',
             borderRadius: 2,
             bgcolor: 'background.paper',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 1,
           }}
         >
-          <Stack
-            direction="row"
-            spacing={1}
-            sx={{
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 1,
-            }}
-          >
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.75 }}>
             <Button
               type="button"
               variant="outlined"
@@ -326,29 +399,58 @@ export function ImageVerificationView({
               Previous
             </Button>
 
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
-              <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                Page {safeIndex + 1} of {pages.length}
-              </Typography>
-              <Chip
-                size="small"
-                variant="outlined"
-                color={chipProps.color}
-                label={chipProps.label}
-              />
-              {onToggleReviewed && (pageStatus === 'unreviewed' || pageStatus === 'reviewed') && (
+            {pages.length > 1 && pages.map((page, index) => {
+              const status = pageStatuses[index]
+              const statusLabel = statusChipProps(status).label
+              const isActive = index === safeIndex
+              const colorTone =
+                status === 'failed'
+                  ? 'error.main'
+                  : status === 'warnings'
+                    ? 'warning.main'
+                    : status === 'reviewed'
+                      ? 'success.main'
+                      : 'text.secondary'
+              return (
                 <Button
+                  key={page.id}
                   type="button"
                   size="small"
-                  variant={pageStatus === 'reviewed' ? 'text' : 'outlined'}
-                  color={pageStatus === 'reviewed' ? 'secondary' : 'primary'}
-                  sx={{ minHeight: 44 }}
-                  onClick={() => onToggleReviewed(currentPage.id)}
+                  variant={isActive ? 'contained' : 'outlined'}
+                  color={isActive ? 'primary' : 'inherit'}
+                  aria-current={isActive ? 'step' : undefined}
+                  aria-label={`Page ${index + 1}: ${statusLabel}`}
+                  disabled={busy}
+                  onClick={() => handleSelectPage(index)}
+                  sx={{
+                    minHeight: 44,
+                    minWidth: 44,
+                    px: 1.25,
+                    gap: 0.5,
+                    fontVariantNumeric: 'tabular-nums',
+                    borderColor: isActive ? 'primary.main' : 'interactiveBorder.main',
+                    color: isActive ? 'primary.contrastText' : 'text.primary',
+                    '&:hover': isActive
+                      ? undefined
+                      : {
+                          borderColor: 'interactiveBorder.hover',
+                        },
+                  }}
                 >
-                  {pageStatus === 'reviewed' ? 'Mark unreviewed' : 'Mark reviewed'}
+                  <span>{index + 1}</span>
+                  <Box
+                    component="span"
+                    sx={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      color: isActive ? 'inherit' : colorTone,
+                    }}
+                  >
+                    <StatusGlyph status={status} />
+                  </Box>
                 </Button>
-              )}
-            </Stack>
+              )
+            })}
 
             <Button
               type="button"
@@ -363,88 +465,48 @@ export function ImageVerificationView({
             </Button>
           </Stack>
 
-          {pages.length > 1 && (
-            <Stack
-              direction="row"
-              spacing={1}
-              sx={{
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 1,
-                pt: 0.75,
-                borderTop: 1,
-                borderColor: 'divider',
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.75 }}>
+            <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+              Page {safeIndex + 1} of {pages.length}
+            </Typography>
+            <Chip
+              size="small"
+              variant="outlined"
+              color={chipProps.color}
+              label={chipProps.label}
+            />
+            {attentionCount > 0 && (
+              <Typography variant="caption" color="warning.main" sx={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
+                {attentionCount} of {pages.length} {pages.length === 1 ? 'page needs' : 'pages need'} attention
+              </Typography>
+            )}
+          </Stack>
+        </Stack>
+
+        {isMobile && (
+          <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              fullWidth
+              value={mobilePaneMode}
+              aria-label="Mobile verification layout"
+              onChange={(_event, nextMode: MobilePaneMode | null) => {
+                if (nextMode) setMobilePaneMode(nextMode)
               }}
             >
-              <Stack
-                direction="row"
-                spacing={0.75}
-                role="navigation"
-                aria-label="Extracted pages"
-                sx={{ flexWrap: 'wrap', gap: 0.75 }}
-              >
-                {pages.map((page, index) => {
-                  const status = pageStatuses[index]
-                  const statusLabel = statusChipProps(status).label
-                  const isActive = index === safeIndex
-                  const colorTone =
-                    status === 'failed'
-                      ? 'error.main'
-                      : status === 'warnings'
-                        ? 'warning.main'
-                        : status === 'reviewed'
-                          ? 'success.main'
-                          : 'text.secondary'
-                  return (
-                    <Button
-                      key={page.id}
-                      type="button"
-                      size="small"
-                      variant={isActive ? 'contained' : 'outlined'}
-                      color={isActive ? 'primary' : 'inherit'}
-                      aria-current={isActive ? 'step' : undefined}
-                      aria-label={`Page ${index + 1}: ${statusLabel}`}
-                      disabled={busy}
-                      onClick={() => handleSelectPage(index)}
-                      sx={{
-                        minHeight: 44,
-                        minWidth: 44,
-                        px: 1.25,
-                        gap: 0.5,
-                        fontVariantNumeric: 'tabular-nums',
-                        borderColor: isActive ? 'primary.main' : 'interactiveBorder.main',
-                        color: isActive ? 'primary.contrastText' : 'text.primary',
-                        '&:hover': isActive
-                          ? undefined
-                          : {
-                              borderColor: 'interactiveBorder.hover',
-                            },
-                      }}
-                    >
-                      <span>{index + 1}</span>
-                      <Box
-                        component="span"
-                        sx={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          color: isActive ? 'inherit' : colorTone,
-                        }}
-                      >
-                        <StatusGlyph status={status} />
-                      </Box>
-                    </Button>
-                  )
-                })}
-              </Stack>
-              {attentionCount > 0 && (
-                <Typography variant="caption" color="warning.main" sx={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
-                  {attentionCount} of {pages.length} {pages.length === 1 ? 'page needs' : 'pages need'} attention
-                </Typography>
-              )}
-            </Stack>
-          )}
-        </Stack>
+              <ToggleButton value="photo" sx={{ minHeight: 44 }}>
+                Photo
+              </ToggleButton>
+              <ToggleButton value="split" sx={{ minHeight: 44 }}>
+                Split
+              </ToggleButton>
+              <ToggleButton value="text" sx={{ minHeight: 44 }}>
+                Text
+              </ToggleButton>
+            </ToggleButtonGroup>
+          </Box>
+        )}
 
         <Box
           sx={{
@@ -454,96 +516,79 @@ export function ImageVerificationView({
             alignItems: 'start',
           }}
         >
-          <Box
-            sx={{
-              border: 1,
-              borderColor: 'divider',
-              borderRadius: 2,
-              bgcolor: 'background.paper',
-              overflow: 'hidden',
-            }}
-          >
+          {(!isMobile || mobilePaneMode !== 'text') && (
             <Box
-              data-testid="inline-photo-scroll-container"
+              data-testid="photo-preview-pane"
               sx={{
-                position: 'relative',
-                height: { xs: 168, md: 360 },
-                overflow: 'auto',
-                display: 'grid',
-                placeItems: zoomLevel > 1 ? 'start' : 'center',
-                bgcolor: 'surface.subtle',
-                p: 1,
+                border: 1,
+                borderColor: 'divider',
+                borderRadius: 2,
+                bgcolor: 'background.paper',
+                overflow: 'hidden',
               }}
             >
-              {currentPage.previewUrl ? (
-                <ButtonBase
-                  type="button"
-                  aria-label={`Expand Page ${safeIndex + 1} photo`}
-                  onClick={() => setZoomDialogOpen(true)}
-                  sx={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    width: imageZoomWidth,
-                    maxWidth: zoomLevel === 1 ? '100%' : 'none',
-                    maxHeight: zoomLevel === 1 ? '100%' : 'none',
-                    margin: 'auto',
-                    borderRadius: 1,
-                    cursor: 'zoom-in',
-                    '&:focus-visible': {
-                      outline: (theme) => `2px solid ${theme.palette.primary.main}`,
-                      outlineOffset: 2,
-                    },
-                  }}
-                >
+              <Box
+                data-testid="inline-photo-scroll-container"
+                sx={{
+                  position: 'relative',
+                  height: { xs: mobilePaneMode === 'photo' ? 360 : 220, md: 360 },
+                  overflow: 'auto',
+                  display: 'grid',
+                  placeItems: zoomLevel > 1 ? 'start' : 'center',
+                  bgcolor: 'surface.subtle',
+                  p: 1,
+                }}
+              >
+                {displayedPreviewUrl ? (
                   <Box
                     component="img"
-                    src={currentPage.previewUrl}
+                    src={displayedPreviewUrl}
                     alt={`Page ${safeIndex + 1}: ${currentPage.fileName}`}
+                    decoding="async"
+                    data-oriented={usingCanvasOrientedPreview ? 'canvas' : currentRotation === 0 ? 'native' : 'css-fallback'}
                     sx={{
                       display: 'block',
-                      width: zoomLevel === 1 ? 'auto' : '100%',
+                      width: imageZoomWidth,
                       maxWidth: zoomLevel === 1 ? '100%' : 'none',
-                      maxHeight: zoomLevel === 1 ? (isRotatedQuarter ? 280 : 340) : 'none',
+                      maxHeight: zoomLevel === 1 ? (isRotatedQuarterFallback ? 280 : 340) : 'none',
                       height: 'auto',
+                      margin: 'auto',
                       objectFit: 'contain',
-                      transform: currentPage.rotationDegrees !== 0 ? `rotate(${currentPage.rotationDegrees}deg)` : 'none',
+                      transform: fallbackCssRotation !== 0 ? `rotate(${fallbackCssRotation}deg)` : 'none',
                       transformOrigin: 'center center',
                       transition: 'transform 150ms ease',
                     }}
                   />
-                </ButtonBase>
-              ) : (
-                <Typography variant="body2" color="text.secondary">
-                  Preview unavailable
-                </Typography>
-              )}
-            </Box>
+                ) : (
+                  <Typography variant="body2" color="text.secondary">
+                    Preview unavailable
+                  </Typography>
+                )}
+              </Box>
 
-            <Stack
-              direction="row"
-              spacing={1}
-              sx={{
-                p: 1,
-                borderTop: 1,
-                borderColor: 'divider',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 0.75,
-              }}
-            >
-              <Typography variant="caption" color="text.secondary" noWrap sx={{ maxWidth: 160 }}>
-                {currentPage.fileName}
-              </Typography>
-              <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Box sx={{ display: { xs: 'none', md: 'flex' }, gap: 0.75, alignItems: 'center' }}>
+              <Stack
+                direction="row"
+                spacing={1}
+                sx={{
+                  p: 1,
+                  borderTop: 1,
+                  borderColor: 'divider',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 0.75,
+                }}
+              >
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ maxWidth: 160 }}>
+                  {currentPage.fileName}
+                </Typography>
+                <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                   <Button
                     type="button"
                     size="small"
                     variant="outlined"
                     color="secondary"
-                    disabled={zoomLevel <= MIN_ZOOM}
+                    disabled={zoomLevel <= MIN_ZOOM || !displayedPreviewUrl}
                     aria-label="Zoom out"
                     sx={{ minHeight: 44, minWidth: 44 }}
                     onClick={handleZoomOut}
@@ -562,7 +607,7 @@ export function ImageVerificationView({
                     size="small"
                     variant="outlined"
                     color="secondary"
-                    disabled={zoomLevel >= MAX_ZOOM}
+                    disabled={zoomLevel >= MAX_ZOOM || !displayedPreviewUrl}
                     aria-label="Zoom in"
                     sx={{ minHeight: 44, minWidth: 44 }}
                     onClick={handleZoomIn}
@@ -581,23 +626,16 @@ export function ImageVerificationView({
                       Reset
                     </Button>
                   )}
-                </Box>
-                <Button
-                  type="button"
-                  size="small"
-                  variant="outlined"
-                  color="secondary"
-                  disabled={!currentPage.previewUrl}
-                  sx={{ minHeight: 44 }}
-                  onClick={() => setZoomDialogOpen(true)}
-                >
-                  Expand photo
-                </Button>
+                </Stack>
               </Stack>
-            </Stack>
-          </Box>
+            </Box>
+          )}
 
-          <Stack spacing={1.5}>
+          {(!isMobile || mobilePaneMode !== 'photo') && (
+            <Stack
+              spacing={1.5}
+              data-testid="markdown-editor-pane"
+            >
             {currentPage.error && (
               <Alert severity="error">{currentPage.error}</Alert>
             )}
@@ -635,7 +673,7 @@ export function ImageVerificationView({
                 }}
               >
                 <ToggleButton value="write" sx={{ minHeight: 44, px: 1.5 }}>
-                  Edit Markdown
+                  Write
                 </ToggleButton>
                 <ToggleButton value="preview" sx={{ minHeight: 44, px: 1.5 }}>
                   Preview
@@ -696,22 +734,71 @@ export function ImageVerificationView({
                 color="secondary"
                 disabled={currentPage.retrying || busy}
                 sx={{ minHeight: 44 }}
-                onClick={() => onRetryHigherAccuracy(currentPage.id)}
+                onClick={() => {
+                  setConfirmingRemove(false)
+                  onRetryHigherAccuracy(currentPage.id)
+                }}
               >
                 {currentPage.retrying ? 'Retrying…' : 'Retry (higher accuracy)'}
               </Button>
               <Button
                 type="button"
-                variant="outlined"
+                variant="text"
                 color="error"
                 disabled={currentPage.retrying || busy}
                 sx={{ minHeight: 44 }}
-                onClick={() => onRemovePage(currentPage.id)}
+                onClick={handleRequestRemovePage}
               >
                 Remove page
               </Button>
             </Stack>
+
+            {retryConfirmation && (
+              <Alert
+                severity="warning"
+                action={(
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={retryConfirmation.onCancel}>
+                      Keep my edits
+                    </Button>
+                    <Button size="small" variant="contained" color="warning" sx={{ minHeight: 44 }} onClick={retryConfirmation.onConfirm}>
+                      Overwrite &amp; retry
+                    </Button>
+                  </Stack>
+                )}
+              >
+                {retryConfirmation.message}
+              </Alert>
+            )}
+
+            {confirmingRemove && (
+              <Alert
+                severity="warning"
+                action={(
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={() => setConfirmingRemove(false)}>
+                      Keep page
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="error"
+                      sx={{ minHeight: 44 }}
+                      onClick={() => {
+                        setConfirmingRemove(false)
+                        onRemovePage(currentPage.id)
+                      }}
+                    >
+                      Confirm remove
+                    </Button>
+                  </Stack>
+                )}
+              >
+                Remove Page {safeIndex + 1}? Its extracted text will be discarded.
+              </Alert>
+            )}
           </Stack>
+          )}
         </Box>
 
         {confirmingReplace && (
@@ -800,98 +887,6 @@ export function ImageVerificationView({
           </Stack>
         </Stack>
       </Stack>
-
-      <Dialog
-        open={zoomDialogOpen}
-        onClose={() => setZoomDialogOpen(false)}
-        fullWidth
-        maxWidth="md"
-        aria-labelledby="expanded-photo-title"
-      >
-        <DialogTitle id="expanded-photo-title">
-          Page {safeIndex + 1}: {currentPage.fileName}
-        </DialogTitle>
-        <DialogContent dividers>
-          <Box
-            data-testid="expanded-photo-scroll-container"
-            sx={{
-              minHeight: 280,
-              maxHeight: '70vh',
-              overflow: 'auto',
-              display: 'grid',
-              placeItems: zoomLevel > 1 ? 'start' : 'center',
-              bgcolor: 'surface.subtle',
-              p: 1,
-            }}
-          >
-            {currentPage.previewUrl && (
-              <Box
-                component="img"
-                src={currentPage.previewUrl}
-                alt={`Expanded Page ${safeIndex + 1}: ${currentPage.fileName}`}
-                sx={{
-                  display: 'block',
-                  width: imageZoomWidth,
-                  maxWidth: zoomLevel === 1 ? '100%' : 'none',
-                  maxHeight: zoomLevel === 1 ? '65vh' : 'none',
-                  height: 'auto',
-                  margin: 'auto',
-                  objectFit: 'contain',
-                  transform: currentPage.rotationDegrees !== 0 ? `rotate(${currentPage.rotationDegrees}deg)` : 'none',
-                  transformOrigin: 'center center',
-                  transition: 'transform 150ms ease',
-                }}
-              />
-            )}
-          </Box>
-        </DialogContent>
-        <DialogActions sx={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, px: 3, py: 1.5 }}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <Button
-              type="button"
-              variant="outlined"
-              color="secondary"
-              disabled={zoomLevel <= MIN_ZOOM}
-              sx={{ minHeight: 44, minWidth: 44 }}
-              onClick={handleZoomOut}
-            >
-              Zoom out
-            </Button>
-            <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-              {Math.round(zoomLevel * 100)}%
-            </Typography>
-            <Button
-              type="button"
-              variant="outlined"
-              color="secondary"
-              disabled={zoomLevel >= MAX_ZOOM}
-              sx={{ minHeight: 44, minWidth: 44 }}
-              onClick={handleZoomIn}
-            >
-              Zoom in
-            </Button>
-            {zoomLevel !== 1 && (
-              <Button
-                type="button"
-                variant="text"
-                color="secondary"
-                sx={{ minHeight: 44 }}
-                onClick={handleZoomReset}
-              >
-                Reset
-              </Button>
-            )}
-          </Stack>
-          <Button
-            type="button"
-            variant="contained"
-            sx={{ minHeight: 44 }}
-            onClick={() => setZoomDialogOpen(false)}
-          >
-            Done
-          </Button>
-        </DialogActions>
-      </Dialog>
     </Box>
   )
 }

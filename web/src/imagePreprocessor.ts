@@ -270,3 +270,67 @@ export async function preprocessImageFile(
     decoded.release()
   }
 }
+
+/**
+ * Renders a rotated preview onto an already-oriented in-memory canvas and returns
+ * an ephemeral object URL so zoomed rotated photos pan without CSS transform clipping.
+ * Callers must revoke the returned object URL via URL.revokeObjectURL when done.
+ */
+export async function renderRotatedPreviewBlobUrl(
+  sourceUrl: string,
+  rotationDegrees: RotationDegrees,
+  maxLongEdgePx = DEFAULT_MAX_LONG_EDGE_PX,
+): Promise<string | null> {
+  const rotation = normalizeRotationDegrees(rotationDegrees)
+  if (!sourceUrl || rotation === 0) return null
+  if (
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return null
+  }
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image()
+      element.onload = () => resolve(element)
+      element.onerror = () => reject(new Error('Failed to load preview image.'))
+      element.src = sourceUrl
+    })
+
+    const sourceWidth = img.naturalWidth || img.width
+    const sourceHeight = img.naturalHeight || img.height
+    if (!Number.isFinite(sourceWidth) || !Number.isFinite(sourceHeight) || sourceWidth <= 0 || sourceHeight <= 0) {
+      return null
+    }
+
+    const { drawWidth, drawHeight, outputWidth, outputHeight } = calculatePreprocessedDimensions(
+      sourceWidth,
+      sourceHeight,
+      maxLongEdgePx,
+      rotation,
+    )
+
+    const canvas = document.createElement('canvas')
+    canvas.width = outputWidth
+    canvas.height = outputHeight
+    const context = canvas.getContext('2d')
+    if (!context) return null
+
+    context.fillStyle = '#FFFFFF'
+    context.fillRect(0, 0, outputWidth, outputHeight)
+    context.save()
+    context.translate(outputWidth / 2, outputHeight / 2)
+    context.rotate((rotation * Math.PI) / 180)
+    context.drawImage(img, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight)
+    context.restore()
+
+    const blob = await canvasToBlob(canvas, 'image/jpeg', 0.9)
+    if (!blob || blob.size <= 0) return null
+    return URL.createObjectURL(blob)
+  } catch {
+    return null
+  }
+}
+
