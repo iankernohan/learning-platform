@@ -78,14 +78,16 @@ export function SourceMarkdownPreview({
   fontWeight,
   maxWidth,
   clampLines = 3,
+  codeSurface = 'subtle',
 }: {
   markdown: string
-  component: 'h3' | 'div'
+  component: 'h3' | 'div' | 'span'
   variant: 'body1' | 'body2'
   color?: 'text.primary' | 'text.secondary'
   fontWeight?: number
   maxWidth?: string | number
   clampLines?: number | false
+  codeSurface?: 'subtle' | 'paper'
 }) {
   const isClamped = clampLines !== false
   const content = useMemo(
@@ -93,6 +95,7 @@ export function SourceMarkdownPreview({
     [isClamped, markdown],
   )
   const isPrimaryVariant = variant === 'body1'
+  const codeBg = codeSurface === 'paper' ? 'background.paper' : 'surface.subtle'
 
   return (
     <Typography
@@ -160,7 +163,7 @@ export function SourceMarkdownPreview({
           px: 0.5,
           py: '1px',
           borderRadius: 1,
-          bgcolor: 'surface.subtle',
+          bgcolor: codeBg,
         },
         '& [data-md-pre]': {
           fontFamily: MONOSPACE_FONT,
@@ -169,7 +172,7 @@ export function SourceMarkdownPreview({
           px: 0.75,
           py: 0.25,
           borderRadius: 1,
-          bgcolor: 'surface.subtle',
+          bgcolor: codeBg,
         },
         '& [data-md-pre] [data-md-code]': {
           bgcolor: 'transparent',

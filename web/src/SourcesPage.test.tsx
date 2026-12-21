@@ -70,15 +70,17 @@ describe('SourcesPage', () => {
     expect(await screen.findByText('Recently captured note')).toBeTruthy()
     expect(screen.getAllByText('Recently captured note')).toHaveLength(1)
     expect(screen.getByRole('heading', { level: 3, name: 'Optics' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Physics' })).toBeTruthy()
-    expect(screen.getByText('From: Textbook')).toBeTruthy()
-    expect(screen.getByText('#waves')).toBeTruthy()
-    expect(screen.getByText('#light')).toBeTruthy()
-    expect(screen.getByText('#refraction')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Filter by subject: Physics' })).toBeTruthy()
+    expect(screen.getByText('Reference: Textbook')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Filter by tag: #waves' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Filter by tag: #light' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Filter by tag: #refraction' })).toBeTruthy()
     expect(screen.getByText('+1 more')).toBeTruthy()
     expect(screen.getByText('2 need review')).toBeTruthy()
     expect(screen.getByText('4 concepts · 6 recall items')).toBeTruthy()
     expect(screen.getByText('Showing 1 of 2')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'All (2)' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Needs review (1+)' })).toBeTruthy()
 
     const list = screen.getByRole('list')
     expect(list.querySelectorAll(':scope > hr')).toHaveLength(0)
@@ -88,9 +90,10 @@ describe('SourcesPage', () => {
     expect(await screen.findByText('Older server note')).toBeTruthy()
     expect(screen.getByText('Not processed yet')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Load more/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Unprocessed (1)' })).toBeTruthy()
   })
 
-  it('opens KnowledgeReview via contextual button or row click and returns cleanly via Escape or Back to Sources', async () => {
+  it('opens KnowledgeReview via row heading button or contextual button and returns cleanly via Escape', async () => {
     const s1 = makeSource('s1', 'Cell biology summary\nSecond line of detail')
     fetchMock.mockImplementation((url: string) => {
       if (url.startsWith('/api/v1/sources?')) {
@@ -108,13 +111,42 @@ describe('SourcesPage', () => {
     render(<SourcesPage token="tok-1" />)
     expect(await screen.findByText(/Cell biology summary/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review knowledge: Cell biology summary' }))
+    const heading = screen.getByRole('heading', { level: 3 })
+    const headingButton = heading.querySelector('button')
+    expect(headingButton).toBeTruthy()
+    expect(headingButton?.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull()
+    fireEvent.click(headingButton!)
+
     expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Original note' })).toBeTruthy()
 
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Knowledge review' })).toBeNull())
     expect(screen.getByRole('heading', { name: 'Your sources' })).toBeTruthy()
+  })
+
+  it('offers Load more in the empty filtered state when exact tag matches live on later server pages', async () => {
+    const page1OnlyTextMatch = makeSource('s1', 'Mentioned waves in prose only', { tags: ['optics'] })
+    const page2ExactTagMatch = makeSource('s2', 'Tagged waves note', { tags: ['waves'] })
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('q=waves') && url.includes('offset=0')) {
+        return Promise.resolve(response({ items: [page1OnlyTextMatch], totalCount: 2, offset: 0, limit: 20 }))
+      }
+      if (url.includes('q=waves') && url.includes('offset=1')) {
+        return Promise.resolve(response({ items: [page2ExactTagMatch], totalCount: 2, offset: 1, limit: 20 }))
+      }
+      return Promise.resolve(response({ items: [page2ExactTagMatch], totalCount: 2, offset: 0, limit: 20 }))
+    })
+
+    render(<SourcesPage token="tok-1" />)
+    expect(await screen.findByText('Tagged waves note')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by tag: #waves' }))
+    expect(await screen.findByText('No matching sources in loaded pages yet')).toBeTruthy()
+    expect(screen.getByText('Showing 0 loaded matches (1 more to check)')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more (1 remaining)' }))
+    expect(await screen.findByText('Tagged waves note')).toBeTruthy()
   })
 
   it('retries initial list errors and retries loadMore errors without wiping page 1', async () => {
@@ -142,7 +174,7 @@ describe('SourcesPage', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sources?offset=1&limit=20', expect.any(Object))
   })
 
-  it('supports search, status filtering, clickable tag filters, keyboard / shortcut, and clearing filters', async () => {
+  it('supports search, status counts, isolated clickable tag/subject filters, keyboard / hint, and clearing filters', async () => {
     const s1 = makeSource('s1', 'Wave interference notes', {
       subject: 'Physics',
       topic: 'Optics',
@@ -167,26 +199,52 @@ describe('SourcesPage', () => {
 
     render(<SourcesPage token="tok-1" />)
     expect(await screen.findByText('Wave interference notes')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'All (2)' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Needs review (1)' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Unprocessed (1)' })).toBeTruthy()
+    expect(screen.getByText('/', { selector: '.MuiChip-label' })).toBeTruthy()
 
     fireEvent.keyDown(window, { key: '/' })
-    expect(document.activeElement).toBe(screen.getByLabelText('Search sources'))
+    const searchInput = screen.getByLabelText('Search sources') as HTMLInputElement
+    expect(document.activeElement).toBe(searchInput)
 
-    fireEvent.click(screen.getByRole('button', { name: '#waves' }))
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/sources?offset=0&limit=20&q=waves',
-      expect.any(Object),
-    ))
+    fireEvent.change(searchInput, { target: { value: 'interference' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by tag: #waves' }))
+    expect(searchInput.value).toBe('interference')
+    expect(await screen.findByText('Tag: #waves')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Knowledge review' })).toBeNull()
     expect(screen.queryByText('Unprocessed history draft')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(await screen.findByText('Unprocessed history draft')).toBeTruthy()
+    expect((screen.getByLabelText('Search sources') as HTMLInputElement).value).toBe('')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Needs review' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Needs review (1)' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/sources?offset=0&limit=20&status=needs-review',
       expect.any(Object),
     ))
     expect(screen.queryByText('Unprocessed history draft')).toBeNull()
+    expect(screen.getByRole('button', { name: 'All (2)' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Unprocessed (1)' })).toBeTruthy()
+    expect(screen.getAllByText(/^Showing /)).toHaveLength(1)
+  })
+
+  it('hides the / hint and ignores the / shortcut when single-key shortcuts are disabled', async () => {
+    window.localStorage.setItem('learning-platform.single-key-shortcuts', 'false')
+    try {
+      const s1 = makeSource('s1', 'Focus safety note')
+      fetchMock.mockResolvedValueOnce(response({ items: [s1], totalCount: 1, offset: 0, limit: 20 }))
+
+      render(<SourcesPage token="tok-1" />)
+      expect(await screen.findByText('Focus safety note')).toBeTruthy()
+      expect(screen.queryByText('/', { selector: '.MuiChip-label' })).toBeNull()
+
+      fireEvent.keyDown(window, { key: '/' })
+      expect(document.activeElement).not.toBe(screen.getByLabelText('Search sources'))
+    } finally {
+      window.localStorage.removeItem('learning-platform.single-key-shortcuts')
+    }
   })
 
   it('opens delete confirmation from overflow menu with cascade counts, cancels cleanly, and preserves pagination on token refresh', async () => {
@@ -275,6 +333,43 @@ describe('SourcesPage', () => {
     expect(screen.getByText('No sources yet.')).toBeTruthy()
     expect(onSourceDeleted).toHaveBeenCalledWith('s1')
     expect(onSourceDeleted).toHaveBeenCalledWith('s2')
+  })
+
+  it('tracks sequential bulk-delete progress and reports exact deleted vs remaining counts on mid-batch error', async () => {
+    const s1 = makeSource('s1', 'Batch item one')
+    const s2 = makeSource('s2', 'Batch item two')
+    let resolveFirstDelete!: (value: { ok: boolean; status: number; json: () => Promise<null> }) => void
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/v1/sources?') && !init?.method) {
+        return Promise.resolve(response({ items: [s1, s2], totalCount: 2, offset: 0, limit: 20 }))
+      }
+      if (url === '/api/v1/sources/s1' && init?.method === 'DELETE') {
+        return new Promise((resolve) => { resolveFirstDelete = resolve })
+      }
+      if (url === '/api/v1/sources/s2' && init?.method === 'DELETE') {
+        return Promise.resolve(response({}, 500))
+      }
+      throw new Error(`Unexpected request: ${init?.method ?? 'GET'} ${url}`)
+    })
+
+    render(<SourcesPage token="tok-1" />)
+    expect(await screen.findByText('Batch item one')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all shown' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete 2 sources' }))
+
+    expect(await screen.findByRole('status')).toBeTruthy()
+    expect(screen.getAllByText('Deleting 1 of 2…').length).toBeGreaterThanOrEqual(1)
+
+    resolveFirstDelete({ ok: true, status: 204, json: async () => null })
+
+    expect(await screen.findByText(/Deleted 1 of 2 sources\. 1 source remains\./)).toBeTruthy()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByText('Batch item one')).toBeNull()
+    expect(screen.getByText('Batch item two')).toBeTruthy()
   })
 
   it('surfaces API error without removing the source on failed deletion', async () => {

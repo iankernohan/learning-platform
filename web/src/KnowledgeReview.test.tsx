@@ -103,7 +103,8 @@ describe('source-linked knowledge review', () => {
     queueKnowledgeResponses(response(emptyGraph), response(graph))
     render(<KnowledgeReview token="test-token" source={metadataFreeSource} onClose={() => undefined} />)
 
-    expect(screen.getByText(/only your study note text/)).toBeTruthy()
+    expect(screen.getAllByText(/only your study note text/).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText(/accepted concept and connection text/).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/Captured /)).toBeTruthy()
     expect(screen.queryByText(/2026-01-01T00:00:00Z/)).toBeNull()
     expect(screen.getByText(/Line four beyond preview\./)).toBeTruthy()
@@ -124,7 +125,10 @@ describe('source-linked knowledge review', () => {
     expect(screen.getByRole('button', { name: 'Collapse note' }).getAttribute('aria-expanded')).toBe('true')
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
-    expect(screen.getByText(/^Auto-accepted · System/)).toBeTruthy()
+    expect(screen.getByText(/^Auto-accepted · System · /)).toBeTruthy()
+
+    // Ensure only a single Privacy details disclosure is rendered (no stacked duplicate notice)
+    expect(screen.getAllByRole('button', { name: 'Privacy details' })).toHaveLength(1)
 
     expect(fetchMock).toHaveBeenCalledWith(`/api/v1/sources/${source.id}/knowledge`, {
       method: 'GET',
@@ -137,6 +141,28 @@ describe('source-linked knowledge review', () => {
       headers: { Authorization: 'Bearer ' + 'test-token' },
     })
     expect(document.querySelector('script')).toBeNull()
+  })
+
+  it('renders Original note with Markdown preview and toggles raw verbatim text', async () => {
+    const markdownSource: LearningSource = {
+      ...source,
+      originalText: '# Cellular respiration\n- **ATP** is generated in *mitochondria*',
+    }
+    queueKnowledgeResponses(response(emptyGraph))
+    render(<KnowledgeReview token="test-token" source={markdownSource} onClose={() => undefined} />)
+    expect(await screen.findByText('No concepts or relationships are available for this source yet.')).toBeTruthy()
+
+    const section = screen.getByRole('region', { name: 'Original note' })
+    expect(section.querySelector('[data-md-heading]')?.textContent).toBe('Cellular respiration')
+    expect(section.querySelector('strong')?.textContent).toBe('ATP')
+    expect(section.querySelector('em')?.textContent).toBe('mitochondria')
+    expect(section.textContent).not.toContain('# Cellular respiration')
+
+    const rawToggle = screen.getByRole('button', { name: 'View raw text' })
+    expect(rawToggle.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(rawToggle)
+    expect(screen.getByRole('button', { name: 'View raw text' }).getAttribute('aria-pressed')).toBe('true')
+    expect(section.textContent).toContain('# Cellular respiration')
   })
 
   it('defaults accepted items collapsed when pending items exist and expands on toggle to inspect provenance or edit', async () => {
@@ -195,7 +221,7 @@ describe('source-linked knowledge review', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Inspect / edit' })[0])
     expect(screen.getByText('Gradient descent minimizes loss.')).toBeTruthy()
     expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Gradient descent')
-    expect(screen.getByText(/^Auto-accepted · System/)).toBeTruthy()
+    expect(screen.getByText(/^Auto-accepted · System · /)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to Sources' }))
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -234,17 +260,25 @@ describe('source-linked knowledge review', () => {
     })
   })
 
-  it('keeps unsaved concept text after validation failure and refreshes after correction and review', async () => {
-    const correctedGraph: KnowledgeGraph = {
+  it('declutters concept editor, disables Save until dirty, resets on Cancel, and preserves unsaved text on validation failure', async () => {
+    const conceptWithExample = {
+      ...concept,
+      applicationEvidence: 'Existing example excerpt from note.',
+    }
+    const graphWithExample: KnowledgeGraph = {
       ...graph,
-      concepts: [{ ...concept, name: 'Corrected name', definition: 'Corrected definition.', applicationEvidence: 'A neural network learns from examples.' }],
+      concepts: [conceptWithExample],
+    }
+    const correctedGraph: KnowledgeGraph = {
+      ...graphWithExample,
+      concepts: [{ ...conceptWithExample, name: 'Corrected name', definition: 'Corrected definition.', applicationEvidence: 'A neural network learns from examples.' }],
     }
     const acceptedGraph: KnowledgeGraph = {
       ...correctedGraph,
       concepts: [{ ...correctedGraph.concepts[0], reviewStatus: 'Accepted' }],
     }
     queueKnowledgeResponses(
-      response(graph),
+      response(graphWithExample),
       response({ errors: { applicationEvidence: ['Evidence must match the source.'] } }, 400),
       response(null, 204),
       response(correctedGraph),
@@ -254,6 +288,19 @@ describe('source-linked knowledge review', () => {
     render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
     await screen.findByText('Neural network')
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
+
+    // Duplicate example excerpt line is removed
+    expect(screen.queryByText(/Current example excerpt:/)).toBeNull()
+    // Save button disabled until dirty
+    expect((screen.getByRole('button', { name: 'Save concept correction' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(screen.getByLabelText('Concept name'), { target: { value: 'Temp edit' } })
+    expect((screen.getByRole('button', { name: 'Save concept correction' }) as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('Concept name')).toBeNull()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
+    expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Neural network')
 
     fireEvent.change(screen.getByLabelText('Concept name'), { target: { value: 'Corrected name' } })
     fireEvent.change(screen.getByLabelText('Definition'), { target: { value: 'Corrected definition.' } })
@@ -287,11 +334,15 @@ describe('source-linked knowledge review', () => {
     expect((screen.getByLabelText('Definition') as HTMLInputElement).value).toBe('Unsaved text stays here.')
   })
 
-  it('corrects relationships and supports clarification and rejection with human-readable labels', async () => {
+  it('corrects relationships and supports plain-wording flagging and rejection with Undo', async () => {
     const corrected = { ...relationship, type: 'DependsOn' }
     const revisedGraph: KnowledgeGraph = { ...graph, relationships: [corrected] }
     queueKnowledgeResponses(
       response(graph),
+      response(null, 204),
+      response(revisedGraph),
+      response(null, 204),
+      response(revisedGraph),
       response(null, 204),
       response(revisedGraph),
       response(null, 204),
@@ -310,6 +361,7 @@ describe('source-linked knowledge review', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
 
+    expect((screen.getByRole('button', { name: 'Save relationship correction' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Relationship type' }))
     fireEvent.click(screen.getByRole('option', { name: 'Depends on' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save relationship correction' }))
@@ -321,10 +373,14 @@ describe('source-linked knowledge review', () => {
       body: JSON.stringify({ type: 'DependsOn' }),
     })
 
-    fireEvent.change(screen.getAllByLabelText('Clarification note')[1], {
+    // Flag disclosure starts collapsed with plain personal-workflow copy
+    const flagToggles = screen.getAllByRole('button', { name: 'Flag for later review' })
+    expect(flagToggles[1].getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(flagToggles[1])
+    fireEvent.change(screen.getByLabelText('Personal note'), {
       target: { value: 'Explain this connection.' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Request relationship clarification' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Flag relationship for review' }))
     await screen.findByText('Knowledge updated.')
     expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/relationships/${relationship.id}/clarify`, {
       method: 'POST',
@@ -339,6 +395,15 @@ describe('source-linked knowledge review', () => {
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token' },
     }))
+    // Inline Undo restores NeedsReview/ClarificationRequested item via clarify (not promote to Accepted)
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/relationships/${relationship.id}/clarify`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + 'test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note: 'Explain this connection.' }),
+    }))
+    expect(await screen.findByText(/Restored "/)).toBeTruthy()
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Accept' })[1])
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/relationships/${relationship.id}/accept`, {
@@ -347,10 +412,11 @@ describe('source-linked knowledge review', () => {
       headers: { Authorization: 'Bearer ' + 'test-token' },
     }))
 
-    fireEvent.change(screen.getAllByLabelText('Clarification note')[0], {
+    fireEvent.click(flagToggles[0])
+    fireEvent.change(screen.getAllByLabelText('Personal note')[0], {
       target: { value: 'Clarify the concept.' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Request concept clarification' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Flag concept for review' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/concepts/${concept.id}/clarify`, {
       method: 'POST',
       cache: 'no-store',
@@ -364,6 +430,39 @@ describe('source-linked knowledge review', () => {
       cache: 'no-store',
       headers: { Authorization: 'Bearer ' + 'test-token' },
     }))
+  })
+
+  it('restores an accepted concept via Undo after rejection', async () => {
+    const acceptedGraph: KnowledgeGraph = {
+      ...graph,
+      concepts: [{ ...concept, reviewStatus: 'Accepted' }],
+      relationships: [],
+    }
+    const rejectedGraph: KnowledgeGraph = {
+      ...graph,
+      concepts: [{ ...concept, reviewStatus: 'Rejected' }],
+      relationships: [],
+    }
+    queueKnowledgeResponses(
+      response(acceptedGraph),
+      response(null, 204),
+      response(rejectedGraph),
+      response(null, 204),
+      response(acceptedGraph),
+    )
+    render(<KnowledgeReview token="test-token" source={source} onClose={() => undefined} />)
+    expect(await screen.findByText('Neural network')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
+    expect(await screen.findByText('Rejected "Neural network".')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/v1/knowledge/concepts/${concept.id}/accept`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + 'test-token' },
+    }))
+    expect(await screen.findByText('Restored "Neural network".')).toBeTruthy()
   })
 
   it('shows a relationship draft selection and retains it after a failed save', async () => {
@@ -453,7 +552,7 @@ describe('source-linked knowledge review', () => {
     expect(screen.getByRole('combobox', { name: 'Relationship type' }).textContent).toContain('Depends on')
   })
 
-  it('reports unavailable processing, validation, authentication, and network errors without clearing drafts', async () => {
+  it('requires confirmation before re-processing and reports errors without clearing drafts', async () => {
     queueKnowledgeResponses(
       response(graph),
       response({ detail: 'Knowledge processing is not configured.' }, 503),
@@ -467,6 +566,13 @@ describe('source-linked knowledge review', () => {
     fireEvent.change(screen.getByLabelText('Concept name'), { target: { value: 'Keep my correction' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Re-process source' }))
+    expect(screen.getByText(/Existing review decisions or unsaved edits may be replaced/)).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0])
+    expect(screen.queryByText(/Existing review decisions or unsaved edits may be replaced/)).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Re-process source' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm re-process' }))
     expect(await screen.findByText(/unavailable until an approved processor is configured/)).toBeTruthy()
     expect((screen.getByLabelText('Concept name') as HTMLInputElement).value).toBe('Keep my correction')
 

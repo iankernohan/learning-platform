@@ -95,7 +95,7 @@ export function formatCascadeImpact(sources: LearningSource[]): string | null {
 export function formatEnumLabel(value: string): string {
   const known: Record<string, string> = {
     NeedsReview: 'Needs review',
-    ClarificationRequested: 'Clarification requested',
+    ClarificationRequested: 'Flagged for review',
     Accepted: 'Accepted',
     Rejected: 'Rejected',
     Uses: 'Uses',
@@ -108,7 +108,7 @@ export function formatEnumLabel(value: string): string {
     Accept: 'Accepted',
     Reject: 'Rejected',
     Correct: 'Corrected',
-    Clarify: 'Clarification requested',
+    Clarify: 'Flagged for review',
     LowConfidence: 'Low confidence',
     UnsupportedClaim: 'Unsupported claim',
     InsufficientSourceMaterial: 'Insufficient source material',
