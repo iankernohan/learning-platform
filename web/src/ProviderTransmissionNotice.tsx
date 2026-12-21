@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Box, Button, Collapse, Stack, Typography } from '@mui/material'
 
 const DEFAULT_PROVIDER = 'the configured AI provider (OpenAI)'
@@ -42,6 +42,7 @@ export function ProviderTransmissionNotice({
   compact?: boolean
   onOpenSettings?: () => void
 }) {
+  const detailsId = useId()
   const [detailsOpen, setDetailsOpen] = useState(false)
   const fullDisclosure = `${buildDisclosure(workflow, providerLabel)} The server blocks this workflow unless you have current consent and provider configuration is available.`
 
@@ -79,6 +80,7 @@ export function ProviderTransmissionNotice({
           variant="text"
           color="secondary"
           aria-expanded={detailsOpen}
+          aria-controls={detailsId}
           onClick={() => setDetailsOpen((open) => !open)}
           sx={{
             minHeight: { xs: 44, sm: 28 },
@@ -111,7 +113,7 @@ export function ProviderTransmissionNotice({
           </Button>
         )}
       </Stack>
-      <Collapse in={detailsOpen}>
+      <Collapse id={detailsId} in={detailsOpen}>
         <Typography
           variant="caption"
           color="text.secondary"

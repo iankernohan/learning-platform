@@ -653,14 +653,6 @@ export function ImageExtractionFlow({
     )
   }
 
-  function handleToggleReviewed(pageId: string) {
-    setPages((current) =>
-      current.map((page) =>
-        page.id === pageId ? { ...page, reviewed: !page.reviewed } : page,
-      ),
-    )
-  }
-
   function requestRetryHigherAccuracy(pageId: string) {
     const target = pagesRef.current.find((page) => page.id === pageId)
     if (!target || target.retrying) return
@@ -890,7 +882,6 @@ export function ImageExtractionFlow({
           setActiveVerificationIndex(nextIndex)
         }}
         onChangeMarkdown={handleChangeMarkdown}
-        onToggleReviewed={handleToggleReviewed}
         onRetryHigherAccuracy={requestRetryHigherAccuracy}
         onRemovePage={handleRemoveVerificationPage}
         onMerge={handleMerge}

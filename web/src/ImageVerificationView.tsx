@@ -43,7 +43,6 @@ export interface ImageVerificationViewProps {
   currentIndex: number
   onSelectPage: (index: number) => void
   onChangeMarkdown: (pageId: string, markdown: string) => void
-  onToggleReviewed?: (pageId: string) => void
   onRetryHigherAccuracy: (pageId: string) => void
   onRemovePage: (pageId: string) => void
   onMerge: (mode: MergeNotesMode) => void
@@ -211,8 +210,12 @@ export function ImageVerificationView({
 
     return () => {
       cancelled = true
-      if (createdUrl && typeof URL.revokeObjectURL === 'function') {
-        URL.revokeObjectURL(createdUrl)
+      if (createdUrl) {
+        const revokedUrl = createdUrl
+        if (typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(revokedUrl)
+        }
+        setOrientedPreview((current) => (current?.url === revokedUrl ? null : current))
       }
     }
   }, [currentPreviewUrl, currentRotation, currentPreviewKey])
@@ -254,6 +257,7 @@ export function ImageVerificationView({
     setZoomLevel(1)
     setConfirmingReplace(false)
     setConfirmingRemove(false)
+    setOrientedPreview(null)
     onSelectPage(nextIndex)
   }
 
@@ -272,6 +276,7 @@ export function ImageVerificationView({
   function handleRequestRemovePage() {
     if (!currentPage) return
     if (currentPage.extractedMarkdown.trim().length > 0) {
+      retryConfirmation?.onCancel()
       setConfirmingRemove(true)
       return
     }
@@ -345,51 +350,6 @@ export function ImageVerificationView({
             )}
           >
             {discardConfirmation.message}
-          </Alert>
-        )}
-
-        {retryConfirmation && (
-          <Alert
-            severity="warning"
-            action={(
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={retryConfirmation.onCancel}>
-                  Keep my edits
-                </Button>
-                <Button size="small" variant="contained" color="warning" sx={{ minHeight: 44 }} onClick={retryConfirmation.onConfirm}>
-                  Overwrite &amp; retry
-                </Button>
-              </Stack>
-            )}
-          >
-            {retryConfirmation.message}
-          </Alert>
-        )}
-
-        {confirmingRemove && (
-          <Alert
-            severity="warning"
-            action={(
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={() => setConfirmingRemove(false)}>
-                  Keep page
-                </Button>
-                <Button
-                  size="small"
-                  variant="contained"
-                  color="error"
-                  sx={{ minHeight: 44 }}
-                  onClick={() => {
-                    setConfirmingRemove(false)
-                    onRemovePage(currentPage.id)
-                  }}
-                >
-                  Confirm remove
-                </Button>
-              </Stack>
-            )}
-          >
-            Remove Page {safeIndex + 1}? Its extracted text will be discarded.
           </Alert>
         )}
 
@@ -774,7 +734,10 @@ export function ImageVerificationView({
                 color="secondary"
                 disabled={currentPage.retrying || busy}
                 sx={{ minHeight: 44 }}
-                onClick={() => onRetryHigherAccuracy(currentPage.id)}
+                onClick={() => {
+                  setConfirmingRemove(false)
+                  onRetryHigherAccuracy(currentPage.id)
+                }}
               >
                 {currentPage.retrying ? 'Retrying…' : 'Retry (higher accuracy)'}
               </Button>
@@ -789,6 +752,51 @@ export function ImageVerificationView({
                 Remove page
               </Button>
             </Stack>
+
+            {retryConfirmation && (
+              <Alert
+                severity="warning"
+                action={(
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={retryConfirmation.onCancel}>
+                      Keep my edits
+                    </Button>
+                    <Button size="small" variant="contained" color="warning" sx={{ minHeight: 44 }} onClick={retryConfirmation.onConfirm}>
+                      Overwrite &amp; retry
+                    </Button>
+                  </Stack>
+                )}
+              >
+                {retryConfirmation.message}
+              </Alert>
+            )}
+
+            {confirmingRemove && (
+              <Alert
+                severity="warning"
+                action={(
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Button size="small" color="inherit" sx={{ minHeight: 44 }} onClick={() => setConfirmingRemove(false)}>
+                      Keep page
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="error"
+                      sx={{ minHeight: 44 }}
+                      onClick={() => {
+                        setConfirmingRemove(false)
+                        onRemovePage(currentPage.id)
+                      }}
+                    >
+                      Confirm remove
+                    </Button>
+                  </Stack>
+                )}
+              >
+                Remove Page {safeIndex + 1}? Its extracted text will be discarded.
+              </Alert>
+            )}
           </Stack>
           )}
         </Box>

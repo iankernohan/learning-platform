@@ -181,23 +181,83 @@ describe('ImageVerificationView', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('uses canvas-oriented preview for 90°/270° rotated photos with decoding="async" and revokes blob URL on unmount', async () => {
+  it('uses canvas-oriented preview for 90°/270° rotated photos with decoding="async", revokes blob URL on switch/unmount, and never reuses a revoked URL on revisit', async () => {
     const revokeSpy = vi.fn()
     vi.stubGlobal('URL', {
       createObjectURL: vi.fn(),
       revokeObjectURL: revokeSpy,
     })
+    let resolveSecondRender!: (url: string | null) => void
     const rotateSpy = vi
       .spyOn(preprocessor, 'renderRotatedPreviewBlobUrl')
-      .mockResolvedValueOnce('blob:oriented-page-2')
+      .mockResolvedValueOnce('blob:oriented-page-2-first')
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecondRender = resolve
+          }),
+      )
 
-    const { unmount } = render(
+    function Harness() {
+      const [index, setIndex] = useState(1)
+      return (
+        <ImageVerificationView
+          pages={makePages()}
+          currentIndex={index}
+          onSelectPage={setIndex}
+          onChangeMarkdown={vi.fn()}
+          onRetryHigherAccuracy={vi.fn()}
+          onRemovePage={vi.fn()}
+          onMerge={vi.fn()}
+          onCancel={vi.fn()}
+          hasExistingNotes={false}
+        />
+      )
+    }
+
+    const { unmount } = render(<Harness />)
+
+    expect(rotateSpy).toHaveBeenCalledWith('blob:page-2', 90)
+    await waitFor(() => {
+      const img = screen.getByAltText('Page 2: page-2.jpg') as HTMLImageElement
+      expect(img.getAttribute('src')).toBe('blob:oriented-page-2-first')
+      expect(img.getAttribute('decoding')).toBe('async')
+      expect(img.getAttribute('data-oriented')).toBe('canvas')
+    })
+
+    // Navigate to unrotated Page 1 -> revokes first oriented blob URL and clears state
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
+    expect(revokeSpy).toHaveBeenCalledWith('blob:oriented-page-2-first')
+    expect((screen.getByAltText('Page 1: page-1.jpg') as HTMLImageElement).getAttribute('src')).toBe('blob:page-1')
+
+    // Revisit rotated Page 2 -> must never reuse the revoked blob URL while re-rendering
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    const revisitedImg = screen.getByAltText('Page 2: page-2.jpg') as HTMLImageElement
+    expect(revisitedImg.getAttribute('src')).toBe('blob:page-2')
+    expect(revisitedImg.getAttribute('src')).not.toBe('blob:oriented-page-2-first')
+
+    // When second render resolves with a fresh URL, it renders and revokes cleanly on unmount
+    resolveSecondRender('blob:oriented-page-2-second')
+    await waitFor(() => {
+      expect((screen.getByAltText('Page 2: page-2.jpg') as HTMLImageElement).getAttribute('src')).toBe(
+        'blob:oriented-page-2-second',
+      )
+    })
+
+    unmount()
+    expect(revokeSpy).toHaveBeenCalledWith('blob:oriented-page-2-second')
+  })
+
+  it('renders Remove page and Retry confirmations inline inside markdown-editor-pane and prevents them from stacking', () => {
+    const onRetry = vi.fn()
+    const onCancelRetry = vi.fn()
+    const { rerender } = render(
       <ImageVerificationView
         pages={makePages()}
-        currentIndex={1}
+        currentIndex={0}
         onSelectPage={vi.fn()}
         onChangeMarkdown={vi.fn()}
-        onRetryHigherAccuracy={vi.fn()}
+        onRetryHigherAccuracy={onRetry}
         onRemovePage={vi.fn()}
         onMerge={vi.fn()}
         onCancel={vi.fn()}
@@ -205,16 +265,38 @@ describe('ImageVerificationView', () => {
       />,
     )
 
-    expect(rotateSpy).toHaveBeenCalledWith('blob:page-2', 90)
-    await waitFor(() => {
-      const img = screen.getByAltText('Page 2: page-2.jpg') as HTMLImageElement
-      expect(img.getAttribute('src')).toBe('blob:oriented-page-2')
-      expect(img.getAttribute('decoding')).toBe('async')
-      expect(img.getAttribute('data-oriented')).toBe('canvas')
-    })
+    const editorPane = screen.getByTestId('markdown-editor-pane')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove page' }))
+    expect(editorPane.textContent).toContain('Remove Page 1? Its extracted text will be discarded.')
 
-    unmount()
-    expect(revokeSpy).toHaveBeenCalledWith('blob:oriented-page-2')
+    // Clicking Retry clears Remove confirmation so alerts never stack
+    fireEvent.click(screen.getByRole('button', { name: 'Retry (higher accuracy)' }))
+    expect(onRetry).toHaveBeenCalledWith('page-1')
+    expect(editorPane.textContent).not.toContain('Remove Page 1? Its extracted text will be discarded.')
+
+    rerender(
+      <ImageVerificationView
+        pages={makePages()}
+        currentIndex={0}
+        onSelectPage={vi.fn()}
+        onChangeMarkdown={vi.fn()}
+        onRetryHigherAccuracy={onRetry}
+        onRemovePage={vi.fn()}
+        onMerge={vi.fn()}
+        onCancel={vi.fn()}
+        hasExistingNotes={false}
+        retryConfirmation={{
+          message: 'Retrying with higher accuracy will overwrite your manual edits on this page.',
+          onConfirm: vi.fn(),
+          onCancel: onCancelRetry,
+        }}
+      />,
+    )
+    expect(editorPane.textContent).toContain('Retrying with higher accuracy will overwrite your manual edits on this page.')
+
+    // Clicking Remove page cancels active retryConfirmation so alerts never stack
+    fireEvent.click(screen.getByRole('button', { name: 'Remove page' }))
+    expect(onCancelRetry).toHaveBeenCalledTimes(1)
   })
 
   it('computes summary Alert severity dynamically (warning when any page failed or has warnings, success when clean)', () => {

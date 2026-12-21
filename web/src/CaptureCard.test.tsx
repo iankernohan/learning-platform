@@ -384,10 +384,13 @@ describe('CaptureCard image extraction and workspace improvements', () => {
       />,
     )
 
-    // Compact post-consent notice with Privacy details toggle and Settings button
+    // Compact post-consent notice with Privacy details toggle (wired via aria-controls) and Settings button
     expect(screen.getByText(/AI processing sends only your study note text/)).toBeTruthy()
     const detailsBtn = screen.getByRole('button', { name: 'Privacy details' })
     expect(detailsBtn.getAttribute('aria-expanded')).toBe('false')
+    const controlsId = detailsBtn.getAttribute('aria-controls')
+    expect(controlsId).toBeTruthy()
+    expect(document.getElementById(controlsId!)).toBeTruthy()
     fireEvent.click(detailsBtn)
     expect(detailsBtn.getAttribute('aria-expanded')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Manage in Settings' }))

@@ -483,7 +483,7 @@ export function CaptureCard({
       void runSubmit()
       return
     }
-    if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) {
+    if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.nativeEvent.isComposing) {
       const target = event.target as HTMLElement | null
       if (target?.tagName === 'INPUT') {
         event.preventDefault()
