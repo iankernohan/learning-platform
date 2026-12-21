@@ -217,9 +217,10 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
   const singleKeyShortcutsEnabled = useSingleKeyShortcutsEnabled()
   const [shortcutsStatus, setShortcutsStatus] = useState('')
 
+  const savedTimeZone = savedPreferences?.reminderTimeZone ?? ''
   const timeZoneOptions = useMemo(
-    () => getSupportedTimeZones([browserTimeZone, reminderValues.reminderTimeZone]),
-    [browserTimeZone, reminderValues.reminderTimeZone],
+    () => getSupportedTimeZones([browserTimeZone, savedTimeZone]),
+    [browserTimeZone, savedTimeZone],
   )
 
   const pushEnv = detectPushEnvironment()
@@ -470,9 +471,11 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
     }
   }
 
+  const savingAny = savingSession || savingReminders
+
   async function submitSession(event: FormEvent) {
     event.preventDefault()
-    if (!savedPreferences) return
+    if (!savedPreferences || savingAny) return
     setSessionSaveError('')
     setSessionSuccess('')
 
@@ -543,7 +546,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
 
   async function submitReminders(event: FormEvent) {
     event.preventDefault()
-    if (!savedPreferences) return
+    if (!savedPreferences || savingAny) return
     setRemindersSaveError('')
     setRemindersSuccess('')
 
@@ -753,7 +756,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
                     type="submit"
                     variant="contained"
                     sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
-                    disabled={loading || savingSession || !loaded || !isSessionDirty}
+                    disabled={loading || savingAny || !loaded || !isSessionDirty}
                   >
                     {savingSession ? 'Saving…' : 'Save session settings'}
                   </Button>
@@ -863,7 +866,8 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
                           onChange={(_event, newValue) => {
                             editReminder('reminderTimeZone', typeof newValue === 'string' ? newValue : '')
                           }}
-                          onInputChange={(_event, newInputValue) => {
+                          onInputChange={(_event, newInputValue, reason) => {
+                            if (reason === 'reset' || newInputValue === reminderValues.reminderTimeZone) return
                             editReminder('reminderTimeZone', newInputValue)
                           }}
                           renderInput={(params) => (
@@ -910,6 +914,12 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
                   </Stack>
                 </Collapse>
 
+                {!loaded && loadError && (
+                  <Typography role="status" variant="body2" color="text.secondary">
+                    Edits are kept. Reload preferences successfully before saving.
+                  </Typography>
+                )}
+
                 {remindersSaveError && <Alert severity="error">{remindersSaveError}</Alert>}
                 {remindersSuccess && <Alert severity="success" role="status">{remindersSuccess}</Alert>}
 
@@ -918,7 +928,7 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
                     type="submit"
                     variant="contained"
                     sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
-                    disabled={loading || savingReminders || !loaded || !isRemindersDirty}
+                    disabled={loading || savingAny || !loaded || !isRemindersDirty}
                   >
                     {savingReminders ? 'Saving…' : 'Save reminder settings'}
                   </Button>
@@ -1003,59 +1013,56 @@ export function ReviewPreferencesSettings({ token }: { token: string }) {
                 <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 550 }}>
                   Registered devices
                 </Typography>
-                {pushDevices.map((device) => {
-                  const title = device.deviceLabel || device.endpointHost
-                  const details = [
-                    device.deviceLabel ? device.endpointHost : null,
-                    `Added ${formatShortDate(device.createdAt)}`,
-                    device.lastUsedAt ? `Last used ${formatShortDate(device.lastUsedAt)}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
+                <Stack divider={<Divider />}>
+                  {pushDevices.map((device) => {
+                    const title = device.deviceLabel || device.endpointHost
+                    const details = [
+                      device.deviceLabel ? device.endpointHost : null,
+                      `Added ${formatShortDate(device.createdAt)}`,
+                      device.lastUsedAt ? `Last used ${formatShortDate(device.lastUsedAt)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
 
-                  return (
-                    <Box
-                      key={device.id}
-                      sx={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 1.5,
-                        px: 1.5,
-                        py: 1,
-                        border: 1,
-                        borderColor: 'divider',
-                        borderRadius: 2,
-                        bgcolor: 'background.paper',
-                      }}
-                    >
-                      <Box sx={{ minWidth: 0, flex: '1 1 180px' }}>
-                        <Typography variant="body2" sx={{ fontWeight: 550, overflowWrap: 'anywhere' }}>
-                          {title}
-                        </Typography>
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{ display: 'block', overflowWrap: 'anywhere' }}
-                        >
-                          {details}
-                        </Typography>
-                      </Box>
-                      <Button
-                        type="button"
-                        size="small"
-                        color="secondary"
-                        sx={{ minHeight: 44, flexShrink: 0 }}
-                        aria-label={`Remove ${title}`}
-                        disabled={removingDeviceId === device.id || pushBusy}
-                        onClick={() => void handleRemoveDevice(device.id)}
+                    return (
+                      <Box
+                        key={device.id}
+                        sx={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 1.5,
+                          py: 1,
+                        }}
                       >
-                        {removingDeviceId === device.id ? 'Removing…' : 'Remove'}
-                      </Button>
-                    </Box>
-                  )
-                })}
+                        <Box sx={{ minWidth: 0, flex: '1 1 180px' }}>
+                          <Typography variant="body2" sx={{ fontWeight: 550, overflowWrap: 'anywhere' }}>
+                            {title}
+                          </Typography>
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ display: 'block', overflowWrap: 'anywhere' }}
+                          >
+                            {details}
+                          </Typography>
+                        </Box>
+                        <Button
+                          type="button"
+                          size="small"
+                          color="secondary"
+                          sx={{ minHeight: 44, flexShrink: 0 }}
+                          aria-label={`Remove ${title}`}
+                          disabled={removingDeviceId === device.id || pushBusy}
+                          onClick={() => void handleRemoveDevice(device.id)}
+                        >
+                          {removingDeviceId === device.id ? 'Removing…' : 'Remove'}
+                        </Button>
+                      </Box>
+                    )
+                  })}
+                </Stack>
               </Stack>
             )}
           </Stack>

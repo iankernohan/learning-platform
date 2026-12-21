@@ -313,6 +313,64 @@ describe('review preference settings', () => {
     expect(tzInput.value).toBe(detected)
   })
 
+  it('does not add partial or invalid keystrokes to timezone Autocomplete options', async () => {
+    mockPushApis({
+      onPreferencesGet: () =>
+        response({
+          ...defaults,
+          emailRemindersEnabled: true,
+          reminderEmail: 'learner@example.com',
+          reminderTimeZone: 'UTC',
+        }),
+    })
+    render(<ReviewPreferencesSettings token="access" />)
+
+    const tzInput = await screen.findByLabelText(/Reminder timezone/)
+    fireEvent.focus(tzInput)
+    fireEvent.change(tzInput, { target: { value: 'America/NotARealZone' } })
+
+    expect(screen.queryByRole('option', { name: 'America/NotARealZone' })).toBeNull()
+  })
+
+  it('disables both Save buttons while either Settings form PUT request is in flight', async () => {
+    let resolvePut!: (value: ReturnType<typeof response>) => void
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/api/v1/review-preferences' && init?.method === 'PUT') {
+        return new Promise((resolve) => { resolvePut = resolve })
+      }
+      if (url === '/api/v1/review-preferences') {
+        return Promise.resolve(response(defaults))
+      }
+      if (url === '/api/v1/push-subscriptions/config') {
+        return Promise.resolve(response(defaultPushConfig))
+      }
+      if (url === '/api/v1/push-subscriptions') {
+        return Promise.resolve(response({ items: [] }))
+      }
+      return Promise.resolve(response({}, 404))
+    })
+
+    render(<ReviewPreferencesSettings token="access" />)
+
+    const duration = await screen.findByLabelText(/Target session duration/)
+    fireEvent.change(duration, { target: { value: '25' } })
+    fireEvent.click(screen.getByRole('switch', { name: /Enable push notifications/ }))
+
+    const sessionSave = screen.getByRole('button', { name: 'Save session settings' }) as HTMLButtonElement
+    const remindersSave = screen.getByRole('button', { name: 'Save reminder settings' }) as HTMLButtonElement
+    expect(sessionSave.disabled).toBe(false)
+    expect(remindersSave.disabled).toBe(false)
+
+    fireEvent.click(sessionSave)
+    expect(sessionSave.disabled).toBe(true)
+    expect(remindersSave.disabled).toBe(true)
+
+    await act(async () => resolvePut(response({ ...defaults, targetDurationMinutes: 25 })))
+    expect(await screen.findByText('Review session settings saved.')).toBeTruthy()
+    expect(sessionSave.disabled).toBe(true)
+    expect(remindersSave.disabled).toBe(false)
+  })
+
   it('requires an email address when email recall reminders are enabled', async () => {
     mockPushApis()
     render(<ReviewPreferencesSettings token="access" />)

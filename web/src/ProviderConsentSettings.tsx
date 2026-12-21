@@ -77,6 +77,9 @@ function DisclosureContent({
   const providerIntro = trimmedProvider
     ? `These optional workflows use ${trimmedProvider} when a provider is configured.`
     : 'These optional workflows use the OpenAI API with GPT-6 Luna (gpt-6-luna) when a provider is configured.'
+  const providerRetentionStatement = trimmedProvider
+    ? `Content sent to ${trimmedProvider} is subject to the configured provider's API data-handling policy (no model training by default). Its standard abuse-monitoring process may retain prompts and responses for up to 30 days; this is not a zero-retention guarantee.`
+    : 'OpenAI says API content is not used to train models by default. Its standard abuse-monitoring process may retain prompts and responses for up to 30 days; this is not a zero-retention guarantee.'
   const imageProviderTarget = trimmedProvider ?? 'OpenAI GPT-6 Luna'
 
   return (
@@ -89,8 +92,7 @@ function DisclosureContent({
       }}
     >
       <Typography variant="body2" color="text.secondary">
-        {providerIntro} OpenAI says API content is not used to train models by default. Its standard abuse-monitoring process may
-        retain prompts and responses for up to 30 days; this is not a zero-retention guarantee.
+        {providerIntro} {providerRetentionStatement}
       </Typography>
       <Typography variant="body2" color="text.secondary">
         Extraction sends only the original source text, not its metadata or internal identifiers. Optional

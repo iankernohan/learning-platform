@@ -94,6 +94,7 @@ describe('external AI consent', () => {
     const toggle = await screen.findByRole('button', { name: 'Show more' })
     fireEvent.click(toggle)
     expect(screen.getByText(/These optional workflows use Configured OpenAI Model/)).toBeTruthy()
+    expect(screen.queryByText(/OpenAI says/i)).toBeNull()
     expect(screen.queryByText(/gpt-6-luna/i)).toBeNull()
   })
 

@@ -1442,7 +1442,7 @@ function AppContent() {
                 key={`${session.user.id}-progress`}
                 token={session.access_token}
                 onStartReview={() => openReview(true)}
-                onStartConceptReview={(conceptId, conceptName) => openReview(true, conceptId, true, conceptName)}
+                onStartConceptReview={(conceptId, conceptName) => openReview(true, conceptId, false, conceptName)}
                 onOpenSourcesNeedsReview={() => openSources(null, 'needs-review')}
                 onOpenCapture={openCapture}
               />

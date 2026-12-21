@@ -9,7 +9,7 @@ const response = (data: unknown, status = 200) => ({
   json: async () => data,
 })
 const weeks = (accuracy: number | null) => [
-  { weekStart: '2026-10-26', reviewedCount: 0, evaluatedCount: 0, correctCount: 0, accuracy: null },
+  { weekStart: '2025-12-29', reviewedCount: 0, evaluatedCount: 0, correctCount: 0, accuracy: null },
   { weekStart: '2026-11-02', reviewedCount: 0, evaluatedCount: 0, correctCount: 0, accuracy: null },
   { weekStart: '2026-11-09', reviewedCount: 2, evaluatedCount: 0, correctCount: 0, accuracy: null },
   { weekStart: '2026-11-16', reviewedCount: 4, evaluatedCount: 4, correctCount: 3, accuracy },
@@ -67,6 +67,8 @@ const populated = {
 const fetchMock = vi.fn()
 
 beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  vi.setSystemTime(new Date('2026-12-15T12:00:00Z'))
   vi.resetAllMocks()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -74,6 +76,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 describe('progress dashboard', () => {
@@ -113,6 +116,7 @@ describe('progress dashboard', () => {
 
     expect(screen.getByText('75%')).toBeTruthy()
     expect(screen.getByText(/3 of 4 evaluated · 4 reviewed/)).toBeTruthy()
+    expect(screen.getByText('Week of Dec 29, 2025')).toBeTruthy()
     expect(screen.getByText('Week of Nov 16')).toBeTruthy()
     expect(screen.getByRole('progressbar', { name: 'Week of Nov 16 accuracy' }).getAttribute('aria-valuenow')).toBe('75')
     expect(screen.getAllByText('No evaluated reviews').length).toBeGreaterThan(0)
