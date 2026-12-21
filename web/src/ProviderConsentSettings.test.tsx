@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ProviderConsentModal, ProviderConsentSettings } from './ProviderConsentSettings'
 
@@ -27,15 +27,40 @@ afterEach(() => {
 })
 
 describe('external AI consent', () => {
-  it('discloses provider, payloads, and retention before requiring affirmative consent', async () => {
+  it('shows a loading skeleton before consent status resolves', async () => {
+    let resolveLoad!: (value: ReturnType<typeof response>) => void
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveLoad = resolve }))
+    render(<ProviderConsentSettings token="access-token" />)
+
+    expect(screen.getByRole('status', { name: 'Loading AI provider consent' })).toBeTruthy()
+    expect(screen.queryByText(/Loading AI provider consent…/)).toBeNull()
+
+    await act(async () => resolveLoad(response(unconsented)))
+    expect(await screen.findByText('Paused')).toBeTruthy()
+  })
+
+  it('shows Paused/Active chip, 3-bullet summary, expandable technical details, and polite status alerts', async () => {
     fetchMock.mockResolvedValueOnce(response(unconsented))
     render(<ProviderConsentSettings token="access-token" />)
 
-    expect(await screen.findByText(/OpenAI API with GPT-6 Luna/)).toBeTruthy()
-    expect(screen.getByText(/up to 30 days/)).toBeTruthy()
+    expect(await screen.findByText('Paused')).toBeTruthy()
+    expect(screen.getByText(/What is sent:/)).toBeTruthy()
+    expect(screen.getByText(/What is never stored:/)).toBeTruthy()
+    expect(screen.getByText(/Your control:/)).toBeTruthy()
+
+    const toggle = screen.getByRole('button', { name: 'Show more' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText(/OpenAI API with GPT-6 Luna/)).toBeNull()
+
+    fireEvent.click(toggle)
+    const lessToggle = screen.getByRole('button', { name: 'Show less' })
+    expect(lessToggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText(/OpenAI API with GPT-6 Luna/)).toBeTruthy()
+    expect(screen.getAllByText(/up to 30 days/).length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText(/only the original source text/)).toBeTruthy()
     expect(screen.getByText(/ephemerally \(store: false\).*never stored in this application/i)).toBeTruthy()
-    expect(screen.getByText(/active answer/)).toBeTruthy()
+    expect(screen.getAllByText(/active answer/).length).toBeGreaterThanOrEqual(2)
+
     const grant = screen.getByRole('button', { name: 'Consent to external AI processing' }) as HTMLButtonElement
     expect(grant.disabled).toBe(true)
 
@@ -45,6 +70,9 @@ describe('external AI consent', () => {
     fireEvent.click(grant)
 
     expect(await screen.findByText('You have consented to the current disclosure.')).toBeTruthy()
+    expect(screen.getByText('Active')).toBeTruthy()
+    const savedAlert = await screen.findByText('AI provider consent saved.')
+    expect(savedAlert.closest('[role="status"]')).toBeTruthy()
     expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/provider-consent', {
       method: 'POST',
       cache: 'no-store',
@@ -54,6 +82,19 @@ describe('external AI consent', () => {
       },
       body: JSON.stringify({ accepted: true, disclosureVersion: 'current-disclosure-version' }),
     })
+  })
+
+  it('uses backend providerSummary metadata when provided instead of hardcoded model label', async () => {
+    fetchMock.mockResolvedValueOnce(response({
+      ...unconsented,
+      providerSummary: 'Configured OpenAI Model',
+    }))
+    render(<ProviderConsentSettings token="access-token" />)
+
+    const toggle = await screen.findByRole('button', { name: 'Show more' })
+    fireEvent.click(toggle)
+    expect(screen.getByText(/These optional workflows use Configured OpenAI Model/)).toBeTruthy()
+    expect(screen.queryByText(/gpt-6-luna/i)).toBeNull()
   })
 
   it('offers withdrawal and reports consent unavailable when status cannot load', async () => {
@@ -66,7 +107,9 @@ describe('external AI consent', () => {
 
     fetchMock.mockResolvedValueOnce(response(null, 204))
     fireEvent.click(await screen.findByRole('button', { name: 'Withdraw AI consent' }))
-    expect(await screen.findByText(/consent withdrawn/)).toBeTruthy()
+    const withdrawnAlert = await screen.findByText(/consent withdrawn/)
+    expect(withdrawnAlert.closest('[role="status"]')).toBeTruthy()
+    expect(screen.getByText('Paused')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Consent to external AI processing' })).toBeTruthy()
     expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/provider-consent', {
       method: 'DELETE',
@@ -129,26 +172,5 @@ describe('external AI consent', () => {
     expect(detailsToggle.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(detailsToggle)
     expect(screen.getByText(/OpenAI API with GPT-6 Luna/)).toBeTruthy()
-  })
-
-  it('truncates disclosure by default in ProviderConsentSettings and toggles Show more / Show less with aria-expanded', async () => {
-    fetchMock.mockResolvedValueOnce(response(unconsented))
-    render(<ProviderConsentSettings token="access-token" />)
-
-    const toggle = await screen.findByRole('button', { name: 'Show more' })
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    const controlsId = toggle.getAttribute('aria-controls')
-    expect(controlsId).toBeTruthy()
-    const disclosureBox = document.getElementById(controlsId!)
-    expect(disclosureBox).toBeTruthy()
-    expect(getComputedStyle(disclosureBox!).overflow).toBe('hidden')
-
-    fireEvent.click(toggle)
-    const lessToggle = screen.getByRole('button', { name: 'Show less' })
-    expect(lessToggle.getAttribute('aria-expanded')).toBe('true')
-    expect(getComputedStyle(disclosureBox!).overflow).not.toBe('hidden')
-
-    fireEvent.click(lessToggle)
-    expect(screen.getByRole('button', { name: 'Show more' }).getAttribute('aria-expanded')).toBe('false')
   })
 })

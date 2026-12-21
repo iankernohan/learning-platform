@@ -4,11 +4,14 @@ import {
   Box,
   Button,
   Checkbox,
+  Chip,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  Skeleton,
   Stack,
   Typography,
 } from '@mui/material'
@@ -23,40 +26,76 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
 }
 
+function DisclosureSummaryBullets({ providerSummary }: { providerSummary?: string | null }) {
+  const providerRetentionNote = providerSummary?.trim()
+    ? `Content sent to ${providerSummary.trim()} is subject to the configured provider's API data-handling policy (no model training by default; abuse-monitoring logs may be retained up to 30 days).`
+    : 'OpenAI API content is not used for model training by default, though abuse-monitoring logs may be retained up to 30 days.'
+
+  return (
+    <Box
+      component="ul"
+      sx={{
+        m: 0,
+        pl: 2.25,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1,
+        color: 'text.secondary',
+        typography: 'body2',
+      }}
+    >
+      <Box component="li">
+        <Typography component="span" variant="body2" color="text.primary" sx={{ fontWeight: 600 }}>
+          What is sent:{' '}
+        </Typography>
+        Only the note text, active answer, or photo (with camera and location metadata removed) needed for that step — never your account or database IDs.
+      </Box>
+      <Box component="li">
+        <Typography component="span" variant="body2" color="text.primary" sx={{ fontWeight: 600 }}>
+          What is never stored:{' '}
+        </Typography>
+        Uploaded note photos are never stored in this app. {providerRetentionNote}
+      </Box>
+      <Box component="li">
+        <Typography component="span" variant="body2" color="text.primary" sx={{ fontWeight: 600 }}>
+          Your control:{' '}
+        </Typography>
+        Avoid confidential or third-party data. You can still save notes without AI, and withdraw consent anytime in Settings.
+      </Box>
+    </Box>
+  )
+}
+
 function DisclosureContent({
-  collapsed = false,
   id,
+  providerSummary,
 }: {
-  collapsed?: boolean
   id?: string
+  providerSummary?: string | null
 }) {
+  const trimmedProvider = providerSummary?.trim() || null
+  const providerIntro = trimmedProvider
+    ? `These optional workflows use ${trimmedProvider} when a provider is configured.`
+    : 'These optional workflows use the OpenAI API with GPT-6 Luna (gpt-6-luna) when a provider is configured.'
+  const imageProviderTarget = trimmedProvider ?? 'OpenAI GPT-6 Luna'
+
   return (
     <Box
       id={id}
-      sx={collapsed
-        ? {
-            display: '-webkit-box',
-            WebkitLineClamp: 3,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-            '& > p': { display: 'inline' },
-            '& > p + p::before': { content: '" "' },
-          }
-        : {
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 1.25,
-          }}
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1.25,
+      }}
     >
       <Typography variant="body2" color="text.secondary">
-        These optional workflows use the OpenAI API with GPT-6 Luna (gpt-6-luna) when a provider is configured.
-        OpenAI says API content is not used to train models by default. Its standard abuse-monitoring process may
+        {providerIntro} OpenAI says API content is not used to train models by default. Its standard abuse-monitoring process may
         retain prompts and responses for up to 30 days; this is not a zero-retention guarantee.
       </Typography>
       <Typography variant="body2" color="text.secondary">
         Extraction sends only the original source text, not its metadata or internal identifiers. Optional
         image-to-text transcription sends only the selected note photo (with EXIF metadata stripped) and an
-        optional Subject/Topic hint ephemerally (store: false) to OpenAI GPT-6 Luna for transcription; uploaded
+        optional Subject/Topic hint ephemerally (store: false) to {imageProviderTarget} for transcription; uploaded
         images are never stored in this application. Retrieval generation sends accepted concept and connection text
         and supporting evidence using temporary aliases; it does not resend the full original source or database IDs.
         Answer evaluation sends the active answer with the current question, reference answer, rubric, and approved
@@ -138,37 +177,7 @@ export function ProviderConsentModal({
           <Typography variant="body2" color="text.secondary">
             Optional AI features turn your study notes into concepts, retrieval questions, and answer feedback.
           </Typography>
-          <Box
-            component="ul"
-            sx={{
-              m: 0,
-              pl: 2.25,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 1,
-              color: 'text.secondary',
-              typography: 'body2',
-            }}
-          >
-            <Box component="li">
-              <Typography component="span" variant="body2" color="text.primary" sx={{ fontWeight: 600 }}>
-                What is sent:{' '}
-              </Typography>
-              Only the note text, active answer, or photo (with camera and location metadata removed) needed for that step — never your account or database IDs.
-            </Box>
-            <Box component="li">
-              <Typography component="span" variant="body2" color="text.primary" sx={{ fontWeight: 600 }}>
-                What is never stored:{' '}
-              </Typography>
-              Uploaded note photos are never stored in this app. OpenAI API content is not used for model training by default, though abuse-monitoring logs may be retained up to 30 days.
-            </Box>
-            <Box component="li">
-              <Typography component="span" variant="body2" color="text.primary" sx={{ fontWeight: 600 }}>
-                Your control:{' '}
-              </Typography>
-              Avoid confidential or third-party data. You can still save notes without AI, and withdraw consent anytime in Settings.
-            </Box>
-          </Box>
+          <DisclosureSummaryBullets providerSummary={consent.providerSummary} />
           <Box>
             <Button
               type="button"
@@ -192,7 +201,10 @@ export function ProviderConsentModal({
                   bgcolor: 'surface.subtle',
                 }}
               >
-                <DisclosureContent id={fullDisclosureId} />
+                <DisclosureContent
+                  id={fullDisclosureId}
+                  providerSummary={consent.providerSummary}
+                />
               </Box>
             )}
           </Box>
@@ -320,30 +332,63 @@ export function ProviderConsentSettings({
     <Box component="section" aria-labelledby="provider-consent-heading">
       <Stack spacing={2}>
         <Box>
-          <Typography id="provider-consent-heading" component="h2" variant="h5">
-            External AI &amp; Privacy
-          </Typography>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.75 }}>
+            <Typography id="provider-consent-heading" component="h2" variant="h5">
+              External AI &amp; Privacy
+            </Typography>
+            {!loading && consent && (
+              <Chip
+                size="small"
+                color={consent.isGranted ? 'success' : 'warning'}
+                variant="outlined"
+                label={consent.isGranted ? 'Active' : 'Paused'}
+              />
+            )}
+          </Stack>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             Review what is sent to external AI providers and manage your processing consent.
           </Typography>
         </Box>
+
         <Box sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'surface.subtle' }}>
-          <DisclosureContent id={disclosureId} collapsed={!disclosureExpanded} />
-          <Button
-            type="button"
-            size="small"
-            variant="text"
-            aria-expanded={disclosureExpanded}
-            aria-controls={disclosureId}
-            onClick={() => setDisclosureExpanded((expanded) => !expanded)}
-            sx={{ minHeight: 44, px: 1, ml: -1, mt: 0.5 }}
-          >
-            {disclosureExpanded ? 'Show less' : 'Show more'}
-          </Button>
+          <Stack spacing={1.5}>
+            <DisclosureSummaryBullets providerSummary={consent?.providerSummary} />
+            <Box>
+              <Button
+                type="button"
+                size="small"
+                variant="text"
+                aria-expanded={disclosureExpanded}
+                aria-controls={disclosureId}
+                onClick={() => setDisclosureExpanded((expanded) => !expanded)}
+                sx={{ minHeight: 44, px: 1, ml: -1 }}
+              >
+                {disclosureExpanded ? 'Show less' : 'Show more'}
+              </Button>
+              <Collapse id={disclosureId} in={disclosureExpanded} unmountOnExit>
+                <Box
+                  sx={{
+                    mt: 1,
+                    pt: 1.5,
+                    borderTop: 1,
+                    borderColor: 'divider',
+                  }}
+                >
+                  <DisclosureContent providerSummary={consent?.providerSummary} />
+                </Box>
+              </Collapse>
+            </Box>
+          </Stack>
         </Box>
+
         {error && <Alert severity="error">{error}</Alert>}
-        {notice && <Alert severity="success">{notice}</Alert>}
-        {loading && <Typography role="status" variant="body2" color="text.secondary">Loading AI provider consent…</Typography>}
+        {notice && <Alert severity="success" role="status">{notice}</Alert>}
+        {loading && (
+          <Stack spacing={1} role="status" aria-label="Loading AI provider consent">
+            <Skeleton variant="rounded" height={44} width="60%" sx={{ borderRadius: 2 }} />
+            <Skeleton variant="rounded" height={44} width={220} sx={{ borderRadius: 2 }} />
+          </Stack>
+        )}
         {!loading && !consent && error && (
           <Box>
             <Button sx={{ minHeight: 44 }} onClick={() => void loadConsent()} disabled={busy}>

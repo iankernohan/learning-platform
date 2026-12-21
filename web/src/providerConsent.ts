@@ -5,6 +5,7 @@ export interface ProviderConsent {
   disclosureVersion: string
   grantedAt: string | null
   withdrawnAt: string | null
+  providerSummary?: string | null
 }
 
 async function request<T>(
