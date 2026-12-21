@@ -413,9 +413,9 @@ describe('authenticated source capture and navigation shell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Review session' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Reminders' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'External AI & Privacy' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Review session' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Reminders' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'External AI & Privacy' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Account' })).toBeTruthy()
   })
 

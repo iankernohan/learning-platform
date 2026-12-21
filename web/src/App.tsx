@@ -674,6 +674,37 @@ function initialSourceIdFromUrl(): string | null {
   return id || null
 }
 
+function syncViewHistory(nextView: WorkspaceView, nextSource: LearningSource | null = null) {
+  if (typeof window === 'undefined') return
+  const url = new URL(window.location.href)
+  const before = `${url.pathname}${url.search}`
+  url.searchParams.delete('tab')
+
+  if (nextView === 'workspace') {
+    url.searchParams.delete('view')
+    url.searchParams.delete('sourceId')
+  } else if (nextView === 'sources') {
+    url.searchParams.set('view', 'sources')
+    if (nextSource) {
+      url.searchParams.set('sourceId', nextSource.id)
+    } else {
+      url.searchParams.delete('sourceId')
+    }
+  } else {
+    url.searchParams.set('view', nextView)
+    url.searchParams.delete('sourceId')
+  }
+
+  const after = `${url.pathname}${url.search}`
+  if (after !== before) {
+    window.history.pushState(
+      nextSource ? { view: nextView, sourceId: nextSource.id } : { view: nextView },
+      '',
+      after,
+    )
+  }
+}
+
 interface NavItem {
   view: WorkspaceView
   label: string
@@ -806,6 +837,7 @@ function AppContent() {
   const [consent, setConsent] = useState<ProviderConsent | null>(null)
   const [consentError, setConsentError] = useState('')
   const [consentDismissed, setConsentDismissed] = useState(false)
+  const [hasShownConsentModal, setHasShownConsentModal] = useState(false)
   const [dueSummary, setDueSummary] = useState<DueSummary | null>(null)
   const [dueSummaryError, setDueSummaryError] = useState('')
   const [capturedSources, setCapturedSources] = useState<LearningSource[]>([])
@@ -823,13 +855,38 @@ function AppContent() {
   const completedSummaryDueCountRef = useRef<number | null>(null)
   const pendingCaptureCompletedDueRef = useRef(false)
 
+  const viewRef = useRef(view)
+  const consentRef = useRef(consent)
+  const hasActiveReviewSessionRef = useRef(hasActiveReviewSession)
+  const hasCompletedReviewSessionRef = useRef(hasCompletedReviewSession)
+  const dueCount = dueSummary?.due ?? 0
+  const dueCountRef = useRef(dueCount)
+
+  useEffect(() => {
+    viewRef.current = view
+  }, [view])
+  useEffect(() => {
+    consentRef.current = consent
+  }, [consent])
+  useEffect(() => {
+    hasActiveReviewSessionRef.current = hasActiveReviewSession
+  }, [hasActiveReviewSession])
+  useEffect(() => {
+    hasCompletedReviewSessionRef.current = hasCompletedReviewSession
+  }, [hasCompletedReviewSession])
+  useEffect(() => {
+    dueCountRef.current = dueCount
+  }, [dueCount])
+
   const clearCompletedReviewSummary = useCallback(() => {
+    hasCompletedReviewSessionRef.current = false
     setHasCompletedReviewSession(false)
     completedSummaryDueCountRef.current = null
     pendingCaptureCompletedDueRef.current = false
   }, [])
 
   const applyDueCountUpdate = useCallback((nextDue: number) => {
+    dueCountRef.current = nextDue
     if (pendingCaptureCompletedDueRef.current) {
       pendingCaptureCompletedDueRef.current = false
       completedSummaryDueCountRef.current = nextDue
@@ -837,6 +894,7 @@ function AppContent() {
     }
     const baseline = completedSummaryDueCountRef.current
     if (baseline !== null && nextDue > baseline) {
+      hasCompletedReviewSessionRef.current = false
       setHasCompletedReviewSession(false)
       completedSummaryDueCountRef.current = null
     }
@@ -915,6 +973,7 @@ function AppContent() {
         setConsent(null)
         setConsentError('')
         setConsentDismissed(false)
+        setHasShownConsentModal(false)
         setDueSummary(null)
         setDueSummaryError('')
         setCapturedSources([])
@@ -947,6 +1006,9 @@ function AppContent() {
       setView(nextView)
       if (nextView === 'review') {
         setHasOpenedReview(true)
+      }
+      if (nextView === 'settings' && consentRef.current && !consentRef.current.isGranted) {
+        setHasShownConsentModal(true)
       }
       if (nextView === 'sources') {
         const nextSourceId = params.get('sourceId')?.trim() || null
@@ -1034,60 +1096,6 @@ function AppContent() {
     void signOut()
   }
 
-  function syncViewHistory(nextView: WorkspaceView, nextSource: LearningSource | null = null) {
-    if (typeof window === 'undefined') return
-    const url = new URL(window.location.href)
-    const before = `${url.pathname}${url.search}`
-    url.searchParams.delete('tab')
-
-    if (nextView === 'workspace') {
-      url.searchParams.delete('view')
-      url.searchParams.delete('sourceId')
-    } else if (nextView === 'sources') {
-      url.searchParams.set('view', 'sources')
-      if (nextSource) {
-        url.searchParams.set('sourceId', nextSource.id)
-      } else {
-        url.searchParams.delete('sourceId')
-      }
-    } else {
-      url.searchParams.set('view', nextView)
-      url.searchParams.delete('sourceId')
-    }
-
-    const after = `${url.pathname}${url.search}`
-    if (after !== before) {
-      window.history.pushState(
-        nextSource ? { view: nextView, sourceId: nextSource.id } : { view: nextView },
-        '',
-        after,
-      )
-    }
-  }
-
-  const viewRef = useRef(view)
-  const consentRef = useRef(consent)
-  const hasActiveReviewSessionRef = useRef(hasActiveReviewSession)
-  const hasCompletedReviewSessionRef = useRef(hasCompletedReviewSession)
-  const dueCount = dueSummary?.due ?? 0
-  const dueCountRef = useRef(dueCount)
-
-  useEffect(() => {
-    viewRef.current = view
-  }, [view])
-  useEffect(() => {
-    consentRef.current = consent
-  }, [consent])
-  useEffect(() => {
-    hasActiveReviewSessionRef.current = hasActiveReviewSession
-  }, [hasActiveReviewSession])
-  useEffect(() => {
-    hasCompletedReviewSessionRef.current = hasCompletedReviewSession
-  }, [hasCompletedReviewSession])
-  useEffect(() => {
-    dueCountRef.current = dueCount
-  }, [dueCount])
-
   const announceViewSwitch = useCallback((nextView: WorkspaceView) => {
     if (nextView === viewRef.current) return
     pendingFocusMainRef.current = true
@@ -1153,6 +1161,9 @@ function AppContent() {
         openReview(dueCountRef.current > 0)
       }
     } else {
+      if (nextView === 'settings' && consentRef.current && !consentRef.current.isGranted) {
+        setHasShownConsentModal(true)
+      }
       setDeepLinkSourceId(null)
       setSelectedSource(null)
       setSourcesInitialStatusFilter('all')
@@ -1201,6 +1212,7 @@ function AppContent() {
   }, [openReview])
 
   const handleReviewActiveSessionChange = useCallback((active: boolean) => {
+    hasActiveReviewSessionRef.current = active
     setHasActiveReviewSession(active)
     if (active) {
       clearCompletedReviewSummary()
@@ -1212,6 +1224,7 @@ function AppContent() {
   }, [handleSelectView])
 
   const handleReviewSessionComplete = useCallback(() => {
+    hasCompletedReviewSessionRef.current = true
     setHasCompletedReviewSession(true)
     pendingCaptureCompletedDueRef.current = true
     if (latestTokenRef.current) {
@@ -1494,14 +1507,20 @@ function AppContent() {
               </Alert>
             )}
 
-            {showConsentModal && consent && (
+            {(hasShownConsentModal || showConsentModal) && consent && (
               <Suspense fallback={null}>
                 <LazyProviderConsentModal
                   token={session.access_token}
                   consent={consent}
                   open={showConsentModal}
-                  onGranted={(updated) => setConsent(updated)}
-                  onDismiss={() => setConsentDismissed(true)}
+                  onGranted={(updated) => {
+                    setHasShownConsentModal(true)
+                    setConsent(updated)
+                  }}
+                  onDismiss={() => {
+                    setHasShownConsentModal(true)
+                    setConsentDismissed(true)
+                  }}
                 />
               </Suspense>
             )}

@@ -227,9 +227,11 @@ export const CaptureCard = memo(function CaptureCard({
       }
     }
     window.addEventListener('pagehide', handleFlush)
+    window.addEventListener('beforeunload', handleFlush)
     document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {
       window.removeEventListener('pagehide', handleFlush)
+      window.removeEventListener('beforeunload', handleFlush)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       flushPendingCaptureDraft(scopedUserId)
     }
@@ -1157,7 +1159,11 @@ export const CaptureCard = memo(function CaptureCard({
           onClose={(_event, reason) => {
             if (reason === 'backdropClick') return
             if (reason === 'escapeKeyDown') {
-              photoFlowRequestCloseRef.current?.()
+              if (photoFlowRequestCloseRef.current) {
+                photoFlowRequestCloseRef.current()
+              } else {
+                handleClosePhotoDialog()
+              }
               return
             }
             handleClosePhotoDialog()
@@ -1167,7 +1173,20 @@ export const CaptureCard = memo(function CaptureCard({
             <Suspense
               fallback={(
                 <Stack spacing={2} role="status" aria-label="Loading photo extraction">
-                  <Skeleton variant="text" width="50%" height={32} />
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Typography id="image-extraction-dialog-title" component="h2" variant="h6">
+                      Extract notes from photos
+                    </Typography>
+                    <Button
+                      type="button"
+                      variant="text"
+                      color="secondary"
+                      onClick={handleClosePhotoDialog}
+                      sx={{ minHeight: 44 }}
+                    >
+                      Close
+                    </Button>
+                  </Stack>
                   <Skeleton variant="rounded" height={180} sx={{ borderRadius: 3 }} />
                   <Skeleton variant="rounded" height={44} width={160} sx={{ borderRadius: 2 }} />
                 </Stack>

@@ -566,6 +566,13 @@ describe('CaptureCard image extraction and workspace improvements', () => {
     fireEvent(window, new Event('pagehide'))
     expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-debounce')).toContain('pagehide draft')
 
+    // beforeunload flushes pending draft synchronously
+    setItemSpy.mockClear()
+    fireEvent.change(notes, { target: { value: 'beforeunload draft' } })
+    expect(setItemSpy).not.toHaveBeenCalled()
+    fireEvent(window, new Event('beforeunload'))
+    expect(window.sessionStorage.getItem('learning-platform.capture-draft:user-debounce')).toContain('beforeunload draft')
+
     // visibilitychange (hidden) flushes pending draft synchronously
     setItemSpy.mockClear()
     const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
