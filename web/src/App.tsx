@@ -6,7 +6,6 @@ import {
   Badge,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Container,
   Dialog,
@@ -38,6 +37,7 @@ import type { DueTopicSummary } from './reviewSessions'
 import { clearCaptureDrafts, hasCaptureDraft, syncCaptureDraftOwner } from './captureDraft'
 import type { LearningSource, SourceStatusFilter } from './sources'
 import { formatRelativeRecallTime, formatScheduleDateAutoYear } from './fsrsScheduleFormat'
+import { useVirtualKeyboardOpen } from './useVirtualKeyboardOpen'
 
 const LazySourcesPage = lazy(() =>
   import('./SourcesPage').then((module) => ({ default: module.SourcesPage })),
@@ -147,7 +147,6 @@ interface DueSummary {
 }
 
 const baseTitle = 'Personal Learning & Retention Platform'
-const MAX_VISIBLE_DUE_TOPICS = 4
 
 const VIEW_ANNOUNCEMENTS: Record<WorkspaceView, string> = {
   workspace: 'Capture view',
@@ -461,87 +460,70 @@ function DueReviewStrip({
   onStartReview,
 }: {
   summary: DueSummary | null
-  onStartReview: (conceptId?: string, includeEarlyNew?: boolean, conceptName?: string | null) => void
+  onStartReview: (includeEarlyNew?: boolean) => void
 }) {
-  const [showAllTopics, setShowAllTopics] = useState(false)
-
   if (!summary) return null
 
   if (summary.due > 0) {
-    const topics = summary.topics ?? []
-    const hiddenTopicCount = Math.max(0, topics.length - MAX_VISIBLE_DUE_TOPICS)
-    const visibleTopics = showAllTopics ? topics : topics.slice(0, MAX_VISIBLE_DUE_TOPICS)
-
     return (
       <Paper
         variant="outlined"
         sx={{
-          px: 2.5,
-          py: 1.75,
+          px: { xs: 1.75, sm: 2 },
+          py: { xs: 0.75, sm: 1 },
           borderRadius: 3,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 2,
-          flexWrap: 'wrap',
-          bgcolor: 'background.paper',
+          gap: 1.5,
+          bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.1 : 0.05),
+          borderColor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.28 : 0.2),
         }}
       >
-        <Stack spacing={1} sx={{ flex: 1, minWidth: 200 }}>
-          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography variant="body1" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-              {summary.due} {summary.due === 1 ? 'item' : 'items'} ready for recall
-            </Typography>
-            {summary.overdue > 0 && (
-              <Box
-                component="span"
-                sx={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  px: 1,
-                  py: 0.25,
-                  borderRadius: 1,
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  lineHeight: 1.4,
-                  fontVariantNumeric: 'tabular-nums',
-                  bgcolor: (theme) => alpha(theme.palette.warning.main, 0.12),
-                  color: (theme) => (theme.palette.mode === 'dark' ? theme.palette.warning.main : theme.palette.warning.dark),
-                }}
-              >
-                {summary.overdue} overdue
-              </Box>
-            )}
-          </Stack>
-          {topics.length > 0 && (
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 0.75 }}>
-              {visibleTopics.map((topic) => (
-                <Chip
-                  key={topic.conceptId}
-                  size="medium"
-                  variant="outlined"
-                  clickable
-                  label={`${topic.conceptName} (${topic.dueCount})`}
-                  sx={{ minHeight: { xs: 44, sm: 36 }, fontVariantNumeric: 'tabular-nums' }}
-                  onClick={() => onStartReview(topic.conceptId, false, topic.conceptName)}
-                />
-              ))}
-              {hiddenTopicCount > 0 && (
-                <Chip
-                  size="medium"
-                  variant="outlined"
-                  color="primary"
-                  clickable
-                  aria-expanded={showAllTopics}
-                  label={showAllTopics ? 'Show fewer' : `+${hiddenTopicCount} more`}
-                  sx={{ minHeight: { xs: 44, sm: 36 } }}
-                  onClick={() => setShowAllTopics((current) => !current)}
-                />
-              )}
-            </Stack>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            columnGap: 1,
+            rowGap: 0.25,
+            minWidth: 0,
+            flex: 1,
+          }}
+        >
+          <Typography
+            variant="body2"
+            sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: 'text.primary' }}
+          >
+            {summary.due} {summary.due === 1 ? 'item' : 'items'} ready for recall
+          </Typography>
+          {summary.overdue > 0 && (
+            <Box
+              component="span"
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                px: 0.85,
+                py: 0.15,
+                borderRadius: 1,
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                lineHeight: 1.4,
+                fontVariantNumeric: 'tabular-nums',
+                bgcolor: (theme) => alpha(theme.palette.warning.main, 0.14),
+                color: (theme) => (theme.palette.mode === 'dark' ? theme.palette.warning.main : theme.palette.warning.dark),
+              }}
+            >
+              {summary.overdue} overdue
+            </Box>
           )}
-        </Stack>
-        <Button variant="contained" size="small" sx={{ minHeight: 44 }} onClick={() => onStartReview()}>
+        </Box>
+        <Button
+          variant="contained"
+          size="small"
+          sx={{ minHeight: 44, px: 1.75, flexShrink: 0, whiteSpace: 'nowrap' }}
+          onClick={() => onStartReview()}
+        >
           Start recall
         </Button>
       </Paper>
@@ -560,7 +542,7 @@ function DueReviewStrip({
             : 'All caught up · no recalls due right now.'}
         </Typography>
         {summary.upcomingNewCount > 0 && (
-          <Button size="small" sx={{ minHeight: 44, flexShrink: 0 }} onClick={() => onStartReview(undefined, true)}>
+          <Button size="small" sx={{ minHeight: 44, px: 1, mr: -1, flexShrink: 0 }} onClick={() => onStartReview(true)}>
             {`Practice new items (${summary.upcomingNewCount})`}
           </Button>
         )}
@@ -823,6 +805,7 @@ function AppContent() {
   const { mode, toggleMode } = useThemeMode()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true })
   const [session, setSession] = useState<Session | null>(null)
+  const virtualKeyboardOpen = useVirtualKeyboardOpen(isMobile && Boolean(session))
   const [loading, setLoading] = useState(Boolean(auth))
   const [error, setError] = useState('')
   const [view, setView] = useState<WorkspaceView>(() => initialViewFromUrl())
@@ -1281,7 +1264,8 @@ function AppContent() {
       sx={{
         minHeight: '100vh',
         bgcolor: 'background.default',
-        pb: isMobile && session ? 0 : 'env(safe-area-inset-bottom, 0px)',
+        overflowX: 'clip',
+        pb: isMobile && session && !virtualKeyboardOpen ? 0 : 'env(safe-area-inset-bottom, 0px)',
       }}
     >
       <Box
@@ -1317,12 +1301,13 @@ function AppContent() {
         aria-atomic="true"
         sx={{
           position: 'absolute',
-          width: 1,
-          height: 1,
+          width: '1px',
+          height: '1px',
           p: 0,
-          m: -1,
+          m: '-1px',
           overflow: 'hidden',
           clip: 'rect(0, 0, 0, 0)',
+          clipPath: 'inset(50%)',
           whiteSpace: 'nowrap',
           border: 0,
         }}
@@ -1451,7 +1436,7 @@ function AppContent() {
         maxWidth="md"
         sx={{
           pt: { xs: 2.5, sm: 4 },
-          pb: isMobile && session ? 'calc(84px + env(safe-area-inset-bottom, 0px))' : 4,
+          pb: isMobile && session && !virtualKeyboardOpen ? 'calc(84px + env(safe-area-inset-bottom, 0px))' : 4,
           pl: 'max(16px, env(safe-area-inset-left, 0px))',
           pr: 'max(16px, env(safe-area-inset-right, 0px))',
           '&:focus': { outline: 'none' },
@@ -1526,11 +1511,10 @@ function AppContent() {
             )}
 
             <Box sx={{ display: view === 'workspace' ? 'block' : 'none' }}>
-              <Stack spacing={3}>
+              <Stack spacing={{ xs: 2, sm: 2.5 }}>
                 <DueReviewStrip
                   summary={dueSummary}
-                  onStartReview={(conceptId, earlyNew, conceptName) =>
-                    openReview(true, conceptId ?? null, earlyNew ?? false, conceptName ?? null)}
+                  onStartReview={(earlyNew) => openReview(true, null, earlyNew ?? false, null)}
                 />
                 <CaptureCard
                   key={`${session.user.id}-capture`}
@@ -1682,7 +1666,9 @@ function AppContent() {
         )}
       </Container>
 
-      {session && isMobile && <MobileBottomNav items={navItems} currentView={view} onSelectView={handleSelectView} />}
+      {session && isMobile && !virtualKeyboardOpen && (
+        <MobileBottomNav items={navItems} currentView={view} onSelectView={handleSelectView} />
+      )}
 
       <ShortcutsHelpDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 

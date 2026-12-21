@@ -92,6 +92,7 @@ export function ProviderTransmissionNotice({
             minHeight: { xs: 44, sm: 28 },
             minWidth: 'auto',
             px: 0.75,
+            ml: { xs: -0.75, sm: 0 },
             py: 0,
             fontSize: '0.75rem',
             lineHeight: 1.4,

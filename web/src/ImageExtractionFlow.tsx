@@ -28,6 +28,7 @@ import type {
   ImageTextExtractionResult,
   ImageTextExtractionStatus,
 } from './imageTextExtraction'
+import { CloseIcon } from './CloseIcon'
 import { ProviderTransmissionNotice } from './ProviderTransmissionNotice'
 import { ImageVerificationView } from './ImageVerificationView'
 import type { MergeNotesMode, VerificationPage } from './ImageVerificationView'
@@ -116,6 +117,15 @@ function ActionIcon({ kind }: { kind: 'up' | 'down' | 'rotate' | 'remove' }) {
         </svg>
       )
   }
+}
+
+function UploadPhotoIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+      <circle cx="12" cy="13" r="3" />
+    </svg>
+  )
 }
 
 export function ImageExtractionFlow({
@@ -953,29 +963,39 @@ export function ImageExtractionFlow({
             }
       }
     >
-      <Stack spacing={2}>
+      <Stack spacing={2.5}>
         <Stack
           direction="row"
           spacing={1.5}
-          sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}
+          sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}
         >
-          <Box>
-            <Typography id={inDialog ? 'image-extraction-dialog-title' : undefined} component="h3" variant="h6">
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography id={inDialog ? 'image-extraction-dialog-title' : undefined} component="h3" variant="h5">
               Stage note photos
             </Typography>
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               Add up to {status.maxPagesPerBatch} photos via file picker, drag-and-drop, or paste. Location and camera metadata are removed before upload.
             </Typography>
           </Box>
-          <Button
-            type="button"
-            variant="outlined"
-            color="secondary"
-            sx={{ minHeight: 44 }}
-            onClick={requestClose}
-          >
-            Close
-          </Button>
+          <Tooltip title="Close">
+            <IconButton
+              type="button"
+              aria-label="Close"
+              onClick={requestClose}
+              sx={{
+                minWidth: 44,
+                minHeight: 44,
+                flexShrink: 0,
+                color: 'text.primary',
+                bgcolor: 'surface.subtle',
+                border: 1,
+                borderColor: 'interactiveBorder.main',
+                '&:hover': { borderColor: 'interactiveBorder.hover' },
+              }}
+            >
+              <CloseIcon />
+            </IconButton>
+          </Tooltip>
         </Stack>
 
         {confirmingDiscard && (
@@ -1057,21 +1077,43 @@ export function ImageExtractionFlow({
           <Box
             data-dragging={isDragging ? 'true' : 'false'}
             sx={{
-              p: 3,
+              px: { xs: 2.5, sm: 3.5 },
+              py: { xs: 4, sm: 4.5 },
               border: 1.5,
               borderStyle: 'dashed',
-              borderColor: isDragging ? 'primary.main' : 'divider',
-              borderRadius: 2,
+              borderColor: isDragging ? 'primary.main' : 'interactiveBorder.main',
+              borderRadius: 3,
               bgcolor: (theme) =>
                 isDragging
                   ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.12 : 0.06)
-                  : theme.palette.background.paper,
+                  : (theme.palette.surface?.subtle ?? theme.palette.action.hover),
               textAlign: 'center',
               transition: 'border-color 150ms ease, background-color 150ms ease',
             }}
           >
-            <Stack spacing={1.5} sx={{ alignItems: 'center' }}>
-              <Typography variant="body2" color={isDragging ? 'primary.main' : 'text.secondary'}>
+            <Stack spacing={2} sx={{ alignItems: 'center' }}>
+              <Box
+                aria-hidden="true"
+                sx={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 2,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  bgcolor: 'background.paper',
+                  border: 1,
+                  borderColor: 'divider',
+                  color: isDragging ? 'primary.main' : 'text.secondary',
+                }}
+              >
+                <UploadPhotoIcon />
+              </Box>
+              <Typography
+                variant="body2"
+                color={isDragging ? 'primary.main' : 'text.secondary'}
+                sx={{ maxWidth: '40ch' }}
+              >
                 {isDragging
                   ? 'Drop photos to stage them for text extraction'
                   : 'Drop photos here, paste from clipboard, or choose from your camera or library.'}
@@ -1079,7 +1121,8 @@ export function ImageExtractionFlow({
               <Button
                 type="button"
                 variant="outlined"
-                sx={{ minHeight: 44 }}
+                color="primary"
+                sx={{ minHeight: 44, px: 2.5, bgcolor: 'background.paper' }}
                 onClick={() => fileInputRef.current?.click()}
               >
                 Add photos
@@ -1092,11 +1135,11 @@ export function ImageExtractionFlow({
             sx={
               isDragging
                 ? {
-                    p: 1,
+                    p: 1.25,
                     border: 1.5,
                     borderStyle: 'dashed',
                     borderColor: 'primary.main',
-                    borderRadius: 2,
+                    borderRadius: 3,
                     bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.08 : 0.04),
                   }
                 : undefined
@@ -1106,10 +1149,10 @@ export function ImageExtractionFlow({
               <Box
                 key={page.id}
                 sx={{
-                  p: 1.5,
+                  p: { xs: 1.75, sm: 2 },
                   border: 1,
                   borderColor: page.status === 'error' ? 'error.main' : 'divider',
-                  borderRadius: 2,
+                  borderRadius: 3,
                   bgcolor: 'background.paper',
                 }}
               >
@@ -1191,7 +1234,7 @@ export function ImageExtractionFlow({
                     </Box>
                   </Stack>
 
-                  <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'flex-end', flexShrink: 0 }}>
+                  <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', justifyContent: 'flex-end', flexShrink: 0 }}>
                     {pages.length > 1 && (
                       <>
                         <Tooltip title="Move up">
@@ -1264,11 +1307,11 @@ export function ImageExtractionFlow({
         )}
 
         {extracting && (
-          <Stack spacing={0.75} role="status" aria-live="polite">
+          <Stack spacing={1} role="status" aria-live="polite">
             <Stack
               direction="row"
               spacing={1}
-              sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
+              sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}
             >
               <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                 {extractionLiveMessage}
@@ -1297,32 +1340,36 @@ export function ImageExtractionFlow({
         <ProviderTransmissionNotice workflow="imageExtraction" />
 
         <Stack
-          direction="row"
-          spacing={1.5}
-          sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1.25}
+          sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' } }}
         >
-          <Box>
-            {pages.length > 0 && (
-              <Button
-                type="button"
-                variant="outlined"
-                color="secondary"
-                disabled={extracting || pages.length >= status.maxPagesPerBatch}
-                sx={{ minHeight: 44 }}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                Add more pages ({pages.length}/{status.maxPagesPerBatch})
-              </Button>
-            )}
-          </Box>
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+          {pages.length > 0 ? (
+            <Button
+              type="button"
+              variant="outlined"
+              color="secondary"
+              disabled={extracting || pages.length >= status.maxPagesPerBatch}
+              sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Add more pages ({pages.length}/{status.maxPagesPerBatch})
+            </Button>
+          ) : (
+            <Box sx={{ display: { xs: 'none', sm: 'block' } }} />
+          )}
+          <Stack
+            direction={{ xs: 'column-reverse', sm: 'row' }}
+            spacing={1}
+            sx={{ alignItems: { xs: 'stretch', sm: 'center' } }}
+          >
             {doneCount > 0 && (
               <Button
                 type="button"
                 variant={pendingExtractionCount === 0 ? 'contained' : 'outlined'}
                 color={pendingExtractionCount === 0 ? 'primary' : 'secondary'}
                 disabled={extracting}
-                sx={{ minHeight: 44 }}
+                sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
                 onClick={() => setViewStep('verification')}
               >
                 Return to verification
@@ -1333,7 +1380,7 @@ export function ImageExtractionFlow({
                 type="button"
                 variant="contained"
                 disabled={extracting || pages.length === 0}
-                sx={{ minHeight: 44 }}
+                sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
                 onClick={() => void runExtraction()}
               >
                 {extracting

@@ -6,14 +6,17 @@ import {
   Button,
   Chip,
   Divider,
+  IconButton,
   Stack,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
   useMediaQuery,
 } from '@mui/material'
 import { useTheme } from '@mui/material/styles'
+import { CloseIcon } from './CloseIcon'
 import { renderRotatedPreviewBlobUrl } from './imagePreprocessor'
 import type { RotationDegrees } from './imagePreprocessor'
 import { SourceMarkdownPreview } from './SourceMarkdownPreview'
@@ -310,29 +313,39 @@ export function ImageVerificationView({
             }
       }
     >
-      <Stack spacing={2}>
+      <Stack spacing={2.5}>
         <Stack
           direction="row"
           spacing={1.5}
-          sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
+          sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}
         >
-          <Box>
-            <Typography id={inDialog ? 'image-extraction-dialog-title' : undefined} component="h3" variant="h6">
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography id={inDialog ? 'image-extraction-dialog-title' : undefined} component="h3" variant="h5">
               Verify extracted notes
             </Typography>
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               Review each page against its photo, fix any unclear text, then insert into your notes.
             </Typography>
           </Box>
-          <Button
-            type="button"
-            variant="outlined"
-            color="secondary"
-            sx={{ minHeight: 44 }}
-            onClick={onCancel}
-          >
-            Cancel
-          </Button>
+          <Tooltip title="Cancel">
+            <IconButton
+              type="button"
+              aria-label="Cancel"
+              onClick={onCancel}
+              sx={{
+                minWidth: 44,
+                minHeight: 44,
+                flexShrink: 0,
+                color: 'text.primary',
+                bgcolor: 'surface.subtle',
+                border: 1,
+                borderColor: 'interactiveBorder.main',
+                '&:hover': { borderColor: 'interactiveBorder.hover' },
+              }}
+            >
+              <CloseIcon />
+            </IconButton>
+          </Tooltip>
         </Stack>
 
         {discardConfirmation && (
